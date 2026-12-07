@@ -181,7 +181,10 @@ import { artPicture, faceArtColor, facePicture, loadUpright, tokenPicture } from
 import { thicknessOf, TOKEN_SHAPES, TOKEN_THICKNESSES, tokenOutline, tokenShapeOf } from '../lib/tokenShapes';
 import type { TokenShape } from '../lib/tokenShapes';
 import { isPlayground, isProPiece, usePro } from '../lib/pro';
-import { updateSandbox, useSandbox } from '../lib/sandboxStore';
+import { ONLINE } from '../lib/online/config';
+import { editOnline, leaveOnline, pauseOnline, useOnline } from '../lib/online/room';
+import { playOnline } from './Online';
+import { updateSandbox as saveSandbox, useSandbox } from '../lib/sandboxStore';
 import { clipSize, setClip, useClip } from '../lib/tableClipboard';
 import { offerTipAfterUses, offerTipSoon, tipLearned } from '../lib/tips';
 import { keepUndoHistory, undoHistoryFor } from '../lib/undoHistory';
@@ -493,7 +496,19 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   useEffect(() => {
     if (history.length || future.length) keepUndoHistory(id, { history, future });
   }, [id, history, future]);
-  const [handIndex, setHandIndex] = useState(0);
+  /** How it's doing online, if it's an online table (see lib/online). */
+  const onlineState = useOnline(id);
+  const online = ONLINE ? onlineState : undefined;
+  // Someone else has changed it: what was done before can't be undone any more (it would undo theirs too).
+  const [remoteSeen, setRemoteSeen] = useState(online?.remote ?? 0);
+  if (online && online.remote !== remoteSeen) {
+    setRemoteSeen(online.remote);
+    setHistory([]);
+    setFuture([]);
+  }
+  const [chosenHand, setHandIndex] = useState(0);
+  // Online, each player has one hand, and sees only that.
+  const handIndex = online ? online.seat : chosenHand;
   const [folded, setFolded] = useState(false);
   /** Stacks picked out with the lasso: outlined in gold, and dragged together. */
   // (As picked out: `selected`, with the rest of any group they're in.)
@@ -659,6 +674,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
 
   // Cards of decks since deleted (or cards since removed from them) quietly leave the table.
   const table = useMemo(() => (stored ? prune(stored, decks) : undefined), [stored, decks]);
+  /** Saves the table, changed (and, online, sends what changed). */
+  const updateSandbox = (next: SandboxTable) => (online && table ? editOnline(table, next) : saveSandbox(next));
 
   const decksById = useMemo(() => new Map(decks.map((d) => [d.id, d])), [decks]);
   const cardOf = (c: SandboxCard) => decksById.get(c.deckId)?.cards.find((k) => k.id === c.cardId);
@@ -4067,6 +4084,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           ...(Platform.OS === 'ios'
             ? [{ label: 'Rename table', opensModal: true, onPress: () => rename('Rename table', table.name, (name) => updateSandbox({ ...table, name })) }]
             : []),
+          ...(ONLINE ? [{ label: online ? `Online code: ${online.code}` : 'Play online', opensModal: true, onPress: () => void playOnline(table, online?.code) }] : []),
+          ...(online ? [{ label: 'Leave online', onPress: () => leaveOnline(id) }] : []),
           // Solitaire and the Playground: back as they first were (one undo puts it back as it was).
           ...(isExampleTable(table.id) ? [{ label: resetExampleLabel(table.id), opensModal: true, onPress: () => examples.confirmResetTable(table, commit) }] : []),
           {
@@ -4994,6 +5013,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   });
   latestToggleTools.set(() => showTools(!toolsOpen));
   const carrying = !!held;
+  // Online, the others' moves wait while something's being moved here.
+  const handsFull = !!held || !!pieceDrag || groupMoving || !!scaleBase || !!zoneSize || !!scoreScroll;
+  useEffect(() => {
+    pauseOnline(id, handsFull);
+    return () => pauseOnline(id, false);
+  }, [id, handsFull]);
   useEffect(() => {
     if (!table) return onControls(null);
     onControls({
@@ -5286,7 +5311,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                         updateSandbox({ ...table, handNames: table.handNames.map((n, j) => (j === i ? name : n)) }),
                       )
                     }
-                    disabled={carrying}
+                    disabled={carrying || (!!online && !on)}
                     hitSlop={{ top: 8, bottom: 4 }}
                     accessibilityRole="tab"
                     accessibilityState={{ selected: on }}

@@ -23,8 +23,10 @@ let iapModule: Iap | null | undefined;
 function iap(): Iap | null {
   if (iapModule !== undefined) return iapModule;
   try {
+    // (None in the Shufflevale Online test app either, which has nothing to buy: see app.config.js. Not for the store.)
+    const none = Constants.executionEnvironment === ExecutionEnvironment.StoreClient || Constants.expoConfig?.extra?.online === true;
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    iapModule = Constants.executionEnvironment === ExecutionEnvironment.StoreClient ? null : (require('expo-iap') as Iap);
+    iapModule = none ? null : (require('expo-iap') as Iap);
   } catch {
     iapModule = null;
   }

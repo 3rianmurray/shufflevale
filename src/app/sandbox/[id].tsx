@@ -2,6 +2,8 @@ import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { OnlineStatus } from '../../components/Online';
+import { ONLINE } from '../../lib/online/config';
 import { SandboxBoard } from '../../components/SandboxTable';
 import { TableTopBar } from '../../components/TableTopBar';
 import type { TableControls } from '../../components/TableTopBar';
@@ -20,6 +22,7 @@ export default function SandboxScreen() {
   return (
     <View style={styles.screen}>
       <SandboxBoard id={id} onControls={setControls} />
+      {ONLINE ? <OnlineStatus id={id} /> : null}
       <View style={styles.bar} pointerEvents="box-none">
         <TableTopBar controls={controls} />
       </View>

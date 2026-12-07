@@ -6,6 +6,8 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { BusyOverlay } from '../components/BusyOverlay';
 import { NamePrompt } from '../components/NamePrompt';
+import { OnlineBridge } from '../components/Online';
+import { ONLINE } from '../lib/online/config';
 import { TipToast } from '../components/TipToast';
 import { TourOverlay } from '../components/TourOverlay';
 import { UndoBar } from '../components/UndoBar';
@@ -104,6 +106,7 @@ export default function RootLayout() {
         <UndoBar />
         {/* Backing up or opening a big file, over every screen. */}
         <BusyOverlay />
+        {ONLINE ? <OnlineBridge /> : null}
       </DecksProvider>
       </ThemeProvider>
     </GestureHandlerRootView>

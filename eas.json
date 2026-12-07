@@ -11,6 +11,13 @@
     "production": {
       "channel": "production",
       "autoIncrement": true
+    },
+    "online": {
+      "channel": "online",
+      "autoIncrement": true,
+      "env": {
+        "APP_VARIANT": "online"
+      }
     }
   },
   "submit": {

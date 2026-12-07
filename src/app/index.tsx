@@ -8,6 +8,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActionSheet } from '../components/ActionSheet';
 import { Button } from '../components/Button';
 import { CardView } from '../components/CardView';
+import { askToJoin } from '../components/Online';
+import { ONLINE } from '../lib/online/config';
 import { LIFT_HOLD_MS, ReorderableList } from '../components/ReorderableList';
 import { SwipeRow } from '../components/SwipeRow';
 import type { SwipeSide } from '../components/SwipeRow';
@@ -784,6 +786,7 @@ export default function HomeScreen() {
           </Pressable>
         }
         actions={[
+          ...(ONLINE ? [{ label: 'Join online table', opensModal: true, onPress: askToJoin }] : []),
           // Learning the app (and its examples); files (part of Pro, tagged until it's unlocked); about the app.
           { label: 'Help', onPress: () => router.push('/help') },
           // Tips (now and then, the first times things are used): all of them again, or off (or on).

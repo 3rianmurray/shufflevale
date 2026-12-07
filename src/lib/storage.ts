@@ -16,6 +16,8 @@ const SETTINGS_FILE = 'settings.json';
 const SANDBOXES_FILE = 'sandboxes.json';
 const PREVIOUS_FILE = 'previous.json';
 const TABLE_GROUPS_FILE = 'tableGroups.json';
+const ONLINE_FILE = 'online.json';
+const ONLINE_AUTH_FILE = 'onlineAuth.json';
 
 /** A file's contents, parsed, or undefined if it's missing or can't be read. */
 function parseFile<T>(file: File): T | undefined {
@@ -66,7 +68,7 @@ function writeJson(name: string, value: unknown) {
 }
 
 /** Everything the app keeps: its saved files (by name), and the folder of each deck's pictures. */
-const ALL_FILES = [DECKS_FILE, TABLES_FILE, SESSIONS_FILE, GROUPS_FILE, SETTINGS_FILE, SANDBOXES_FILE, PREVIOUS_FILE, TABLE_GROUPS_FILE];
+const ALL_FILES = [DECKS_FILE, TABLES_FILE, SESSIONS_FILE, GROUPS_FILE, SETTINGS_FILE, SANDBOXES_FILE, PREVIOUS_FILE, TABLE_GROUPS_FILE, ONLINE_FILE, ONLINE_AUTH_FILE];
 let erasing = false;
 
 /**
@@ -139,6 +141,12 @@ export const saveTableGroups = (g: TableGroups) => writeJson(TABLE_GROUPS_FILE, 
 /** Decks' and tables' versions from before they were updated, replaced or merged into (see previousVersions). */
 export const loadPrevious = <T,>() => readJson<Record<string, T>>(PREVIOUS_FILE, {});
 export const savePrevious = (all: Record<string, unknown>) => writeJson(PREVIOUS_FILE, all);
+
+/** The tables that are online (see lib/online/room), by table, and who this phone is to the online server. */
+export const loadOnline = () => readJson<Record<string, { room: string; code: string; seat: number }>>(ONLINE_FILE, {});
+export const saveOnline = (all: Record<string, { room: string; code: string; seat: number }>) => writeJson(ONLINE_FILE, all);
+export const loadOnlineAuth = () => readJson<Record<string, string>>(ONLINE_AUTH_FILE, {});
+export const saveOnlineAuth = (auth: Record<string, string>) => writeJson(ONLINE_AUTH_FILE, auth);
 
 /** App-wide settings, kept apart from the player's decks and tables. */
 export interface Settings {
