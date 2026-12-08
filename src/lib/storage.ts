@@ -68,8 +68,16 @@ function writeJson(name: string, value: unknown) {
   }
 }
 
+const SPARE = '.spare';
+/** A file there's no getting back (what links a phone to its online tables): a second copy's kept, for if it can't be read. */
+const readTwice = <T>(name: string, fallback: T): T => readJson<T | null>(name, null) ?? readJson(name + SPARE, fallback);
+function writeTwice(name: string, value: unknown) {
+  writeJson(name + SPARE, value);
+  writeJson(name, value);
+}
+
 /** Everything the app keeps: its saved files (by name), and the folder of each deck's pictures. */
-const ALL_FILES = [DECKS_FILE, TABLES_FILE, SESSIONS_FILE, GROUPS_FILE, SETTINGS_FILE, SANDBOXES_FILE, PREVIOUS_FILE, TABLE_GROUPS_FILE, ONLINE_FILE, ONLINE_AUTH_FILE, ONLINE_DECKS_FILE];
+const ALL_FILES = [DECKS_FILE, TABLES_FILE, SESSIONS_FILE, GROUPS_FILE, SETTINGS_FILE, SANDBOXES_FILE, PREVIOUS_FILE, TABLE_GROUPS_FILE, ONLINE_FILE, ONLINE_AUTH_FILE, ONLINE_FILE + SPARE, ONLINE_AUTH_FILE + SPARE, ONLINE_DECKS_FILE];
 let erasing = false;
 
 /**
@@ -157,8 +165,8 @@ export interface SavedOnline {
   seats?: number[];
   named?: string;
 }
-export const loadOnline = () => readJson<Record<string, SavedOnline>>(ONLINE_FILE, {});
-export const saveOnline = (all: Record<string, SavedOnline>) => writeJson(ONLINE_FILE, all);
+export const loadOnline = () => readTwice<Record<string, SavedOnline>>(ONLINE_FILE, {});
+export const saveOnline = (all: Record<string, SavedOnline>) => writeTwice(ONLINE_FILE, all);
 /** Other players' decks on an online table, and the pictures downloaded for it (see lib/online/guests). */
 export interface OnlineDecks {
   decks: Deck[];
@@ -166,8 +174,8 @@ export interface OnlineDecks {
 }
 export const loadOnlineDecks = () => readJson<Record<string, OnlineDecks>>(ONLINE_DECKS_FILE, {});
 export const saveOnlineDecks = (all: Record<string, OnlineDecks>) => writeJson(ONLINE_DECKS_FILE, all);
-export const loadOnlineAuth = () => readJson<Record<string, string>>(ONLINE_AUTH_FILE, {});
-export const saveOnlineAuth = (auth: Record<string, string>) => writeJson(ONLINE_AUTH_FILE, auth);
+export const loadOnlineAuth = () => readTwice<Record<string, string>>(ONLINE_AUTH_FILE, {});
+export const saveOnlineAuth = (auth: Record<string, string>) => writeTwice(ONLINE_AUTH_FILE, auth);
 
 /** App-wide settings, kept apart from the player's decks and tables. */
 export interface Settings {

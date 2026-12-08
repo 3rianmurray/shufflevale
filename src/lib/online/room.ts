@@ -10,7 +10,7 @@ import { deckIdsOn } from '../deckFile';
 import * as haptics from '../haptics';
 import type { SandboxTable } from '../sandbox';
 import { createSandbox, deleteSandbox, sandboxes, updateSandbox } from '../sandboxStore';
-import { loadOnline, loadOnlineAuth, loadPrevious, loadSettings, saveOnline, saveOnlineAuth, saveSettings } from '../storage';
+import { loadOnline, loadOnlineAuth, loadPrevious, loadSettings, saveOnline as writeOnline, saveOnlineAuth, saveSettings } from '../storage';
 import type { SavedOnline } from '../storage';
 import type { Deck } from '../types';
 import { whatChanged } from './changes';
@@ -200,7 +200,13 @@ function addDeck(id: string, value: unknown) {
 
 // ---- Which tables are online ----
 
-const records = (): Record<string, OnlineRecord> => loadOnline();
+// (Read once: a read gone wrong later would have the rest forgotten with the next save.)
+let kept: Record<string, OnlineRecord> | null = null;
+const records = (): Record<string, OnlineRecord> => (kept ??= loadOnline());
+function saveOnline(next: Record<string, OnlineRecord>) {
+  kept = next;
+  writeOnline(next);
+}
 const states = new Map<string, OnlineState>();
 const listeners = new Set<() => void>();
 let checked = false;
@@ -443,6 +449,8 @@ const CHECK_MS = 5000;
 const SEATS_MS = 4000;
 /** After failing to connect, tried again this much later. */
 const RETRY_MS = 3000;
+/** A table's only taken to have ended once the server's said so this many times: an answer lost on the way looks the same. */
+const ENDED_TIMES = 3;
 /** Out of the app this long, others' moves since are played back on returning. */
 const AWAY_MS = 5000;
 /** Till then nothing can be done, but for no longer than this. */
@@ -459,6 +467,7 @@ export function openOnline(id: string): () => void {
     stops.splice(0).forEach((fn) => fn());
   };
 
+  let endedTimes = 0;
   const connect = async () => {
     const record = records()[id];
     if (!record || stopped) return;
@@ -467,6 +476,11 @@ export function openOnline(id: string): () => void {
       // Joined afresh each time: the same seat if it's still this player's.
       const got = await call<Joined | null>('online_join', { room_code: record.code });
       if (stopped) return;
+      endedTimes = got ? 0 : endedTimes + 1;
+      if (!got && endedTimes < ENDED_TIMES) {
+        setTimeout(() => void connect(), RETRY_MS);
+        return;
+      }
       if (!got || got.full || got.removed || got.closed) {
         setState(id, { status: 'connecting', closed: !got ? 'This table has ended' : got.full ? 'This table is full' : got.closed ? 'This table isn’t taking new players' : 'You were removed from this table' });
         return;
