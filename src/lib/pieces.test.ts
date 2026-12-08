@@ -13,6 +13,16 @@ test('dice are drawn (and found) the one further down and right in front; other 
   assert.equal(pieceAt(t, 490, 530)!.piece.id, 'low');
 });
 
+test('a text label lies under what’s played with, even put down after it, and over a score pad', () => {
+  let t = addPiece(table(), newPiece('die', 'd', { x: 500, y: 500 }));
+  t = addPiece(t, newPiece('text', 'words', { x: 500, y: 500 }));
+  t = addPiece(t, newPiece('score', 'pad', { x: 500, y: 500 }));
+  assert.deepEqual(inDrawOrder(t.pieces!).map((p) => p.id), ['pad', 'words', 'd']);
+  assert.equal(pieceAt(t, 500, 500)!.piece.id, 'd');
+  // Clear of the die, the label's still got at.
+  assert.equal(pieceAt(removePiece(t, 'd'), 500, 500)!.piece.id, 'words');
+});
+
 test('a rolled die comes to rest turned any way round, whether thrown or rolled in place', () => {
   let t = addPiece(table(), newPiece('die', 'a', { x: 600, y: 600 }));
   t = addPiece(t, { ...newPiece('die', 'b', { x: 900, y: 600 }), rollInPlace: true });
