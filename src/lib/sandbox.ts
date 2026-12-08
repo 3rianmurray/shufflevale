@@ -1060,11 +1060,15 @@ export function fitZone(t: SandboxTable, zoneId: string, size: CardSize): Sandbo
  * Pieces in the order they're drawn (and so found, last first): as they lie, but the dice among them (each in a
  * die's place) by how far down and to the right they are. Dice are seen from a little above and to the left, their
  * sides running down and right, so where two overlap, the one further that way is in front.
+ * Text labels lie under the pieces that are played with, however they were put down (a label's box takes touches all
+ * over it, not just on its words: on top of dice, they couldn't be got at), and over score pads and tracks, which
+ * they're written on.
  */
 export function inDrawOrder(pieces: TablePiece[]): TablePiece[] {
   const dice = pieces.filter((p) => p.kind === 'die').sort((a, b) => a.x + a.y - (b.x + b.y));
   let next = 0;
-  return pieces.map((p) => (p.kind === 'die' ? dice[next++] : p));
+  const level = (p: TablePiece) => (p.kind === 'score' || p.kind === 'track' ? 0 : p.kind === 'text' ? 1 : 2);
+  return pieces.map((p) => (p.kind === 'die' ? dice[next++] : p)).sort((a, b) => level(a) - level(b));
 }
 
 /**
