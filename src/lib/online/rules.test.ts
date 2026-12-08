@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { newPiece, newSandbox } from '../sandbox.ts';
 import type { SandboxStack, SandboxTable, TablePiece } from '../sandbox.ts';
-import { notAllowed, withRules } from './rules.ts';
+import { notAllowed, withRules, inTurnOrder, turnAmong } from './rules.ts';
 
 const card = (iid: string, faceUp = false) => ({ iid, deckId: 'd', cardId: `c${iid}`, faceUp });
 const stack = (id: string, ...ids: string[]): SandboxStack => ({ id, x: 0, y: 0, angle: 0, cards: ids.map((i) => card(i)) });
@@ -78,4 +78,13 @@ test('unlocking', () => {
   const grouped = { ...table([{ ...stack('a', '1'), group: 'g' }]), lockedGroups: ['g'] };
   assert.notEqual(notAllowed({ noUnlock: true }, 1, grouped, { ...grouped, lockedGroups: undefined }), null);
   assert.notEqual(notAllowed({ noUnlock: true }, 1, grouped, { ...grouped, stacks: [stack('a', '1')] }), null);
+});
+
+test('turns go round in the order set, past whoever has gone', () => {
+  assert.deepEqual(inTurnOrder({}, [2, 0, 1]), [0, 1, 2]);
+  assert.deepEqual(inTurnOrder({ order: [2, 0] }, [0, 1, 2, 3]), [2, 0, 1, 3]);
+  assert.equal(turnAmong({ order: [2, 0, 1] }, [0, 1, 2], undefined), 2);
+  assert.equal(turnAmong({ order: [2, 0, 1] }, [0, 1, 2], 0), 0);
+  assert.equal(turnAmong({ order: [2, 0, 1] }, [1, 2], 0), 1);
+  assert.equal(turnAmong({ order: [2, 0, 1] }, [0, 2], 1), 2);
 });

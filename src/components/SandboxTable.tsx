@@ -187,7 +187,7 @@ import { ONLINE } from '../lib/online/config';
 import { picturesNeeded, useGuestDecks } from '../lib/online/guests';
 import { whereOf } from '../lib/online/replay';
 import type { Replay } from '../lib/online/replay';
-import { editOnline, endTurn, fetchPictures, isGuestTable, pauseOnline, playerName, playersAt, replayOnline, say, sendLive, useOnline, whoseTurn } from '../lib/online/room';
+import { editOnline, endTurn, fetchPictures, isGuestTable, pauseOnline, playerName, playersAt, playersInOrder, replayOnline, say, sendLive, useOnline, whoseTurn } from '../lib/online/room';
 import { MOST_DRAGGED } from '../lib/online/live';
 import type { Drag, Dragged } from '../lib/online/live';
 import { useDraggedAway } from '../lib/online/liveStore';
@@ -701,6 +701,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const [held, setHeld] = useState<Held | null>(null);
   const [target, setTarget] = useState<string | null>(null);
   const [menu, setMenuState] = useState<Menu | null>(null);
+  // While others' moves are played back, nothing opens or is picked up, however it was begun.
+  if (replay && menu) setMenuState(null);
+  if (replay && held) setHeld(null);
   /**
    * Where the last finger came down on screen (on the table, its tools, or in a menu's window), kept outside React
    * state as it changes with every touch: on iPad, a menu opens above it (see menuSpot).
@@ -2556,13 +2559,14 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
 
   // Where the hand tabs and the open tray are on screen: touches starting there are left to them (the tabs are
   // buttons; the tray has table mode's scroll view and card handling). Read by the gesture, on the UI thread.
-  const tabBand = useSharedValue({ top: 0, bottom: 0, tray: 0, trayLeft: 0, trayRight: 0, toolsLeft: 0, toolsRight: 0, toolsTop: 0, toolsBottom: 0, panel: false });
+  const tabBand = useSharedValue({ top: 0, bottom: 0, tray: 0, trayLeft: 0, trayRight: 0, toolsLeft: 0, toolsRight: 0, toolsTop: 0, toolsBottom: 0, panel: false, locked: false });
   useEffect(() => {
     const right = toolsSpot.side === 'right';
     // From the screen's edge to the tab's inner edge.
     const reach = toolsOpen ? TOOLS_W + TOOLS_TAB_W : TOOLS_TAB_W;
     const w = area.w || screenW;
     tabBand.set({
+      locked: !!replay,
       top: trayGone ? Number.MAX_VALUE : handTop - HAND_TAB_H,
       bottom: trayGone ? Number.MAX_VALUE : handTop,
       tray: folded || trayGone ? Number.MAX_VALUE : handTop,
@@ -2578,7 +2582,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       // The search, over everything while it's open (and not on its way out): its touches are its own.
       panel: !!searching && !searchLeaving,
     });
-  }, [handTop, folded, trayGone, trayLeft, trayW, sideways, barBottom, toolsOpen, toolsTop, toolsH, sideToolsH, insets.left, tabY, toolsSpot, area.w, screenW, tabBand, searching, searchLeaving]);
+  }, [handTop, folded, trayGone, trayLeft, trayW, sideways, barBottom, toolsOpen, toolsTop, toolsH, sideToolsH, insets.left, tabY, toolsSpot, area.w, screenW, tabBand, searching, searchLeaving, replay]);
   /** A touch that landed in the open tray, watched (but not yet claimed) to see if it lifts a card out. */
   const trayTouch = useSharedValue({ id: -1, x: 0, y: 0, t: 0, watching: false, panel: false });
   /** Cards taken out of the search: the next move, the finger nearest this point (on screen) carries them on the table. */
@@ -3624,6 +3628,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         // A first finger on the hand tabs: theirs (they're buttons), not the table's.
         const t0 = e.changedTouches[0];
         const band = tabBand.value;
+        // Others' moves being played back: the table's only watched.
+        if (band.locked) {
+          manager.fail();
+          return;
+        }
         const firstFinger = e.allTouches.length === e.changedTouches.length;
         // The search open: its touches are its own, but watched (not claimed), in case cards are taken out of it.
         if (band.panel && firstFinger && t0) {
@@ -5455,7 +5464,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       hidden: !!searching,
       // On an iPhone turned on its side, the tools open from beside the table's name.
       // Its button over the middle of where the panel comes to rest.
-      online: online && { code: online.code, players: playersAt(online).map((s) => ({ name: playerName(table, s), color: seatColor(s), away: !!online.here && s !== online.seat && !online.here.includes(s), turn: whoseTurn(online, table) === s })), live: online.status === 'online', replay: online.status === 'connecting' ? undefined : () => void replayOnline(id) },
+      online: online && { code: online.code, players: playersInOrder(online, table).map((s) => ({ name: playerName(table, s), color: seatColor(s), away: !!online.here && s !== online.seat && !online.here.includes(s), turn: whoseTurn(online, table) === s })), live: online.status === 'online', replay: online.status === 'connecting' ? undefined : () => void replayOnline(id) },
       tools: sideways ? { open: toolsOpen, toggle: () => latestToggleTools.get()(), centerX: insets.left + TOOLS_W_SIDEWAYS / 2 } : undefined,
     });
     // (Not whenever anything about it online changes.)

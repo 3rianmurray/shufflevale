@@ -22,7 +22,7 @@ import type { Live } from './live';
 import { clearLive, showLive, takeDrag } from './liveStore';
 import { replayOf } from './replay';
 import type { Move, Replay } from './replay';
-import { withRules } from './rules';
+import { inTurnOrder, turnAmong, withRules } from './rules';
 import type { OnlineRules } from './rules';
 import { diff, fromItems, isPicturePath, picturesIn, RoomSync, toItems } from './sync';
 import type { Change, Items, ServerItem } from './sync';
@@ -42,6 +42,8 @@ export interface OnlineState extends OnlineRecord {
   news?: Changes & { seat: number; stamp: number };
   /** The seats of the players who've the table open now (not known till it's connected). */
   here?: number[];
+  /** This player's just ended their turn, and no one's done anything since: they can take it back. */
+  endedTurn?: boolean;
   /** Others' moves to play back, one by one (new each time there's one to play). */
   replay?: Replay;
   /** Why it can't be played any more, if it can't. */
@@ -304,7 +306,7 @@ export async function startOnline(table: SandboxTable): Promise<string> {
   await signIn();
   const made = await call<{ id: string; code: string; seat: number }>('online_create');
   // (Its rules from another time online, but not those about who was playing then.)
-  const fresh = table.rules ? { ...table, rules: withRules(table.rules, { hosts: [], closed: false }) } : table;
+  const fresh = table.rules ? { ...table, rules: withRules(table.rules, { hosts: [], closed: false, order: [] }) } : table;
   const items = { ...toItems(fresh), ...deckItems(table, {}) };
   await upload(made.id, picturesIn(items));
   await call('online_push', { room_id: made.id, changes: Object.entries(items).map(([key, value]) => ({ key, value })) });
@@ -525,6 +527,9 @@ export function openOnline(id: string): () => void {
           if (whoseTurn(was, next) === was.seat && whoseTurn(was, t) !== was.seat) {
             haptics.success();
             say(id, 'It’s your turn', TURN_NOTICE_MS);
+          } else if (whoseTurn(was, t) === was.seat && next.rules?.turns && whoseTurn(was, next) !== was.seat) {
+            // (Taken back, or skipped.)
+            say(id, `It’s ${playerName(next, whoseTurn(was, next)!)}’s turn`, TURN_NOTICE_MS);
           }
           if (!turnedDown && !diff(toItems(t), toItems(next)).length) return;
           // Nothing's news on a table only just joined.
@@ -537,7 +542,7 @@ export function openOnline(id: string): () => void {
           const drag = turnedDown ? undefined : takeDrag(id, seat);
           const changes = turnedDown || empty || replay ? null : fromDrop(whatChanged(t, next), drag, t);
           // What to show first, then the table: it can reach the screen a moment before what's set after it.
-          setState(id, { remote: was.remote + 1, ...(replay ? { replay } : {}), ...(changes?.changed.length ? { news: { ...changes, seat, stamp: Date.now() } } : {}) });
+          setState(id, { remote: was.remote + 1, endedTurn: undefined, ...(replay ? { replay } : {}), ...(changes?.changed.length ? { news: { ...changes, seat, stamp: Date.now() } } : {}) });
           updateSandbox(next);
         },
         onCaughtUp: () => {
@@ -643,9 +648,11 @@ export function changeRules(id: string, change: OnlineRules) {
 /** Whose turn it is (their seat), or null if the table's players don't take turns. */
 export function whoseTurn(online: OnlineRecord, t: SandboxTable): number | null {
   if (!t.rules?.turns) return null;
-  const players = playersAt(online);
-  return players.find((s) => s >= (t.turnOf ?? 0)) ?? players[0];
+  return turnAmong(t.rules, playersAt(online), t.turnOf);
 }
+
+/** Who's playing, in the order they take turns (if they do). */
+export const playersInOrder = (online: OnlineRecord, t: SandboxTable) => (t.rules?.turns ? inTurnOrder(t.rules, playersAt(online)) : playersAt(online));
 
 /** It's the next player's turn. */
 export function endTurn(id: string) {
@@ -653,8 +660,20 @@ export function endTurn(id: string) {
   const t = sandboxes().find((x) => x.id === id);
   const seat = state && t ? whoseTurn(state, t) : null;
   if (!state || !t || seat === null) return;
-  const players = playersAt(state);
+  const players = playersInOrder(state, t);
+  if (players.length < 2) return say(id, 'No one else has joined');
   editOnline(t, { ...t, turnOf: players[(players.indexOf(seat) + 1) % players.length] });
+  setState(id, { endedTurn: seat === state.seat });
+  haptics.tick();
+}
+
+/** Takes back ending their turn. */
+export function takeTurnBack(id: string) {
+  const state = states.get(id);
+  const t = sandboxes().find((x) => x.id === id);
+  if (!state || !t) return;
+  setState(id, { endedTurn: undefined });
+  editOnline(t, { ...t, turnOf: state.seat });
   haptics.tick();
 }
 

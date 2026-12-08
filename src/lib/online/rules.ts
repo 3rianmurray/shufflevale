@@ -27,6 +27,8 @@ export interface OnlineRules {
   noPeek?: boolean;
   /** Players take turns. */
   turns?: boolean;
+  /** The seats in the order they take turns (those left out come after). */
+  order?: number[];
   /** Nobody new can join. */
   closed?: boolean;
   /** The seats of the guests who can do all the host can (but end the table, remove players, or let others do this). */
@@ -37,6 +39,21 @@ export interface OnlineRules {
 export function withRules(rules: OnlineRules, change: OnlineRules): OnlineRules {
   const next = { ...rules, ...change };
   return Object.fromEntries(Object.entries(next).filter(([, v]) => (Array.isArray(v) ? v.length : v)));
+}
+
+/** Seats in the order they take turns. */
+export function inTurnOrder(rules: OnlineRules, seats: number[]): number[] {
+  const order = rules.order ?? [];
+  const at = (s: number) => (order.includes(s) ? order.indexOf(s) : order.length + s);
+  return [...seats].sort((a, b) => at(a) - at(b));
+}
+
+/** Whose turn it is of those playing: `turnOf`, or whoever's next if they've gone (or the first, to begin with). */
+export function turnAmong(rules: OnlineRules, players: number[], turnOf: number | undefined): number {
+  const order = inTurnOrder(rules, players);
+  if (turnOf === undefined || players.includes(turnOf)) return turnOf ?? order[0];
+  const all = inTurnOrder(rules, [...players, turnOf]);
+  return all[(all.indexOf(turnOf) + 1) % all.length];
 }
 
 /** Whether a hand's cards are all still there, as they were and in the same order (others may have come). */

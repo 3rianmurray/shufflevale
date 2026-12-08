@@ -19,13 +19,14 @@ import {
   leaveOnline,
   openOnline,
   playerName,
-  playersAt,
+  playersInOrder,
   putAway,
   removePlayer,
   seatsTaken,
   setUsername,
   setOnlineDecks,
   startOnline,
+  takeTurnBack,
   tidyOnline,
   useOnline,
   username,
@@ -66,7 +67,9 @@ export function OnlineStatus({ id, replaying }: { id: string; replaying: boolean
   const connecting = online.status === 'connecting';
   const text = online.closed ?? online.notice ?? (connecting ? 'Connecting…' : null);
   const myTurn = !connecting && !replaying && !online.closed && !!table && whoseTurn(online, table) === online.seat;
-  if (!text && !myTurn) return null;
+  // (Ended by mistake: till someone else does something.)
+  const canTakeBack = !!online.endedTurn && !myTurn && !connecting && !replaying && !online.closed && !!table?.rules?.turns;
+  if (!text && !myTurn && !canTakeBack) return null;
   return (
     // Till it's caught up, it takes every touch (but not the top bar's, which is over it).
     <View style={[StyleSheet.absoluteFill, connecting && styles.wait]} pointerEvents={connecting ? 'auto' : 'box-none'}>
@@ -89,6 +92,11 @@ export function OnlineStatus({ id, replaying }: { id: string; replaying: boolean
         {myTurn ? (
           <Pressable style={({ pressed }) => [styles.pill, styles.button, pressed && styles.pressed]} hitSlop={8} onPress={() => endTurn(id)} accessibilityRole="button">
             <Text style={[styles.text, styles.buttonText]}>End turn</Text>
+          </Pressable>
+        ) : null}
+        {canTakeBack ? (
+          <Pressable style={({ pressed }) => [styles.pill, pressed && styles.pressed]} hitSlop={8} onPress={() => takeTurnBack(id)} accessibilityRole="button">
+            <Text style={[styles.text, { color: colors.accent }]}>Take turn back</Text>
           </Pressable>
         ) : null}
       </View>
@@ -194,7 +202,7 @@ export function OnlineHeader({ online, table }: { online: OnlineState; table: Sa
     <View style={styles.header}>
       <OnlineCode code={online.code} />
       <View style={styles.settings}>
-        {playersAt(online).map((seat) => (
+        {playersInOrder(online, table).map((seat) => (
           <View key={seat} style={[styles.player, online.here && seat !== online.seat && !online.here.includes(seat) && styles.away]}>
             <View style={[styles.playerDot, { backgroundColor: seatColor(seat) }]} />
             <Text style={styles.settingText} numberOfLines={1}>
@@ -220,6 +228,28 @@ export function OnlineSettings({ id, table, seat, canChange }: { id: string; tab
   const onChange = (change: NonNullable<SandboxTable['rules']>) => changeRules(id, change);
   const rules = table.rules ?? {};
   const host = !isGuestTable(id);
+  const online = useOnline(id);
+  const order = online ? playersInOrder(online, table) : [];
+  /** A player's turn, one sooner or later. */
+  const moveTurn = (i: number, by: number) => {
+    const next = [...order];
+    next.splice(i + by, 0, ...next.splice(i, 1));
+    onChange({ order: next });
+    haptics.tick();
+  };
+  const arrow = (i: number, by: -1 | 1) => {
+    const off = !canChange || i + by < 0 || i + by >= order.length;
+    return (
+      <Pressable
+        style={({ pressed }) => [styles.arrow, pressed && styles.pressed, off && styles.off]}
+        disabled={off}
+        onPress={() => moveTurn(i, by)}
+        accessibilityRole="button"
+        accessibilityLabel={`${playerName(table, order[i])} ${by < 0 ? 'sooner' : 'later'}`}>
+        <SymbolView name={by < 0 ? { ios: 'chevron.up', android: 'expand_less', web: 'expand_less' } : { ios: 'chevron.down', android: 'expand_more', web: 'expand_more' }} size={16} weight="semibold" tintColor={colors.text} />
+      </Pressable>
+    );
+  };
   const [guests, setGuests] = useState<number[]>([]);
   useEffect(() => {
     if (!host) return;
@@ -289,6 +319,21 @@ export function OnlineSettings({ id, table, seat, canChange }: { id: string; tab
           ),
         ),
       ])}
+      {rules.turns && order.length > 1
+        ? group(
+            'Turn order',
+            order.map((s, i) => (
+              <View key={s} style={styles.setting}>
+                <View style={[styles.playerDot, { backgroundColor: seatColor(s) }]} />
+                <Text style={styles.settingText} numberOfLines={1}>
+                  {playerName(table, s)}
+                </Text>
+                {arrow(i, -1)}
+                {arrow(i, 1)}
+              </View>
+            )),
+          )
+        : null}
       {canChange ? null : <Text style={styles.settingTitle}>Only the host can change these</Text>}
     </View>
   );
@@ -345,6 +390,8 @@ const styles = StyleSheet.create({
   settingTitle: { color: colors.textMuted, fontSize: 13, fontWeight: '600', marginLeft: 4, marginBottom: 6 },
   settings: { backgroundColor: colors.surfaceRaised, borderRadius: 10, paddingHorizontal: 14 },
   setting: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 46 },
+  arrow: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  off: { opacity: 0.25 },
   settingText: { color: colors.text, fontSize: 16, flex: 1 },
   code: { color: colors.text, fontSize: 22, fontWeight: '700', letterSpacing: 3 },
   share: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 40, paddingHorizontal: 16, borderRadius: 10, backgroundColor: colors.accent },
