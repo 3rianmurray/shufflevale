@@ -23,6 +23,20 @@ AccessibilityInfo.addEventListener('reduceMotionChanged', (on) => (reduceMotion 
 /** Whether the person has asked their phone to cut down on motion; card animations are skipped if so. */
 export const prefersReducedMotion = () => reduceMotion;
 
+/** How wide a card looks as it turns, from flat (0) to edge-on (1): never quite nothing, which can't be drawn. */
+const TURN_STEPS = Array.from({ length: 13 }, (_, i) => i / 12);
+const TURN_WIDTHS = TURN_STEPS.map((t) => Math.max(0.001, Math.cos((t * Math.PI) / 2)));
+
+/**
+ * A turn toward edge-on, as `turn` goes from 0 to 1, with a slight lift (`lift` times as big) to sell it. Drawn as
+ * getting narrower, not turned in 3D: iOS sorts what's turned in 3D by depth against whatever's beside it, so half a
+ * turning card could go behind a stack's edges, or half a turning stack's edges in front of its card.
+ */
+export const turnOver = (turn: Animated.Value, lift = 1.06) => [
+  { scale: turn.interpolate({ inputRange: [0, 1], outputRange: [1, lift] }) },
+  { scaleX: turn.interpolate({ inputRange: TURN_STEPS, outputRange: TURN_WIDTHS }) },
+];
+
 /**
  * Which face (and which card) to draw, plus a 0→1 value for how far the card is turned toward edge-on.
  * When `faceUp` changes, the card turns edge-on, swaps faces out of sight, then turns back. If the card itself
@@ -61,15 +75,7 @@ function useFlip<C>(faceUp: boolean, flipIn: boolean, card: C) {
   }, [faceUp, shown, turn]);
 
   // Built once: rebuilt each render, a re-render mid-turn could draw it flat for a frame.
-  const transform = useMemo(
-    () => [
-      { perspective: 800 },
-      { rotateY: turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '90deg'] }) },
-      // A slight lift sells the 3D turn.
-      { scale: turn.interpolate({ inputRange: [0, 1], outputRange: [1, 1.06] }) },
-    ],
-    [turn],
-  );
+  const transform = useMemo(() => turnOver(turn), [turn]);
   // Mid-flip: from starting to turn until it's lying flat again.
   const turning = !settled || settling;
   return { shown, shownCard, transform, turning };
@@ -147,15 +153,8 @@ export const CardView = memo(function CardView({
   // itself clips its corners, which would clip the shadow too.
   const tabletop = useOnTabletop();
 
-  // While it turns, the card is drawn inside a clipping layer a little bigger than it (room for the lift and a
-  // little shadow). On iOS that flattens the turning card into its own plane; otherwise its 3D turn is sorted
-  // against the views beside it, and the half turning away goes behind them (the edges of a held stack, a
-  // shadow layer), showing gray where the card should be. Clipping only while it turns keeps its shadow whole
-  // the rest of the time. The layer is always there, so starting a turn never rebuilds the card.
-  // Room for the lift, the perspective bulge of the near edge as it turns, and a little shadow.
-  const room = Math.ceil(Math.max(10, height * 0.15));
   return (
-    <View style={{ margin: -room, padding: room, overflow: turning ? 'hidden' : 'visible' }}>
+    <View>
     <Animated.View
       style={[
         { transform },
