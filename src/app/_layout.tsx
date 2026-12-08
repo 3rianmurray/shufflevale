@@ -66,8 +66,15 @@ export default function RootLayout() {
           />
           <Stack.Screen name="session/edit" options={{ title: 'Session' }} />
           <Stack.Screen name="sandbox/new" options={{ title: 'New Table' }} />
-          <Stack.Screen name="help" options={{ title: 'Help' }} />
-          {/* On iPad a window in the middle of the screen, like the Shufflevale menu; on iPhone, its own screen. */}
+          {/* On iPad, Help and About are each a window in the middle of the screen; on iPhone, their own screens. */}
+          <Stack.Screen
+            name="help"
+            options={
+              IS_PAD
+                ? { title: 'Help', presentation: 'transparentModal', animation: 'fade', headerShown: false, contentStyle: { backgroundColor: 'transparent' } }
+                : { title: 'Help' }
+            }
+          />
           <Stack.Screen
             name="about"
             options={
