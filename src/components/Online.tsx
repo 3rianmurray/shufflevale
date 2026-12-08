@@ -16,7 +16,6 @@ import {
   openOnline,
   putAway,
   removePlayer,
-  replayOnline,
   seatsTaken,
   setOnlineDecks,
   startOnline,
@@ -36,7 +35,7 @@ export function OnlineBridge() {
   return null;
 }
 
-/** Over an online table: that it's online (or why it can't be played yet). Keeps it in step while it's shown. */
+/** Over an online table: something to say, or why it can't be played (yet). Keeps it in step while it's shown. */
 export function OnlineStatus({ id }: { id: string }) {
   const online = useOnline(id);
   const insets = useSafeAreaInsets();
@@ -44,7 +43,8 @@ export function OnlineStatus({ id }: { id: string }) {
   useEffect(() => (room ? openOnline(id) : undefined), [id, room]);
   if (!online) return null;
   const connecting = online.status === 'connecting';
-  const text = online.closed ?? online.notice ?? (connecting ? 'Connecting…' : online.status === 'offline' ? 'Reconnecting…' : `Online · ${online.code}`);
+  const text = online.closed ?? online.notice ?? (connecting ? 'Connecting…' : null);
+  if (!text) return null;
   return (
     // Till it's caught up, it takes every touch (but not the top bar's, which is over it).
     <View style={[StyleSheet.absoluteFill, connecting && styles.wait]} pointerEvents={connecting ? 'auto' : 'box-none'}>
@@ -62,16 +62,6 @@ export function OnlineStatus({ id }: { id: string }) {
             <Text style={[styles.text, styles.buttonText]}>{isGuestTable(id) ? 'Remove table' : 'Done'}</Text>
           </Pressable>
         ) : null}
-        {connecting ? null : (
-          <Pressable
-            style={({ pressed }) => [styles.pill, pressed && styles.pressed]}
-            hitSlop={8}
-            onPress={() => void replayOnline(id)}
-            accessibilityRole="button"
-            accessibilityLabel="Replay the last moves">
-            <SymbolView name={{ ios: 'arrow.counterclockwise', android: 'replay', web: 'replay' }} size={15} weight="bold" tintColor={colors.text} />
-          </Pressable>
-        )}
         {/* (No End turn button till it notifies the others: see endTurn.) */}
       </View>
     </View>
@@ -145,15 +135,32 @@ export async function managePlayers(id: string, table: SandboxTable, mySeat: num
   }
 }
 
+const share = (code: string) => void Share.share({ message: `Join my Shufflevale Online table: ${code}` });
+
+/** At the top of an online table's menu: its code, and sharing it. */
+export function OnlineCode({ code }: { code: string }) {
+  return (
+    <View style={styles.codeBox}>
+      <View>
+        <Text style={styles.codeLabel}>Online code</Text>
+        <Text style={styles.code}>{code}</Text>
+      </View>
+      <Pressable style={({ pressed }) => [styles.share, pressed && styles.pressed]} onPress={() => share(code)} accessibilityRole="button" accessibilityLabel="Share the code">
+        <SymbolView name={{ ios: 'square.and.arrow.up', android: 'share', web: 'share' }} size={17} weight="semibold" tintColor={colors.accentText} />
+        <Text style={styles.shareText}>Share</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 const shareCode = (code: string) =>
   Alert.alert(code, undefined, [
-    { text: 'Share', onPress: () => void Share.share({ message: `Join my Shufflevale Online table: ${code}` }) },
+    { text: 'Share', onPress: () => share(code) },
     { text: 'Done', style: 'cancel' },
   ]);
 
-/** The code to join a table by: putting it online first, if it isn't. */
-export async function playOnline(table: SandboxTable, code?: string) {
-  if (code) return shareCode(code);
+/** Puts a table online, and shows the code to join it by. */
+export async function playOnline(table: SandboxTable) {
   try {
     shareCode(await whileBusy('Putting this table online')(() => startOnline(table)));
   } catch (e) {
@@ -184,6 +191,11 @@ const styles = StyleSheet.create({
   button: { backgroundColor: colors.accent },
   buttonText: { color: colors.accentText },
   pressed: { opacity: 0.7 },
+  codeBox: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: colors.surfaceRaised, borderRadius: 10, paddingVertical: 10, paddingLeft: 16, paddingRight: 10 },
+  codeLabel: { color: colors.textMuted, fontSize: 12 },
+  code: { color: colors.text, fontSize: 22, fontWeight: '700', letterSpacing: 3 },
+  share: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 40, paddingHorizontal: 16, borderRadius: 10, backgroundColor: colors.accent },
+  shareText: { color: colors.accentText, fontSize: 15, fontWeight: '700' },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',

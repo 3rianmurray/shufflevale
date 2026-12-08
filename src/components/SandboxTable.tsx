@@ -187,8 +187,8 @@ import { ONLINE } from '../lib/online/config';
 import { picturesNeeded, useGuestDecks } from '../lib/online/guests';
 import { whereOf } from '../lib/online/replay';
 import type { Replay } from '../lib/online/replay';
-import { editOnline, fetchPictures, isGuestTable, pauseOnline, useOnline } from '../lib/online/room';
-import { confirmEnd, confirmLeave, managePlayers, playOnline } from './Online';
+import { editOnline, fetchPictures, isGuestTable, pauseOnline, replayOnline, useOnline } from '../lib/online/room';
+import { OnlineCode, confirmEnd, confirmLeave, managePlayers, playOnline } from './Online';
 import { OnlineMarks, Trail } from './OnlineMarks';
 import type { MarkOn } from './OnlineMarks';
 import { updateSandbox as saveSandbox, useSandbox } from '../lib/sandboxStore';
@@ -210,7 +210,7 @@ import type { FocusRow } from './CardFocus';
 import { AddCardsModal } from './AddCardsModal';
 import { TrashModal } from './TrashModal';
 import { DealPanel } from './DealPanel';
-import { Riffle } from './Riffle';
+import { RIFFLE_MS, Riffle } from './Riffle';
 import { StackSearchPanel } from './StackSearchPanel';
 import { Dice3DContext, ROLL_MS, TablePieceView, faceShape } from './TablePieceView';
 import { NumberSlider } from './NumberSlider';
@@ -528,13 +528,14 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const [airborne, setAirborne] = useStoreState<string[]>([]);
   /**
    * Other players' rolls, each die's latest (how many of theirs so far, and how many there'd been here then), to tumble
-   * as it does rolled here; and what they've just rolled, and whether they turned a card over, to be heard.
+   * as it does rolled here; and what they've just rolled, and whether they turned cards over or shuffled, to be heard.
    */
-  const [theirs, setTheirs] = useState<{ rolls: Record<string, Roll & { key: number; after: number }>; latest: Roll[]; flipped: boolean }>({ rolls: {}, latest: [], flipped: false });
+  const [theirs, setTheirs] = useState<{ rolls: Record<string, Roll & { key: number; after: number }>; latest: Roll[]; flipped: boolean; shuffled: boolean }>({ rolls: {}, latest: [], flipped: false, shuffled: false });
   useEffect(() => {
-    const { latest: thrown, flipped } = theirs;
+    const { latest: thrown, flipped, shuffled } = theirs;
     const dice = thrown.filter((r) => r.kind === 'die').map((r) => r.id);
     if (flipped) playSound('cardFlip');
+    if (shuffled) playSound('shuffle');
     if (thrown.some((r) => r.kind === 'coin')) playSound('coinFlip');
     if (!dice.length) return;
     playSound(dice.length === 1 ? 'dieRoll' : 'diceRoll');
@@ -542,15 +543,19 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     setTimeout(() => setAirborne((a) => a.filter((id) => !dice.includes(id))), ROLL_MS + 120);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [theirs]);
-  /** Shows what another player did, as it happens: things slide, dice tumble (cards turn over by themselves). */
-  const showTheirs = ({ slides: moved, rolls: thrown, flipped }: Changes) => {
+  /** A stack being riffle shuffled (as in a deck's play screen): which, a fresh key each time, and whether it's started. */
+  const [riffling, setRiffling] = useState<{ stackIds: string[]; key: number; started: boolean } | null>(null);
+  /** Shows what another player did, as it happens: things slide, dice tumble, stacks are shuffled (cards turn over by themselves). */
+  const showTheirs = ({ slides: moved, rolls: thrown, flipped, shuffles }: Changes) => {
     setSlides(prefersReducedMotion() ? [] : moved);
     setSlideT(0);
-    if (!thrown.length && !flipped) return;
+    if (shuffles.length && !prefersReducedMotion()) setRiffling((r) => ({ stackIds: shuffles, key: (r?.key ?? 0) + 1, started: false }));
+    if (!thrown.length && !flipped && !shuffles.length) return;
     setTheirs((was) => ({
       rolls: { ...was.rolls, ...Object.fromEntries(thrown.map((r) => [r.id, { ...r, key: (was.rolls[r.id]?.key ?? 0) + 1, after: rolls[r.id]?.key ?? 0 }])) },
       latest: thrown,
       flipped,
+      shuffled: shuffles.length > 0,
     }));
   };
   /** What someone else just moved, sliding there (and how far along it is, 0 to 1); and what's changed, till it's seen. */
@@ -748,8 +753,6 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const [trashOpen, setTrashOpen] = useState(false);
   /** A stack just brought onto the table, flying in to where the camera's taking it on screen. */
   const [arriving, setArriving] = useState<{ stackId: string; key: string; to: { x: number; y: number }; scale: number; angle: number } | null>(null);
-  /** A stack being riffle shuffled (as in a deck's play screen): which, a fresh key each time, and whether it's started. */
-  const [riffling, setRiffling] = useState<{ stackIds: string[]; key: number; started: boolean } | null>(null);
   const [zoomed, setZoomed] = useState<SandboxCard | null>(null);
   const [view, setView] = useState<{ w: number; h: number } | null>(null);
 
@@ -1912,7 +1915,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const stacks = ids.filter((id) => (table.stacks.find((s) => s.id === id)?.cards.length ?? 0) > 1);
     if (!stacks.length) return;
     playSound('shuffle');
-    commit(stacks.reduce((t, id) => shuffleStack(t, id), table));
+    const next = stacks.reduce((t, id) => shuffleStack(t, id), table);
+    // (Online, counted, so the others see it: see rollDice.)
+    commit(online ? { ...next, stacks: next.stacks.map((s) => (stacks.includes(s.id) ? { ...s, shuffled: (s.shuffled ?? 0) + 1 } : s)) } : next);
     setRiffling((r) => ({ stackIds: stacks, key: (r?.key ?? 0) + 1, started: false }));
   };
   /** The shuffle button: every picked-out stack shuffled. */
@@ -4149,10 +4154,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     if (menu.kind === 'table') {
       return {
         title: table.name,
+        banner: online ? <OnlineCode code={online.code} /> : undefined,
         tiles: [],
         actions: [
           ...(clip ? [{ label: clipSize(clip) === 1 ? 'Paste' : `Paste ${clipSize(clip)} things`, onPress: () => pasteClip(true) }] : []),
-          { label: 'Table theme…', onPress: () => setTimeout(() => setMenu({ kind: 'color' }), 250) },
+          { label: 'Table theme…', groupStart: !!online && !clip, onPress: () => setTimeout(() => setMenu({ kind: 'color' }), 250) },
           {
             label: 'Reset the view',
             onPress: () => {
@@ -4164,11 +4170,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           ...(Platform.OS === 'ios'
             ? [{ label: 'Rename table', opensModal: true, onPress: () => rename('Rename table', table.name, (name) => updateSandbox({ ...table, name })) }]
             : []),
-          ...(ONLINE ? [{ label: online ? `Online code: ${online.code}` : 'Play online', opensModal: true, onPress: () => void playOnline(table, online?.code) }] : []),
+          ...(ONLINE && !online ? [{ label: 'Play online', opensModal: true, onPress: () => void playOnline(table) }] : []),
           ...(online && !isGuestTable(id)
             ? [
                 {
                   label: 'Players',
+                  groupStart: true,
                   opensModal: true,
                   onPress: () =>
                     void managePlayers(id, table, online.seat, (seat) => {
@@ -4180,11 +4187,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                 { label: 'End online table', opensModal: true, onPress: () => confirmEnd(id, table.name) },
               ]
             : []),
-          ...(online && isGuestTable(id) ? [{ label: 'Leave table', opensModal: true, onPress: () => confirmLeave(id, table.name, undefined, true) }] : []),
+          ...(online && isGuestTable(id) ? [{ label: 'Leave table', groupStart: true, opensModal: true, onPress: () => confirmLeave(id, table.name, undefined, true) }] : []),
           // Solitaire and the Playground: back as they first were (one undo puts it back as it was).
           ...(isExampleTable(table.id) ? [{ label: resetExampleLabel(table.id), opensModal: true, onPress: () => examples.confirmResetTable(table, commit) }] : []),
           {
             label: 'Clear the table',
+            groupStart: !!online,
             destructive: true,
             // Everything into the trash, so it can be put back (or gathered up again).
             onPress: () => commit(trashCards({ ...table, stacks: [], hands: table.hands.map(() => []) }, [...table.stacks.flatMap((s) => s.cards), ...table.hands.flat()])),
@@ -5169,9 +5177,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         glideTo(at);
         later(show, ARRIVE_MS + 100);
       },
-      // (A roll's let finish: a spinner takes twice as long.)
+      // (A shuffle or a roll's let finish: a spinner takes twice as long.)
       REPLAY_PAUSE_MS +
-        (replay.step < 0 ? 0 : Math.max(SLIDE_MS, ...replay.frames[replay.step].changes.rolls.map((r) => (r.kind === 'spinner' ? ROLL_MS * 2 : ROLL_MS)))),
+        (replay.step < 0 ? 0 : Math.max(SLIDE_MS, replay.frames[replay.step].changes.shuffles.length ? RIFFLE_MS + 250 : 0, ...replay.frames[replay.step].changes.rolls.map((r) => (r.kind === 'spinner' ? ROLL_MS * 2 : ROLL_MS)))),
     );
     return () => timers.forEach(clearTimeout);
     // Once for each step.
@@ -5197,9 +5205,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       hidden: !!searching,
       // On an iPhone turned on its side, the tools open from beside the table's name.
       // Its button over the middle of where the panel comes to rest.
+      online: online && { code: online.code, live: online.status === 'online', replay: online.status === 'connecting' ? undefined : () => void replayOnline(id) },
       tools: sideways ? { open: toolsOpen, toggle: () => latestToggleTools.get()(), centerX: insets.left + TOOLS_W_SIDEWAYS / 2 } : undefined,
     });
-  }, [history.length, future.length, carrying, replay, onControls, table, latestUndo, latestRedo, searching, setMenu, sideways, toolsOpen, latestToggleTools, insets.left]);
+    // (Not whenever anything about it online changes.)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, online?.code, online?.status, history.length, future.length, carrying, replay, onControls, table, latestUndo, latestRedo, searching, setMenu, sideways, toolsOpen, latestToggleTools, insets.left]);
 
   if (!table) {
     return (

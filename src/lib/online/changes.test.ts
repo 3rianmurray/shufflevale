@@ -13,7 +13,7 @@ const keys = (c: ReturnType<typeof whatChanged>) => c.changed.map((x) => x.key +
 test('nothing changed, whatever order its fields came in', () => {
   const a = table(stack('a', 0, '1'));
   const b = table({ cards: [{ faceUp: false, cardId: 'c1', iid: '1', deckId: 'd' }], angle: 0, y: 0, x: 0, id: 'a' });
-  assert.deepEqual(whatChanged(a, b), { slides: [], rolls: [], flipped: false, changed: [] });
+  assert.deepEqual(whatChanged(a, b), { slides: [], rolls: [], flipped: false, shuffles: [], changed: [] });
 });
 
 test('a moved stack slides from where it was', () => {
@@ -51,6 +51,13 @@ test('a card turned over as it’s moved flips on its way', () => {
   const got = whatChanged(table(stack('a', 0, '1', '2')), table(stack('a', 0, '1'), { ...stack('n', 90), cards: [card('2', true)] }));
   assert.deepEqual(got.slides, [{ key: 's:n', from: { x: 0, y: 0, angle: 0 }, cards: ['2'], flip: true }]);
   assert.equal(got.flipped, true);
+});
+
+test('a shuffled stack is seen shuffled, even if it ends up as it was; put in order, it isn’t', () => {
+  const a = stack('a', 0, '1', '2');
+  const got = whatChanged(table(a), table({ ...a, shuffled: 1 }));
+  assert.deepEqual([got.shuffles, keys(got), got.slides.length], [['a'], ['s:a'], 0]);
+  assert.deepEqual(whatChanged(table(a), table(stack('a', 0, '2', '1'))).shuffles, []);
 });
 
 test('a rolled die tumbles rather than slides; a coin that lands as it was still flips; undone, it only slides', () => {

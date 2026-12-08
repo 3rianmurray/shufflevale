@@ -27,6 +27,8 @@ export interface TableControls {
    * the middle of where their panel comes to rest (`centerX`, on screen).
    */
   tools?: { open: boolean; toggle: () => void; centerX: number };
+  /** An online table's: the code to join it by, whether it's connected, and playing back others' last moves (if it can). */
+  online?: { code: string; live: boolean; replay?: () => void };
 }
 
 /** Back to the screen before, or home if there isn't one (e.g. the app was reloaded straight onto the table). */
@@ -49,17 +51,30 @@ function goBack() {
 export function TableTopBar({ controls }: { controls: TableControls | null }) {
   const insets = useSafeAreaInsets();
   if (controls?.hidden) return null;
+  const online = controls?.online;
+  // Beside the back button (or, where the tools' button is there, by undo).
+  const replay = online ? (
+    <RoundButton
+      icon={{ ios: 'arrow.counterclockwise', android: 'replay', web: 'replay' }}
+      label="Replay the last moves"
+      onPress={() => online.replay?.()}
+      disabled={!online.replay || !!controls?.busy}
+    />
+  ) : null;
   return (
     // Clear of the notch at either side too, on an iPhone turned on its side.
     <View style={[styles.bar, { paddingTop: insets.top + 6, paddingLeft: 12 + insets.left, paddingRight: 12 + insets.right }]}>
-      <TourSpot id="table.back">
-        <RoundButton
-          icon={{ ios: 'chevron.backward', android: 'arrow_back', web: 'arrow_back' }}
-          label="Back"
-          onPress={goBack}
-          disabled={!!controls?.busy}
-        />
-      </TourSpot>
+      <View style={styles.pair}>
+        <TourSpot id="table.back">
+          <RoundButton
+            icon={{ ios: 'chevron.backward', android: 'arrow_back', web: 'arrow_back' }}
+            label="Back"
+            onPress={goBack}
+            disabled={!!controls?.busy}
+          />
+        </TourSpot>
+        {controls?.tools ? null : replay}
+      </View>
       {controls?.tools ? (
         // On an iPhone turned on its side: the tools' button, a pill like the bar's others, in line with them and
         // over the middle of the panel it opens (on the left).
@@ -95,10 +110,23 @@ export function TableTopBar({ controls }: { controls: TableControls | null }) {
               accessibilityLabel={`${controls.title}, table options`}
               hitSlop={6}
               style={({ pressed }) => [styles.glass, styles.title, pressed && styles.pressed, controls.busy && styles.disabled]}>
-              <Text style={styles.titleText} numberOfLines={1}>
-                {controls.title}
-              </Text>
-              <SymbolView name={{ ios: 'chevron.down', android: 'expand_more', web: 'expand_more' }} size={12} weight="semibold" tintColor={colors.text} />
+              <View style={styles.shrink}>
+                <View style={styles.titleRow}>
+                  <Text style={[styles.titleText, online && styles.titleTextOnline]} numberOfLines={1}>
+                    {controls.title}
+                  </Text>
+                  <SymbolView name={{ ios: 'chevron.down', android: 'expand_more', web: 'expand_more' }} size={12} weight="semibold" tintColor={colors.text} />
+                </View>
+                {/* Online: its code under its name, and a dot for whether it's connected. */}
+                {online ? (
+                  <View style={styles.onlineRow}>
+                    <View style={[styles.dot, !online.live && styles.dotOff]} />
+                    <Text style={styles.code} numberOfLines={1}>
+                      {online.live ? online.code : 'Connecting…'}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
             </Pressable>
           </TourSpot>
         </View>
@@ -107,6 +135,7 @@ export function TableTopBar({ controls }: { controls: TableControls | null }) {
       )}
       {controls ? (
         <View style={styles.pair}>
+          {controls.tools ? replay : null}
           <TourSpot id="table.undo">
             <RoundButton
               icon={{ ios: 'arrow.uturn.backward', android: 'undo', web: 'undo' }}
@@ -186,8 +215,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
   },
+  shrink: { flexShrink: 1 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  titleTextOnline: { fontSize: 14, lineHeight: 17 },
+  onlineRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#5fd08a' },
+  dotOff: { backgroundColor: colors.accent },
+  code: { color: 'rgba(255,255,255,0.72)', fontSize: 11, lineHeight: 13, fontWeight: '500' },
   // Lets the name shrink to fit, as the pill itself did before it was wrapped.
   titleSpot: { flexShrink: 1 },
   titleText: { color: colors.text, fontSize: 15, fontWeight: '600', flexShrink: 1 },

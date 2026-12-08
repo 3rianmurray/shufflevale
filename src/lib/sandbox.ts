@@ -36,6 +36,8 @@ export interface SandboxStack {
   locked?: boolean;
   /** The group it's in (see groupItems): picked out, and moved, as one with the rest of it. */
   group?: string;
+  /** Online, how many times it's been shuffled: how others' phones know to show it (see whatChanged). */
+  shuffled?: number;
 }
 
 /**

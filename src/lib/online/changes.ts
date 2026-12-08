@@ -44,6 +44,8 @@ export interface Changes {
   rolls: Roll[];
   /** Whether any card was turned over. */
   flipped: boolean;
+  /** The stacks shuffled. */
+  shuffles: string[];
   changed: Change[];
 }
 
@@ -61,6 +63,7 @@ const pieceLook = (p: TablePiece) => canonical({ ...p, x: 0, y: 0, angle: 0, loc
 export function whatChanged(before: SandboxTable, after: SandboxTable): Changes {
   const slides: Slide[] = [];
   const rolls: Roll[] = [];
+  const shuffles: string[] = [];
   let flipped = false;
   const changed: Change[] = [];
 
@@ -77,6 +80,11 @@ export function whatChanged(before: SandboxTable, after: SandboxTable): Changes 
     const key = `s:${s.id}`;
     const now = spot(s);
     const moved = !was || apart(spot(was), now);
+    if (was && (s.shuffled ?? 0) > (was.shuffled ?? 0)) {
+      shuffles.push(s.id);
+      changed.push(moved ? { key, from: spot(was) } : { key });
+      continue;
+    }
     if (!moved && stackLook(was) === stackLook(s)) continue;
     if (s.cards.some(turned)) flipped = true;
     const top = s.cards[s.cards.length - 1];
@@ -121,7 +129,7 @@ export function whatChanged(before: SandboxTable, after: SandboxTable): Changes 
   const piecesAre = new Set((after.pieces ?? []).map((p) => p.id));
   for (const p of before.pieces ?? []) if (!piecesAre.has(p.id)) changed.push({ key: `p:${p.id}`, from: spot(p), gone: true });
 
-  return { slides: slides.length > MOST ? [] : slides, rolls, flipped, changed: changed.slice(0, MOST) };
+  return { slides: slides.length > MOST ? [] : slides, rolls, flipped, shuffles, changed: changed.slice(0, MOST) };
 }
 
 /** Something changed, marked till it's been seen: by whom (their seat), and an id of its own (new if changed again). */
