@@ -1,19 +1,23 @@
 // What online tables show (see lib/online): how the table's doing, and joining or sharing one.
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useEffect } from 'react';
-import { ActivityIndicator, Alert, Pressable, Share, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, Share, StyleSheet, Switch, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { whileBusy } from '../lib/busy';
 import { useDecks } from '../lib/DecksContext';
+import * as haptics from '../lib/haptics';
 import { askName } from '../lib/names';
 import {
+  changeRules,
+  closeToNew,
   endOnline,
   isGuestTable,
   joinOnline,
   leaveOnline,
   openOnline,
+  playerName,
   putAway,
   removePlayer,
   seatsTaken,
@@ -107,7 +111,7 @@ export function confirmEnd(id: string, name: string, then?: () => void, onCancel
 
 /** The host's players: any of them can be removed; and a hand left behind put on the table. */
 export async function managePlayers(id: string, table: SandboxTable, mySeat: number, onReturnHand: (seat: number) => void) {
-  const name = (seat: number) => (/^Hand \d$/.test(table.handNames[seat] ?? '') ? `Player ${seat + 1}` : table.handNames[seat]);
+  const name = (seat: number) => playerName(table, seat);
   try {
     const taken = await seatsTaken(id);
     const others = taken.filter((s) => s !== mySeat);
@@ -153,6 +157,85 @@ export function OnlineCode({ code }: { code: string }) {
   );
 }
 
+/**
+ * An online table's settings (see OnlineRules), as switches. Guests see them, but only the host (and those the host
+ * lets) can change them; only the host says who those are.
+ */
+export function OnlineSettings({ id, table, seat, canChange }: { id: string; table: SandboxTable; seat: number; canChange: boolean }) {
+  const onChange = (change: NonNullable<SandboxTable['rules']>) => changeRules(id, change);
+  const rules = table.rules ?? {};
+  const host = !isGuestTable(id);
+  const [guests, setGuests] = useState<number[]>([]);
+  useEffect(() => {
+    if (!host) return;
+    let over = false;
+    seatsTaken(id).then(
+      (taken) => !over && setGuests(taken.filter((s) => s !== seat)),
+      (e) => console.warn('Could not get players', e),
+    );
+    return () => {
+      over = true;
+    };
+  }, [id, host, seat]);
+  const row = (label: string, value: boolean, set: (on: boolean) => void) => (
+    <View key={label} style={styles.setting}>
+      <Text style={styles.settingText}>{label}</Text>
+      <Switch
+        value={value}
+        disabled={!canChange}
+        onValueChange={(on) => {
+          set(on);
+          haptics.tick();
+        }}
+        trackColor={{ true: colors.accent, false: undefined }}
+        accessibilityLabel={label}
+      />
+    </View>
+  );
+  const group = (title: string, rows: React.ReactNode) => (
+    <View>
+      <Text style={styles.settingTitle}>{title}</Text>
+      <View style={styles.settings}>{rows}</View>
+    </View>
+  );
+  const setClosed = (closed: boolean) => {
+    onChange({ closed });
+    closeToNew(id, closed).catch((e) => {
+      console.warn('Could not close', e);
+      onChange({ closed: !closed });
+      Alert.alert('Couldn’t change that', 'Please try again in a moment.');
+    });
+  };
+  return (
+    <View style={styles.settingGroups}>
+      {group('Hands', [
+        row('Hands', !rules.handsOff, (on) => onChange({ handsOff: !on })),
+        ...(rules.handsOff
+          ? []
+          : [
+              row('Everyone sees all hands', !!rules.handsVisible, (on) => onChange({ handsVisible: on })),
+              row('Everyone can use all hands', !!rules.handsOpen, (on) => onChange({ handsOpen: on })),
+            ]),
+      ])}
+      {group('Guests can', [
+        row('Search decks', !rules.noSearch, (on) => onChange({ noSearch: !on })),
+        row('Add and remove things', !rules.noAdd, (on) => onChange({ noAdd: !on })),
+        row('Unlock things', !rules.noUnlock, (on) => onChange({ noUnlock: !on })),
+        row('Clear the table', !!rules.clear, (on) => onChange({ clear: on })),
+      ])}
+      {group('Players', [
+        row('Let new players join', !rules.closed, (on) => setClosed(!on)),
+        ...guests.map((s) =>
+          row(`Give ${playerName(table, s)} host controls`, !!rules.hosts?.includes(s), (on) =>
+            onChange({ hosts: [...(rules.hosts ?? []).filter((x) => x !== s), ...(on ? [s] : [])] }),
+          ),
+        ),
+      ])}
+      {canChange ? null : <Text style={styles.settingTitle}>Only the host can change these</Text>}
+    </View>
+  );
+}
+
 const shareCode = (code: string) =>
   Alert.alert(code, undefined, [
     { text: 'Share', onPress: () => share(code) },
@@ -177,6 +260,7 @@ export function askToJoin() {
       if (got === 'none') Alert.alert('No table with that code');
       else if (got === 'full') Alert.alert('That table is full');
       else if (got === 'removed') Alert.alert('You were removed from that table');
+      else if (got === 'closed') Alert.alert('That table isn’t taking new players');
       else router.push({ pathname: '/sandbox/[id]', params: { id: got.id } });
     } catch (e) {
       console.warn('Could not join', e);
@@ -193,6 +277,11 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.7 },
   codeBox: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: colors.surfaceRaised, borderRadius: 10, paddingVertical: 10, paddingLeft: 16, paddingRight: 10 },
   codeLabel: { color: colors.textMuted, fontSize: 12 },
+  settingGroups: { gap: 14 },
+  settingTitle: { color: colors.textMuted, fontSize: 13, fontWeight: '600', marginLeft: 4, marginBottom: 6 },
+  settings: { backgroundColor: colors.surfaceRaised, borderRadius: 10, paddingHorizontal: 14 },
+  setting: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 46 },
+  settingText: { color: colors.text, fontSize: 16, flex: 1 },
   code: { color: colors.text, fontSize: 22, fontWeight: '700', letterSpacing: 3 },
   share: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 40, paddingHorizontal: 16, borderRadius: 10, backgroundColor: colors.accent },
   shareText: { color: colors.accentText, fontSize: 15, fontWeight: '700' },

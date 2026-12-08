@@ -19,6 +19,8 @@ import { SUPABASE_KEY, SUPABASE_URL } from './config';
 import { addGuestDeck, dropGuestDecks, dropPictures, guestDecksBut, picturesCame } from './guests';
 import { replayOf } from './replay';
 import type { Move, Replay } from './replay';
+import { withRules } from './rules';
+import type { OnlineRules } from './rules';
 import { diff, fromItems, isPicturePath, picturesIn, RoomSync, toItems } from './sync';
 import type { Change, Items, ServerItem } from './sync';
 
@@ -244,7 +246,8 @@ export const useOnline = (id: string) => useSyncExternalStore(subscribe, () => a
 
 const NOTICE_MS = 2500;
 const TURN_NOTICE_MS = 5000;
-function say(id: string, notice: string, ms = NOTICE_MS) {
+/** Something to say over an online table, for a moment. */
+export function say(id: string, notice: string, ms = NOTICE_MS) {
   setState(id, { notice });
   setTimeout(() => {
     if (states.get(id)?.notice === notice) setState(id, { notice: null });
@@ -252,7 +255,7 @@ function say(id: string, notice: string, ms = NOTICE_MS) {
 }
 
 /** What a player's called: their hand's name, if it's been given one. */
-function playerName(t: SandboxTable, seat: number) {
+export function playerName(t: SandboxTable, seat: number) {
   const name = t.handNames[seat];
   return !name || /^Hand \d$/.test(name) ? `Player ${seat + 1}` : name;
 }
@@ -261,7 +264,9 @@ function playerName(t: SandboxTable, seat: number) {
 export async function startOnline(table: SandboxTable): Promise<string> {
   await signIn();
   const made = await call<{ id: string; code: string; seat: number }>('online_create');
-  const items = { ...toItems(table), ...deckItems(table, {}) };
+  // (Its rules from another time online, but not those about who was playing then.)
+  const fresh = table.rules ? { ...table, rules: withRules(table.rules, { hosts: [], closed: false }) } : table;
+  const items = { ...toItems(fresh), ...deckItems(table, {}) };
   await upload(made.id, picturesIn(items));
   await call('online_push', { room_id: made.id, changes: Object.entries(items).map(([key, value]) => ({ key, value })) });
   keepRecord(table.id, { room: made.id, code: made.code, seat: made.seat, host: true, openedAt: Date.now() });
@@ -269,12 +274,13 @@ export async function startOnline(table: SandboxTable): Promise<string> {
 }
 
 /** Joins an online table by its code: the table here (a new one, or the one already joined). */
-export async function joinOnline(code: string): Promise<{ id: string } | 'none' | 'full' | 'removed'> {
+export async function joinOnline(code: string): Promise<{ id: string } | 'none' | 'full' | 'removed' | 'closed'> {
   await signIn();
   const got = await call<Joined | null>('online_join', { room_code: code });
   if (!got) return 'none';
   if (got.full) return 'full';
   if (got.removed) return 'removed';
+  if (got.closed) return 'closed';
   const already = Object.entries(records()).find(([id, r]) => r.room === got.id && sandboxes().some((t) => t.id === id));
   const id = already?.[0] ?? createSandbox('Online Table').id;
   keepRecord(id, { room: got.id, code: got.code, seat: got.seat, host: got.host, openedAt: Date.now() });
@@ -288,6 +294,7 @@ interface Joined {
   host: boolean;
   full?: boolean;
   removed?: boolean;
+  closed?: boolean;
 }
 
 /** Every picture used by anything but one online table's downloads: they're not deleted with it. */
@@ -353,7 +360,14 @@ const isGone = (e: unknown) => /not in this room|not the host/.test((e as { mess
 /** The seats taken at a table. */
 export const seatsTaken = (id: string) => call<number[]>('online_seats', { room_id: records()[id]?.room });
 /** The host removes a player. */
-export const removePlayer = (id: string, seat: number) => call('online_remove', { room_id: records()[id]?.room, gone_seat: seat });
+export async function removePlayer(id: string, seat: number) {
+  await call('online_remove', { room_id: records()[id]?.room, gone_seat: seat });
+  // Whoever has their seat next isn't let do what they were.
+  const hosts = sandboxes().find((t) => t.id === id)?.rules?.hosts;
+  if (hosts?.includes(seat)) changeRules(id, { hosts: hosts.filter((s) => s !== seat) });
+}
+/** Closes a table to new players, or opens it again. */
+export const closeToNew = (id: string, shut: boolean) => call('online_close', { room_id: records()[id]?.room, shut });
 
 /** Not opened for this long, a table's downloaded pictures are deleted, to save room (opened again, they come again). */
 const CLEAR_MS = 30 * 24 * 60 * 60 * 1000;
@@ -407,8 +421,8 @@ export function openOnline(id: string): () => void {
       // Joined afresh each time: the same seat if it's still this player's.
       const got = await call<Joined | null>('online_join', { room_code: record.code });
       if (stopped) return;
-      if (!got || got.full || got.removed) {
-        setState(id, { status: 'connecting', closed: !got ? 'This table has ended' : got.full ? 'This table is full' : 'You were removed from this table' });
+      if (!got || got.full || got.removed || got.closed) {
+        setState(id, { status: 'connecting', closed: !got ? 'This table has ended' : got.full ? 'This table is full' : got.closed ? 'This table isn’t taking new players' : 'You were removed from this table' });
         return;
       }
       keepRecord(id, { room: got.id, code: got.code, seat: got.seat, host: got.host, openedAt: Date.now() });
@@ -549,6 +563,12 @@ export function editOnline(base: SandboxTable, next: SandboxTable) {
   // Where this phone's looking is its own, all the same.
   const now = sandboxes().find((t) => t.id === next.id);
   if (now) updateSandbox({ ...now, camera: next.camera });
+}
+
+/** Changes an online table's rules (from as they are by now). */
+export function changeRules(id: string, change: OnlineRules) {
+  const t = sandboxes().find((x) => x.id === id);
+  if (t) editOnline(t, { ...t, rules: withRules(t.rules ?? {}, change) });
 }
 
 /** Tells the others this player's turn is over. */

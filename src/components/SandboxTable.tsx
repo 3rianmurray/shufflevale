@@ -187,8 +187,10 @@ import { ONLINE } from '../lib/online/config';
 import { picturesNeeded, useGuestDecks } from '../lib/online/guests';
 import { whereOf } from '../lib/online/replay';
 import type { Replay } from '../lib/online/replay';
-import { editOnline, fetchPictures, isGuestTable, pauseOnline, replayOnline, useOnline } from '../lib/online/room';
-import { OnlineCode, confirmEnd, confirmLeave, managePlayers, playOnline } from './Online';
+import { editOnline, fetchPictures, isGuestTable, pauseOnline, replayOnline, say, useOnline } from '../lib/online/room';
+import { notAllowed } from '../lib/online/rules';
+import type { OnlineRules } from '../lib/online/rules';
+import { OnlineCode, OnlineSettings, confirmEnd, confirmLeave, managePlayers, playOnline } from './Online';
 import { OnlineMarks, Trail } from './OnlineMarks';
 import type { MarkOn } from './OnlineMarks';
 import { updateSandbox as saveSandbox, useSandbox } from '../lib/sandboxStore';
@@ -386,6 +388,8 @@ type Menu =
   | { kind: 'stack'; id: string }
   | { kind: 'hand'; hand: number; iid: string }
   | { kind: 'table' }
+  /** An online table's rules. */
+  | { kind: 'settings' }
   | { kind: 'addDeck' }
   | { kind: 'color' }
   | { kind: 'selection' }
@@ -510,6 +514,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   /** How it's doing online, if it's an online table (see lib/online). */
   const onlineState = useOnline(id);
   const online = ONLINE ? onlineState : undefined;
+  /** Its rules, as they are now (even while moves are played back), and whether this player's kept to them. */
+  const rules: OnlineRules = (online && saved?.rules) || {};
+  const isManager = !online || !isGuestTable(id) || !!rules.hosts?.includes(online.seat);
+  const canClear = isManager || !!rules.clear;
+  const handsOff = !!rules.handsOff;
   // Someone else has changed it: what was done before can't be undone any more (it would undo theirs too).
   const [remoteSeen, setRemoteSeen] = useState(online?.remote ?? 0);
   if (online && online.remote !== remoteSeen) {
@@ -592,9 +601,14 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     });
     return () => cancelAnimationFrame(frame);
   }, [slides]);
-  const [chosenHand, setHandIndex] = useState(0);
-  // Online, each player has one hand, and sees only that.
-  const handIndex = online ? online.seat : chosenHand;
+  const [chosenHand, setHandIndex] = useState<number | null>(null);
+  // Online, each player has one hand, which shows first.
+  const handIndex = chosenHand ?? online?.seat ?? 0;
+  /** The hand cards are drawn into: the one showing, or (online) this player's own. */
+  const myHand = online?.seat ?? handIndex;
+  /** Online, whether a hand's another player's: hidden, its cards show their backs; locked, they can't be touched. */
+  const handHidden = (i: number) => !!online && i !== online.seat && !rules.handsVisible;
+  const handLocked = !!online && handIndex !== online.seat && !rules.handsOpen;
   const [folded, setFolded] = useState(false);
   /** Stacks picked out with the lasso: outlined in gold, and dragged together. */
   // (As picked out: `selected`, with the rest of any group they're in.)
@@ -849,11 +863,17 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
 
   // ---- Changes ----
   /** A change to the table, which can be undone. */
-  const commit = (changed: SandboxTable) => {
+  /** (`anyway`: something a guest's been let do, though the rules would stop each part of it.) */
+  const commit = (changed: SandboxTable, anyway = false) => {
     // (Nor while moves are played back: what's shown then isn't the table as it is, so it can't be undone to.)
     if (!table || changed === table || replay) return;
     // A card put onto a stack of another size takes the stack's size; a card spot, its cards'.
     const next = keepArtLevels(table, fitSpots(matchStackSizes(changed, size), size));
+    const refused = online && !isManager && anyway !== true ? notAllowed(rules, online.seat, table, next) : null;
+    if (refused) {
+      haptics.warn();
+      return say(id, refused);
+    }
     setHistory((h) => [...h.slice(-(UNDO_STEPS - 1)), table]);
     setFuture([]);
     updateSandbox(next);
@@ -914,7 +934,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     if (!prev || !table) return;
     setHistory(history.slice(0, -1));
     setFuture((f) => [...f, table]);
-    updateSandbox({ ...prev, camera: table.camera, name: table.name, handNames: table.handNames });
+    updateSandbox({ ...prev, camera: table.camera, name: table.name, handNames: table.handNames, rules: table.rules });
     haptics.tick();
   };
   const redo = () => {
@@ -922,7 +942,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     if (!next || !table) return;
     setFuture(future.slice(0, -1));
     setHistory((h) => [...h.slice(-(UNDO_STEPS - 1)), table]);
-    updateSandbox({ ...next, camera: table.camera, name: table.name, handNames: table.handNames });
+    updateSandbox({ ...next, camera: table.camera, name: table.name, handNames: table.handNames, rules: table.rules });
     haptics.tick();
   };
   const saveCamera = () => table && updateSandbox({ ...table, camera: readCamera() });
@@ -1004,7 +1024,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const trayH = handH + insets.bottom;
   // The hands hidden (from the tools): no tray at all, and the table down to the bottom of the screen (just
   // clear of the home bar, where the hand's tabs would stand). Nothing goes into a hand, then.
-  const trayGone = !!table?.hideHands;
+  const trayGone = !!table?.hideHands || handsOff;
   const trayOpenTop = trayGone ? area.h - insets.bottom + HAND_TAB_H : area.h - trayH;
   const handTop = trayGone ? trayOpenTop : folded ? area.h - FOLDED_SHOWS : trayOpenTop;
   /** The row as laid out: the hand without any cards being carried, and a gap where carried ones would go in. */
@@ -1039,7 +1059,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   /** The hand card under a point on screen (its place in the hand), or −1. */
   const handCardAt = (x: number, y: number) => {
     // Folded away, its cards peek out but can't be picked up.
-    if (folded || y < trayOpenTop + rowTop || y > trayOpenTop + rowTop + handCardH || x < trayLeft || x > trayLeft + trayW) return -1;
+    if (folded || handLocked || y < trayOpenTop + rowTop || y > trayOpenTop + rowTop + handCardH || x < trayLeft || x > trayLeft + trayW) return -1;
     const at = x - trayLeft + handScroll.get();
     const k = handRow.findIndex((_, i) => at >= rowX(i) && at <= rowX(i) + rowWidths[i]);
     return k < 0 ? -1 : hand.indexOf(handRow[k]);
@@ -1198,6 +1218,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   /** A double tap: the card (or the whole stack) turned over where it lies. */
   const flipFromTap = (src: Source) => {
     if (!table || src.kind === 'bag') return;
+    // (Another player's hidden card stays so.)
+    if (src.kind === 'hand' && handHidden(src.hand)) return haptics.warn();
     playSound('cardFlip');
     if (src.kind === 'hand') commit(flipInHand(table, src.hand, src.iid));
     // Turned over to face the way the stack it lies on does, it joins it.
@@ -1862,7 +1884,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   /** Two or more things picked out: the grid button lays them out (one alone has nothing to line up with). */
   const gridLive = chosen.length + pickedPieces.length > 1;
   /** Exactly one stack of two or more cards is picked out: the search button shows (yellow), to look through it. */
-  const canSearch = chosen.length === 1 && (table?.stacks.find((s) => s.id === chosen[0])?.cards.length ?? 0) > 1;
+  const searchable = isManager || !rules.noSearch;
+  const canSearch = searchable && chosen.length === 1 && (table?.stacks.find((s) => s.id === chosen[0])?.cards.length ?? 0) > 1;
   const column: ColumnButton[] = [
     ...(chosen.length ? (['flip'] as const) : []),
     ...(canShuffle ? (['shuffle'] as const) : []),
@@ -1983,6 +2006,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       trayW: number;
       hand: SandboxCard[];
       handIndex: number;
+      handHidden: (hand: number) => boolean;
       handCardAt: (x: number, y: number) => number;
       maxHandScroll: number;
       gridOn: boolean;
@@ -2048,7 +2072,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     };
     return { set: (next: typeof box) => Object.assign(box, next), get: () => box };
   });
-  latest.set({ table, size, handTop, inTray, trayLeft, trayW, hand, handIndex, handCardAt, handInsertAt, maxHandScroll, gridOn, gridStep, setGroupInHand, flyPile, groupToHand, groupHandScale, handScaleOf, selected: chosen, setSelected: selectStacks, setLassoPath, setGroupMoving, stackButton, moreButton, dropGroup, flipGroup, trashSelection, selectionButtonAt, shuffleSelection, searchPicked, gatherGroup, flipFromTap, cameraLocked: !!table?.lockCamera, toolsOpen, showTools, fitAll: () => table && fitView(table), setHandGap: changeGap, flipButton, commit, saveCamera, setHeld, setTarget, setFlyers, setMenu, searchFrom: searching, endSearch, setGroupShift, addPieceToTable, openAddAt: (at) => { setAddAt(at); setMenu({ kind: 'components' }); }, dropIntoBag, setZoneSize, dropZoneSize, setScoreScroll, dropScoreScroll, tapPiece, setPieceDrag, dropPieces, onGridButton, gridPicked, pickedDice, pickedRollables, pickedPieces, setPickedPieces, onRollButton, onDragRollButton, rollDice, openPro, zoomTo: (t) => zoomToTarget(t), viewMid: view ? { x: view.w / 2, y: (insets.top + TOP_BAR_H + handTop - HAND_TAB_H) / 2 } : null });
+  latest.set({ table, size, handTop, inTray, trayLeft, trayW, hand, handIndex, handHidden, handCardAt, handInsertAt, maxHandScroll, gridOn, gridStep, setGroupInHand, flyPile, groupToHand, groupHandScale, handScaleOf, selected: chosen, setSelected: selectStacks, setLassoPath, setGroupMoving, stackButton, moreButton, dropGroup, flipGroup, trashSelection, selectionButtonAt, shuffleSelection, searchPicked, gatherGroup, flipFromTap, cameraLocked: !!table?.lockCamera, toolsOpen, showTools, fitAll: () => table && fitView(table), setHandGap: changeGap, flipButton, commit, saveCamera, setHeld, setTarget, setFlyers, setMenu, searchFrom: searching, endSearch, setGroupShift, addPieceToTable, openAddAt: (at) => { setAddAt(at); setMenu({ kind: 'components' }); }, dropIntoBag, setZoneSize, dropZoneSize, setScoreScroll, dropScoreScroll, tapPiece, setPieceDrag, dropPieces, onGridButton, gridPicked, pickedDice, pickedRollables, pickedPieces, setPickedPieces, onRollButton, onDragRollButton, rollDice, openPro, zoomTo: (t) => zoomToTarget(t), viewMid: view ? { x: view.w / 2, y: (insets.top + TOP_BAR_H + handTop - HAND_TAB_H) / 2 } : null });
 
   // The gesture in progress (never drawn from, so kept outside React state).
   const [gestureState] = useState(() => {
@@ -2247,7 +2271,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const src = touch.pressed;
     const f = touch.fingers.get(touch.first);
     if (!L.table || !src || !f) return;
-    const cards = cardsOf(L.table, src);
+    // (Out of a hidden hand, they're hidden still.)
+    const cards = cardsOf(L.table, src).map((c) => (src.kind === 'hand' && L.handHidden(src.hand) ? { ...c, faceUp: false } : c));
     if (!cards.length) return;
     // A stack's top card, as that very card (so more can be taken from the same stack after it).
     const exact: Source = src.kind === 'top' ? { kind: 'card', stackId: src.stackId, iid: cards[0].iid } : src;
@@ -2302,7 +2327,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     if (L.inTray(x, y)) {
       const i = L.handCardAt(x, y);
       const c = i >= 0 ? L.hand[i] : null;
-      if (c && !carried.has(c.iid)) add = { src: { kind: 'hand', hand: L.handIndex, iid: c.iid }, card: c };
+      if (c && !carried.has(c.iid)) add = { src: { kind: 'hand', hand: L.handIndex, iid: c.iid }, card: L.handHidden(L.handIndex) ? { ...c, faceUp: false } : c };
     } else {
       const w = toTable(readCamera(), x, y);
       const hit = stackAt(L.table, w.x, w.y, L.size);
@@ -2351,7 +2376,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       // The gap's place in the row (which leaves out the carried cards) is their place in the hand once taken.
       const without = takeAll(L.table, sources);
       const at = Math.min(L.handInsertAt(p.x), without.hands[L.handIndex].length);
-      L.commit(putInHand(without, cards, L.handIndex, at));
+      // (Put back into the hidden hand they're from: as they were.)
+      const from = L.handHidden(L.handIndex) && !turnedOver ? L.table.hands[L.handIndex] : [];
+      L.commit(putInHand(without, cards.map((c) => from.find((k) => k.iid === c.iid) ?? c), L.handIndex, at));
       tourEvent('tables-to-hand');
       offerTipSoon('tables-fold-hand', 700);
       return;
@@ -3722,7 +3749,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           const start = { x: m.x - ((count - 1) * CARD_W * 1.5) / 2, y: m.y };
           const place = gridOn ? (p: { x: number; y: number; angle: number }) => snapToGrid(p, gridStep) : undefined;
           const next = gatherDecks(table, decks, start, newId, Math.random, place, gridStep);
-          commit(next);
+          commit(next, canClear);
           fitView(next);
           haptics.drop();
         },
@@ -3791,13 +3818,17 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       ...(i < topFirst.length - 1
         ? [{ label: 'Move to the bottom', onPress: () => commit(reorderStack(table, searchStack.id, [i], topFirst.length - 1)) }]
         : []),
-      {
-        label: `Into ${table.handNames[handIndex]}`,
-        onPress: () => {
-          playSound('cardFlip');
-          commit(putInHand(take(table, src), [{ ...card, faceUp: true }], handIndex));
-        },
-      },
+      ...(handsOff
+        ? []
+        : [
+            {
+              label: `Into ${table.handNames[myHand]}`,
+              onPress: () => {
+                playSound('cardFlip');
+                commit(putInHand(take(table, src), [{ ...card, faceUp: true }], myHand));
+              },
+            },
+          ]),
       {
         label: 'Onto the table, face up',
         // Then the search goes, to show it there, picked out to be moved where it belongs.
@@ -3840,14 +3871,15 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           endSearch();
         },
       },
-      { label: `Into ${table.handNames[handIndex]}`, onPress: () => { playSound('cardFlip'); commit(putInHand(rest, cards.map((c) => ({ ...c, faceUp: true })), handIndex)); } },
+      ...(handsOff ? [] : [{ label: `Into ${table.handNames[myHand]}`, onPress: () => { playSound('cardFlip'); commit(putInHand(rest, cards.map((c) => ({ ...c, faceUp: true })), myHand)); } }]),
       { label: 'Top of this stack', onPress: () => commit(reorderStack(table, searchStack.id, places, 0)) },
       { label: 'Bottom of this stack', onPress: () => commit(reorderStack(table, searchStack.id, places, topFirst.length - n)) },
       { label: n === 1 ? 'Take it off the table' : `Take all ${n} off the table`, destructive: true, onPress: () => commit(trashCards(rest, cards)) },
     ];
   };
   const menuStack = menu?.kind === 'stack' ? table?.stacks.find((s) => s.id === menu.id) : undefined;
-  const menuHandCard = menu?.kind === 'hand' ? table?.hands[menu.hand].find((c) => c.iid === menu.iid) : undefined;
+  const pickedHandCard = menu?.kind === 'hand' ? table?.hands[menu.hand].find((c) => c.iid === menu.iid) : undefined;
+  const menuHandCard = pickedHandCard && menu?.kind === 'hand' && handHidden(menu.hand) ? { ...pickedHandCard, faceUp: false } : pickedHandCard;
 
   // ---- A stack's or piece's options: the camera glides in on it where it lies, and the rest goes dark. ----
   /** Where its options start on screen, once laid out: it's centered in the room above them (sideways, left of them). */
@@ -4042,17 +4074,21 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           },
         },
         // Into the open hand: the top card.
-        {
-          label: 'Draw',
-          icon: { ios: 'arrow.down.to.line', android: 'download', web: 'download' },
-          onPress: () => {
-            playSound('cardFlip');
-            commit(dealToHand(table, menuStack.id, 1, handIndex));
-            haptics.drop();
-            // After a few times: dragging a card into the hand does this too.
-            offerTipAfterUses('tables-drag-to-hand');
-          },
-        },
+        ...(handsOff
+          ? []
+          : [
+              {
+                label: 'Draw',
+                icon: { ios: 'arrow.down.to.line', android: 'download', web: 'download' } as const,
+                onPress: () => {
+                  playSound('cardFlip');
+                  commit(dealToHand(table, menuStack.id, 1, myHand));
+                  haptics.drop();
+                  // After a few times: dragging a card into the hand does this too.
+                  offerTipAfterUses('tables-drag-to-hand');
+                },
+              },
+            ]),
         ...(n > 1
           ? [
               {
@@ -4061,14 +4097,18 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                 // One of several picked out: all of them.
                 onPress: () => shuffleStacks(chosen.includes(menuStack.id) ? chosen : [menuStack.id]),
               },
-              {
-                label: 'Search',
-                icon: { ios: 'magnifyingglass', android: 'search', web: 'search' } as const,
-                onPress: () => {
-                  setSearchLeaving(false);
-                  setSearching(menuStack.id);
-                },
-              },
+              ...(searchable
+                ? [
+                    {
+                      label: 'Search',
+                      icon: { ios: 'magnifyingglass', android: 'search', web: 'search' } as const,
+                      onPress: () => {
+                        setSearchLeaving(false);
+                        setSearching(menuStack.id);
+                      },
+                    },
+                  ]
+                : []),
             ]
           : []),
         // Side by side, as custom art's are.
@@ -4079,10 +4119,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       ];
       const rows: FocusRow[] = [
         // Dealing: how many off the top, and to whom (see DealPanel).
-        { kind: 'action', label: 'Deal…', more: true, keepsOpen: true, onPress: () => setDealingFrom(menuStack.id) },
+        ...(handsOff ? [] : [{ kind: 'action' as const, label: 'Deal…', more: true, keepsOpen: true, onPress: () => setDealingFrom(menuStack.id) }]),
         // A deck put back in the order it was made in (its first card on top). Decks mixed in one stack go one
         // after another, in the order they first show from the top.
-        ...(n > 1
+        ...(n > 1 && searchable
           ? [
               {
                 kind: 'action' as const,
@@ -4138,7 +4178,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     if (menu.kind === 'hand' && menuHandCard) {
       const src: Source = { kind: 'hand', hand: menu.hand, iid: menu.iid };
       const tiles: SheetTile[] = [
-        { label: 'Flip over', icon: FLIP_ICON, onPress: () => { playSound('cardFlip'); commit(flipInHand(table, menu.hand, menu.iid)); } },
+        ...(handHidden(menu.hand) ? [] : [{ label: 'Flip over', icon: FLIP_ICON, onPress: () => { playSound('cardFlip'); commit(flipInHand(table, menu.hand, menu.iid)); } }]),
         ...(menuHandCard.faceUp
           ? [{ label: 'Full size', icon: { ios: 'arrow.up.left.and.arrow.down.right', android: 'open_in_full', web: 'open_in_full' } as const, keepsOpen: true, onPress: () => setZoomed(menuHandCard) }]
           : []),
@@ -4158,7 +4198,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         tiles: [],
         actions: [
           ...(clip ? [{ label: clipSize(clip) === 1 ? 'Paste' : `Paste ${clipSize(clip)} things`, onPress: () => pasteClip(true) }] : []),
-          { label: 'Table theme…', groupStart: !!online && !clip, onPress: () => setTimeout(() => setMenu({ kind: 'color' }), 250) },
+          ...(online ? [{ label: 'Settings', groupStart: !clip, onPress: () => setTimeout(() => setMenu({ kind: 'settings' }), 250) }] : []),
+          { label: 'Table theme…', onPress: () => setTimeout(() => setMenu({ kind: 'color' }), 250) },
           {
             label: 'Reset the view',
             onPress: () => {
@@ -4190,14 +4231,26 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           ...(online && isGuestTable(id) ? [{ label: 'Leave table', groupStart: true, opensModal: true, onPress: () => confirmLeave(id, table.name, undefined, true) }] : []),
           // Solitaire and the Playground: back as they first were (one undo puts it back as it was).
           ...(isExampleTable(table.id) ? [{ label: resetExampleLabel(table.id), opensModal: true, onPress: () => examples.confirmResetTable(table, commit) }] : []),
-          {
-            label: 'Clear the table',
-            groupStart: !!online,
-            destructive: true,
-            // Everything into the trash, so it can be put back (or gathered up again).
-            onPress: () => commit(trashCards({ ...table, stacks: [], hands: table.hands.map(() => []) }, [...table.stacks.flatMap((s) => s.cards), ...table.hands.flat()])),
-          },
+          ...(canClear
+            ? [
+                {
+                  label: 'Clear the table',
+                  groupStart: !!online,
+                  destructive: true,
+                  // Everything into the trash, so it can be put back (or gathered up again).
+                  onPress: () => commit(trashCards({ ...table, stacks: [], hands: table.hands.map(() => []) }, [...table.stacks.flatMap((s) => s.cards), ...table.hands.flat()]), true),
+                },
+              ]
+            : []),
         ],
+      };
+    }
+    if (menu.kind === 'settings' && online) {
+      return {
+        title: 'Settings',
+        tiles: [],
+        banner: <OnlineSettings id={id} table={saved ?? table} seat={online.seat} canChange={isManager} />,
+        actions: [],
       };
     }
     if (menu.kind === 'color') {
@@ -4597,7 +4650,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           const drawTop = () => {
             const out = takeFromBag(table, id, newId());
             if (!out) return haptics.warn();
-            commit(out.item.card ? putInHand(out.table, [out.item.card], handIndex) : placeItem(out.table, out.item, besideBagOf(piece), newId()));
+            commit(out.item.card && !handsOff ? putInHand(out.table, [out.item.card], myHand) : placeItem(out.table, out.item, besideBagOf(piece), newId()));
             haptics.deal();
           };
           return focus(
@@ -4614,16 +4667,20 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                 },
                 !!piece.supply || items.length < 2,
               ),
-              tile(
-                'Search',
-                'magnifyingglass',
-                'search',
-                () => {
-                  setSearchLeaving(false);
-                  setSearching(id);
-                },
-                !!piece.supply || !items.length,
-              ),
+              ...(searchable
+                ? [
+                    tile(
+                      'Search',
+                      'magnifyingglass',
+                      'search',
+                      () => {
+                        setSearchLeaving(false);
+                        setSearching(id);
+                      },
+                      !!piece.supply || !items.length,
+                    ),
+                  ]
+                : []),
               colorTile,
               scaleTile,
             ],
@@ -4836,6 +4893,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         onPress: pro ? () => (artCount < ART_MAX ? choosePicture({ kind: 'art' }) : artFull()) : () => setTimeout(openPro, 250),
       };
       const toPro = (label: string, ios: string, android: string, drawn?: 'shapes'): SheetTile => ({ label, icon: icon(ios, android), drawn, onPress: () => setTimeout(openPro, 250) });
+      // A guest who can't add things: just dice.
+      if (!isManager && rules.noAdd) return { title: 'Add to the table', tiles: [{ label: 'Dice', icon: icon('dice', 'casino'), onPress: next({ kind: 'addDie' }) }] as SheetTile[], actions: [] };
       return {
         title: 'Add to the table',
         tiles: [
@@ -5122,8 +5181,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     if (mySeat === undefined || !table || !guestDecks.length) return '';
     const bag = table.pieces?.find((p) => p.id === searching);
     const looking = !searching ? [] : (table.stacks.find((s) => s.id === searching)?.cards ?? (bag ? bagItems(bag).flatMap((i) => i.card ?? []) : []));
-    return picturesNeeded(id, table, mySeat, [...looking, ...(trashOpen ? (table.trash ?? []) : [])]).join('\n');
-  }, [id, table, guestDecks, mySeat, searching, trashOpen]);
+    return picturesNeeded(id, table, mySeat, [...looking, ...(trashOpen ? (table.trash ?? []) : []), ...(table.hands[handIndex] ?? [])]).join('\n');
+  }, [id, table, guestDecks, mySeat, handIndex, searching, trashOpen]);
   useEffect(() => {
     if (!wanted) return;
     let retry: ReturnType<typeof setTimeout>;
@@ -5534,11 +5593,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                     key={i}
                     onPress={() => (on ? foldTray(!folded) : chooseHand(i))}
                     onLongPress={() =>
+                      (isManager || i === online?.seat) &&
                       rename('Rename hand', table.handNames[i], (name) =>
                         updateSandbox({ ...table, handNames: table.handNames.map((n, j) => (j === i ? name : n)) }),
                       )
                     }
-                    disabled={carrying || (!!online && !on)}
+                    disabled={carrying}
                     hitSlop={{ top: 8, bottom: 4 }}
                     accessibilityRole="tab"
                     accessibilityState={{ selected: on }}
@@ -5578,7 +5638,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                 ]}
               />
               {hand.length === 0 && handGap === null ? (
-                <Text style={[styles.trayEmpty, { top: rowTop + handCardH / 2 - 10, color: ink(0.45) }]}>Drag cards here to put them in {table.handNames[handIndex]}</Text>
+                <Text style={[styles.trayEmpty, { top: rowTop + handCardH / 2 - 10, color: ink(0.45) }]}>Drag cards here to {online && handIndex !== online.seat ? 'give them to' : 'put them in'} {table.handNames[handIndex]}</Text>
               ) : null}
               {/*
                 The row: table mode's scroll view, card for card, so it scrolls, stretches and bounces just the same.
@@ -5611,7 +5671,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                       layout={HAND_SLIDE}
                       style={carried ? styles.carried : { width: handWidthOf(c), pointerEvents: 'box-only' }}>
                       {/* Folded away, the hand's cards show their backs: nobody sees them as the phone goes round. */}
-                      <CardView deck={deck} card={cardOf(c)} faceUp={c.faceUp && !folded} width={handWidthOf(c)} />
+                      <CardView deck={deck} card={cardOf(c)} faceUp={c.faceUp && !folded && !handHidden(handIndex)} width={handWidthOf(c)} />
                     </Animated.View>
                   );
                   return gapHere ? [<Animated.View key="gap" layout={HAND_SLIDE} style={{ width: gapWidth, height: handCardH }} />, view] : [view];
@@ -5667,7 +5727,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                   ['lock', 'lock', 'Lock camera', !!table.lockCamera, (on: boolean) => ({ lockCamera: on }), 'The view stays put: sliding, zooming and turning the table do nothing. Cards still move.'],
                   ['lock.rotation', 'screen_lock_rotation', 'Lock rotation', !!table.lockRotation, (on: boolean) => ({ lockRotation: on || undefined }), 'Two fingers still slide and zoom the table, but don’t turn it.'],
                 ] as const
-              ).map(([ios, android, label, value, change, hint]) => (
+              ).filter(([, , label]) => label !== 'Hands' || !handsOff).map(([ios, android, label, value, change, hint]) => (
                 <View key={label} style={styles.toolRow}>
                   <SymbolView name={{ ios, android, web: android }} size={18} tintColor={colors.text} />
                   <Text style={styles.toolText}>{label}</Text>
@@ -5769,7 +5829,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                   // Once something's been copied.
                   ...(clip ? ([['doc.on.clipboard', 'content_paste', 'Paste', () => pasteClip(true)]] as const) : []),
                   ['wand.and.stars', 'auto_fix_high', 'Clean Up', cleanUp],
-                  ['rectangle.stack', 'layers', 'Gather by Deck', gatherUp],
+                  ...(canClear ? ([['rectangle.stack', 'layers', 'Gather by Deck', gatherUp]] as const) : []),
                   ['trash', 'delete', `Trash${table.trash?.length ? ` (${table.trash.length})` : ''}`, () => setTrashOpen(true)],
                 ] as const
               ).map(([ios, android, label, run]) => (
@@ -6205,7 +6265,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       />
       {/* The table's menu, and choosing a deck to add. */}
       <ActionSheet
-        visible={!!sheet && (menu?.kind === 'table' || menu?.kind === 'addDeck' || menu?.kind === 'color' || menu?.kind === 'dieKind' || menu?.kind === 'pieceColor' || menu?.kind === 'components' || menu?.kind === 'addDie' || menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'pieceShape' || menu?.kind === 'addShape' || menu?.kind === 'tokenShape' || menu?.kind === 'tokenThickness' || menu?.kind === 'zoneOpacity' ||menu?.kind === 'scorePlayers' || menu?.kind === 'scoreList' || menu?.kind === 'scoreEntry' || menu?.kind === 'number')}
+        visible={!!sheet && (menu?.kind === 'table' || menu?.kind === 'settings' || menu?.kind === 'addDeck' || menu?.kind === 'color' || menu?.kind === 'dieKind' || menu?.kind === 'pieceColor' || menu?.kind === 'components' || menu?.kind === 'addDie' || menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'pieceShape' || menu?.kind === 'addShape' || menu?.kind === 'tokenShape' || menu?.kind === 'tokenThickness' || menu?.kind === 'zoneOpacity' ||menu?.kind === 'scorePlayers' || menu?.kind === 'scoreList' || menu?.kind === 'scoreEntry' || menu?.kind === 'number')}
         title={sheet?.title}
         banner={sheet && 'banner' in sheet ? sheet.banner : undefined}
         wideTile={sheet && 'wideTile' in sheet ? sheet.wideTile : undefined}
@@ -6214,11 +6274,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         moreLocked={sheet && 'moreLocked' in sheet ? sheet.moreLocked : undefined}
         actions={sheet?.actions ?? []}
         // Scaling is kept as it's made: put away, it's done (and one undo).
-        closeLabel={menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' ? 'Done' : undefined}
+        closeLabel={menu?.kind === 'settings' || menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' ? 'Done' : undefined}
         // The table's settings (and its theme, chosen from them) dropped from the top, by its name, on iPad and iPhone.
         // Every other menu: on iPad a window where the finger was, on iPhone a sheet from the bottom.
         place={
-          menu?.kind === 'table' || menu?.kind === 'color'
+          menu?.kind === 'table' || menu?.kind === 'color' || menu?.kind === 'settings'
             ? { kind: 'drop' }
             : IS_PAD
               ? { kind: 'window', at: menuSpot?.at, from: menuSpot?.from, avoid: menuSpot?.from ? windowAvoids : undefined }

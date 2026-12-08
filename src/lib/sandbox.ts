@@ -3,6 +3,7 @@
 // hold cards off the table; and a camera looks down on it all, moved, zoomed and turned with the fingers.
 // Pure logic and maths here (no React, no phone), so it can be tested.
 
+import type { OnlineRules } from './online/rules';
 import type { TokenShape } from './tokenShapes';
 import type { Deck } from './types';
 
@@ -263,6 +264,8 @@ export interface SandboxTable {
   camera?: Camera;
   /** The part of the table a ready-made layout lies in: the camera starts on it (and goes back to it on reset). */
   focus?: Area;
+  /** Online, what its guests can do (see online/rules). */
+  rules?: OnlineRules;
   /** The table it is (from a file): that table's own id where it was made, as a deck's `origin`. */
   origin?: string;
   createdAt: number;
