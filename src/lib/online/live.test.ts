@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { newSandbox } from '../sandbox.ts';
 import type { SandboxStack, SandboxTable } from '../sandbox.ts';
 import { whatChanged } from './changes.ts';
-import { fromDrop, readLive } from './live.ts';
+import { dragWithout, fromDrop, notYetDown, readLive } from './live.ts';
 
 const card = (iid: string) => ({ iid, deckId: 'd', cardId: `c${iid}`, faceUp: false });
 const stack = (id: string, x: number, ...ids: string[]): SandboxStack => ({ id, x, y: 0, angle: 0, cards: ids.map(card) });
@@ -22,9 +22,29 @@ test('what was dragged starts from where it was let go', () => {
   const before = table(stack('a', 0, '1', '2'), stack('b', 90, '3'));
   const after = table(stack('a', 0, '1'), stack('n', 50, '2'), stack('b', 90, '3'));
   const carried = { things: [{ key: 'c', x: 48, y: 1, angle: 5, cards: [card('2')] }], hide: ['2'] };
-  assert.deepEqual(fromDrop(whatChanged(before, after), carried, before).slides[0].from, { x: 48, y: 1, angle: 5 });
-  assert.equal(fromDrop(whatChanged(before, after), undefined, before).slides[0].from.x, 0);
+  assert.deepEqual(fromDrop(whatChanged(before, after), [carried], before).slides[0].from, { x: 48, y: 1, angle: 5 });
+  assert.equal(fromDrop(whatChanged(before, after), [], before).slides[0].from.x, 0);
   const group = { things: [{ key: 's:a', x: 80, y: 0, angle: 0 }], hide: [] };
-  const merged = fromDrop(whatChanged(before, table(stack('b', 90, '3', '1', '2'))), group, before);
+  const merged = fromDrop(whatChanged(before, table(stack('b', 90, '3', '1', '2'))), [group], before);
   assert.deepEqual(merged.flights.map((f) => f.from), [{ x: 80, y: 0, angle: 0 }, { x: 80, y: 0, angle: 0 }]);
+});
+
+test('a drag’s over once what’s dragged has moved, not when something else has', () => {
+  const before = table(stack('a', 0, '1', '2'), stack('b', 90, '3'));
+  const card2 = { things: [{ key: 'c', x: 48, y: 1, angle: 5, cards: [card('2')] }], hide: ['2'] };
+  const whole = { things: [{ key: 's:b', x: 48, y: 1, angle: 5 }], hide: [] };
+  const bMoved = table(stack('a', 0, '1', '2'), stack('b', 70, '3'));
+  assert.deepEqual([notYetDown(card2, before, bMoved), notYetDown(whole, before, bMoved)], [true, false]);
+  const twoMoved = table(stack('a', 0, '1'), stack('n', 50, '2'), stack('b', 90, '3'));
+  assert.deepEqual([notYetDown(card2, before, twoMoved), notYetDown(whole, before, twoMoved)], [false, true]);
+});
+
+test('what’s picked up again isn’t shown twice', () => {
+  const first = { things: [{ key: 's:a', x: 1, y: 1, angle: 0 }, { key: 's:b', x: 2, y: 1, angle: 0 }], hide: [] };
+  const again = { things: [{ key: 's:b', x: 5, y: 1, angle: 0 }], hide: [] };
+  assert.deepEqual(dragWithout(first, again)?.things.map((t) => t.key), ['s:a']);
+  assert.equal(dragWithout(again, first), null);
+  const one = { things: [{ key: 'c', x: 1, y: 1, angle: 0, cards: [card('2')] }], hide: ['2'] };
+  assert.equal(dragWithout(one, one), null);
+  assert.deepEqual(dragWithout(one, again), one);
 });

@@ -3,17 +3,21 @@
 import { useMemo, useSyncExternalStore } from 'react';
 
 import { newId } from '../id';
+import { dragWithout, notYetDown } from './live';
 import type { Drag, Live } from './live';
+import type { SandboxTable } from '../sandbox';
 
 export interface LiveTable {
   /** By seat. */
-  drags: Record<number, Drag & { dropped?: boolean }>;
+  drags: Record<number, Drag>;
+  /** What each has let go of since, whose moves haven't come yet. */
+  dropped: Record<number, Drag[]>;
   points: Record<number, { x: number; y: number }>;
   peeks: Record<number, string>;
   reactions: { id: string; seat: number; r: string; x?: number; y?: number }[];
 }
 
-const NONE: LiveTable = { drags: {}, points: {}, peeks: {}, reactions: [] };
+const NONE: LiveTable = { drags: {}, dropped: {}, points: {}, peeks: {}, reactions: [] };
 /** A drag (or pointing) not heard of for this long is over; one that's dropped is kept till the move comes, or this long. */
 const QUIET_MS = 4000;
 const DROP_MS = 1500;
@@ -44,7 +48,17 @@ function later(key: string, ms: number, fn: () => void) {
   timers.set(key, setTimeout(fn, ms));
 }
 
+/** Tables where something's being carried here, so others' moves are waiting (see pauseOnline). */
+const waiting = new Set<string>();
+export function holdLive(id: string, on: boolean) {
+  if (on) waiting.add(id);
+  else waiting.delete(id);
+}
+
 const endDrag = (id: string, seat: number) => set(id, { drags: without(get(id).drags, seat) });
+/** What's been let go of is shown there till its move comes (while moves wait, that's till they don't). */
+const keepDropped = (id: string, seat: number) =>
+  later(`${id}:${seat}:dropped`, DROP_MS, () => (waiting.has(id) ? keepDropped(id, seat) : set(id, { dropped: without(get(id).dropped, seat) })));
 const endPoint = (id: string, seat: number) => set(id, { points: without(get(id).points, seat) });
 const endPeek = (id: string, seat: number) => set(id, { peeks: without(get(id).peeks, seat) });
 
@@ -54,12 +68,15 @@ export function showLive(id: string, seat: number, live: Live) {
   const key = `${id}:${seat}`;
   switch (live.k) {
     case 'drag':
-      set(id, { drags: { ...now.drags, [seat]: { things: live.things, hide: live.hide } } });
+      set(id, {
+        drags: { ...now.drags, [seat]: { things: live.things, hide: live.hide } },
+        ...(now.dropped[seat] ? { dropped: { ...now.dropped, [seat]: now.dropped[seat].flatMap((d) => dragWithout(d, live) ?? []) } } : {}),
+      });
       return later(`${key}:drag`, QUIET_MS, () => endDrag(id, seat));
     case 'drop':
       if (!now.drags[seat]) return;
-      set(id, { drags: { ...now.drags, [seat]: { ...now.drags[seat], dropped: true } } });
-      return later(`${key}:drag`, DROP_MS, () => endDrag(id, seat));
+      set(id, { drags: without(now.drags, seat), dropped: { ...now.dropped, [seat]: [...(now.dropped[seat] ?? []), now.drags[seat]] } });
+      return keepDropped(id, seat);
     case 'point':
       set(id, { points: { ...now.points, [seat]: { x: live.x, y: live.y } } });
       return later(`${key}:point`, QUIET_MS, () => endPoint(id, seat));
@@ -83,11 +100,15 @@ export function showLive(id: string, seat: number, live: Live) {
   }
 }
 
-/** What a player was dragging, their move having come: it's done with (or shown again, if they're still at it). */
-export function takeDrag(id: string, seat: number): Drag | undefined {
-  const drag = get(id).drags[seat];
-  if (drag) endDrag(id, seat);
-  return drag;
+/** What others were dragging that's moved, now their moves have come: those drags are done with. */
+export function takeDrags(id: string, before: SandboxTable, after: SandboxTable): Drag[] {
+  const { drags, dropped } = get(id);
+  const down = [...Object.values(dropped).flat(), ...Object.values(drags)].filter((d) => !notYetDown(d, before, after));
+  if (!down.length) return down;
+  const left = <T>(all: Record<number, T>, keep: (d: T) => T | null) =>
+    Object.fromEntries(Object.entries(all).flatMap(([seat, d]) => { const kept = keep(d); return kept ? [[seat, kept]] : []; })) as Record<number, T>;
+  set(id, { drags: left(drags, (d) => (down.includes(d) ? null : d)), dropped: left(dropped, (all) => { const some = all.filter((d) => !down.includes(d)); return some.length ? some : null; }) });
+  return down;
 }
 
 /** Nothing's live on a table any more. */
@@ -114,7 +135,7 @@ export const useLive = (id: string) => useSyncExternalStore(subscribe, () => get
  */
 export function useDraggedAway(id: string): Set<string> {
   const ids = useSyncExternalStore(subscribe, () =>
-    Object.values(get(id).drags)
+    [...Object.values(get(id).drags), ...Object.values(get(id).dropped).flat()]
       .flatMap((d) => [...d.hide, ...d.things.map((t) => t.key).filter((k) => k !== 'c')])
       .join('\n'),
   );

@@ -19,7 +19,7 @@ import { SUPABASE_KEY, SUPABASE_URL } from './config';
 import { addGuestDeck, dropGuestDecks, dropPictures, guestDecksBut, picturesCame } from './guests';
 import { fromDrop, readLive } from './live';
 import type { Live } from './live';
-import { clearLive, showLive, takeDrag } from './liveStore';
+import { clearLive, holdLive, showLive, takeDrags } from './liveStore';
 import { replayOf } from './replay';
 import type { Move, Replay } from './replay';
 import { inTurnOrder, turnAmong, withRules } from './rules';
@@ -539,8 +539,8 @@ export function openOnline(id: string): () => void {
           const by = items.by;
           // (Whose it was isn't known for something of ours: someone else's, then.)
           const seat = typeof by === 'number' && by !== was.seat ? by : was.seat === 0 ? 1 : 0;
-          const drag = turnedDown ? undefined : takeDrag(id, seat);
-          const changes = turnedDown || empty || replay ? null : fromDrop(whatChanged(t, next), drag, t);
+          const drags = turnedDown ? [] : takeDrags(id, t, next);
+          const changes = turnedDown || empty || replay ? null : fromDrop(whatChanged(t, next), drags, t);
           // What to show first, then the table: it can reach the screen a moment before what's set after it.
           setState(id, { remote: was.remote + 1, endedTurn: undefined, ...(replay ? { replay } : {}), ...(changes?.changed.length ? { news: { ...changes, seat, stamp: Date.now() } } : {}) });
           updateSandbox(next);
@@ -710,4 +710,7 @@ export async function replayOnline(id: string) {
 }
 
 /** Others' moves wait while something's being carried on this phone. */
-export const pauseOnline = (id: string, on: boolean) => open.get(id)?.pause(on);
+export function pauseOnline(id: string, on: boolean) {
+  holdLive(id, on);
+  open.get(id)?.pause(on);
+}

@@ -50,17 +50,52 @@ export function readLive(raw: unknown): { seat: number; live: Live } | null {
   return ok({ k: 'drag', things, hide: (m.hide as unknown[]).filter(isId).slice(0, MOST_HIDDEN) });
 }
 
-/** What a move changed, starting from where its player was seen to let go rather than from where it was. */
-export function fromDrop(changes: Changes, drag: Drag | undefined, before: SandboxTable): Changes {
-  if (!drag?.things.length) return changes;
+/** Where a card is on a table: which stack, hand or bag. */
+function placeOf(t: SandboxTable, iid: string): string | undefined {
+  const has = (cards?: SandboxCard[]) => !!cards?.some((c) => c.iid === iid);
+  const stack = t.stacks.find((s) => has(s.cards));
+  if (stack) return `s:${stack.id}`;
+  const hand = t.hands.findIndex(has);
+  if (hand >= 0) return `h:${hand}`;
+  const piece = t.pieces?.find((p) => has(p.cards));
+  return piece ? `p:${piece.id}` : has(t.trash) ? 't' : undefined;
+}
+
+/** Whether what's being dragged is still, on the table itself, where it was: it's not been put down yet. */
+export function notYetDown(drag: Drag, before: SandboxTable, after: SandboxTable): boolean {
+  const still = (was?: { x: number; y: number; angle?: number }, now?: { x: number; y: number; angle?: number }) =>
+    was?.x === now?.x && was?.y === now?.y && (was?.angle ?? 0) === (now?.angle ?? 0);
+  return (
+    drag.things.every(({ key }) => {
+      if (key === 'c') return true;
+      const find = (t: SandboxTable) => (key.startsWith('p:') ? t.pieces?.find((p) => `p:${p.id}` === key) : t.stacks.find((s) => `s:${s.id}` === key));
+      return still(find(before), find(after));
+    }) && drag.hide.every((iid) => placeOf(before, iid) === placeOf(after, iid))
+  );
+}
+
+/** A drag without what's in another (the same things, picked up again since): null if that's all of it. */
+export function dragWithout(drag: Drag, other: Drag): Drag | null {
+  const keys = new Set(other.things.map((t) => t.key).filter((k) => k !== 'c'));
+  const cards = new Set(other.hide);
+  const hide = drag.hide.filter((iid) => !cards.has(iid));
+  const things = drag.things.filter((t) => (t.key === 'c' ? hide.length === drag.hide.length : !keys.has(t.key)));
+  return things.length ? { things, hide } : null;
+}
+
+/** What others' moves changed, starting from where they were seen to let go rather than from where things were. */
+export function fromDrop(changes: Changes, drags: Drag[], before: SandboxTable): Changes {
   const at = new Map<string, Spot>();
-  for (const { key, x, y, angle } of drag.things) {
-    const spot = { x, y, angle };
-    at.set(key, spot);
-    if (key === 'c') for (const iid of drag.hide) at.set(iid, spot);
-    else if (key.startsWith('p:')) at.set(key.slice(2), spot);
-    else for (const c of before.stacks.find((s) => `s:${s.id}` === key)?.cards ?? []) at.set(c.iid, spot);
+  for (const drag of drags) {
+    for (const { key, x, y, angle } of drag.things) {
+      const spot = { x, y, angle };
+      if (key === 'c') for (const iid of drag.hide) at.set(iid, spot);
+      else at.set(key, spot);
+      if (key.startsWith('p:')) at.set(key.slice(2), spot);
+      else if (key !== 'c') for (const c of before.stacks.find((s) => `s:${s.id}` === key)?.cards ?? []) at.set(c.iid, spot);
+    }
   }
+  if (!at.size) return changes;
   const start = <T extends End>(from: T, ...ids: (string | undefined)[]): T | Spot => ids.map((i) => (i ? at.get(i) : undefined)).find(Boolean) ?? from;
   return {
     ...changes,

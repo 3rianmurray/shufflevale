@@ -1310,11 +1310,29 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   /** Counters and dice picked out with the lasso; the dice among them roll together (tap any, or the roll button). */
   const [pickedPieceIds, setPickedPieces] = useState<string[]>([]);
   // What's picked out, cards and pieces: anything in a group brings the rest of the group with it (see withGroups).
+  /** What's being dragged here, and what's being dragged by others: those can't be touched here till they're let go of. */
+  const mine = new Set([
+    ...(held?.cards.map((c) => c.iid) ?? []),
+    ...(pieceDrag?.ids.map((p) => `p:${p}`) ?? []),
+    ...(groupMoving ? [...selectedIds.map((s) => `s:${s}`), ...pickedPieceIds.map((p) => `p:${p}`)] : []),
+  ]);
+  const theirDrags = new Set(replay ? [] : [...draggedAway].filter((k) => !mine.has(k)));
+  /** The table as it can be touched: without what others are dragging (but for a stack that still has cards). */
+  const untouched = (t: SandboxTable): SandboxTable =>
+    theirDrags.size
+      ? { ...t, stacks: t.stacks.filter((s) => !theirDrags.has(`s:${s.id}`) && s.cards.some((c) => !theirDrags.has(c.iid))), pieces: t.pieces?.filter((p) => !theirDrags.has(`p:${p.id}`)) }
+      : t;
+  /** Whether another player's dragging a stack, or cards off it. */
+  const theirStack = (stackId: string) => theirDrags.has(`s:${stackId}`) || (theirDrags.size > 0 && !!table?.stacks.find((s) => s.id === stackId)?.cards.some((c) => theirDrags.has(c.iid)));
+  const warnTheirs = () => {
+    haptics.warn();
+    say(id, 'Someone else is moving that');
+  };
   const grouped = table
     ? withGroups(table, selectedIds, pickedPieceIds.filter((id) => table.pieces?.some((p) => p.id === id)))
     : { stackIds: selectedIds, pieceIds: [] };
-  const selected = grouped.stackIds;
-  const pickedPieces = grouped.pieceIds;
+  const selected = grouped.stackIds.filter((s) => groupMoving || !theirStack(s));
+  const pickedPieces = grouped.pieceIds.filter((p) => !theirDrags.has(`p:${p}`));
   const pickedDice = pickedPieces.filter((id) => table?.pieces?.some((p) => p.id === id && p.kind === 'die'));
   /** The picked-out dice, coins and spinners: the roll button rolls, flips and spins them all (a tap on one, those of its kind). */
   const pickedRollables = pickedPieces.filter((id) => table?.pieces?.some((p) => p.id === id && rollable(p)));
@@ -2082,6 +2100,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       hand: SandboxCard[];
       handIndex: number;
       liveDrag: () => Drag | null;
+      untouched: (t: SandboxTable) => SandboxTable;
+      theirStack: (stackId: string) => boolean;
+      warnTheirs: () => void;
       handHidden: (hand: number) => boolean;
       handCardAt: (x: number, y: number) => number;
       maxHandScroll: number;
@@ -2179,7 +2200,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     ];
     return things.length ? { things: things.slice(0, MOST_DRAGGED), hide: [] } : null;
   };
-  latest.set({ liveDrag, table, size, handTop, inTray, trayLeft, trayW, hand, handIndex, handHidden, handCardAt, handInsertAt, maxHandScroll, gridOn, gridStep, setGroupInHand, flyPile, groupToHand, groupHandScale, handScaleOf, selected: chosen, setSelected: selectStacks, setLassoPath, setGroupMoving, stackButton, moreButton, dropGroup, flipGroup, trashSelection, selectionButtonAt, shuffleSelection, searchPicked, gatherGroup, flipFromTap, cameraLocked: !!table?.lockCamera, toolsOpen, showTools, fitAll: () => table && fitView(table), setHandGap: changeGap, flipButton, commit, saveCamera, setHeld, setTarget, setFlyers, setMenu, searchFrom: searching, endSearch, setGroupShift, addPieceToTable, openAddAt: (at) => { setAddAt(at); setMenu({ kind: 'components' }); }, dropIntoBag, setZoneSize, dropZoneSize, setScoreScroll, dropScoreScroll, tapPiece, setPieceDrag, dropPieces, onGridButton, gridPicked, pickedDice, pickedRollables, pickedPieces, setPickedPieces, onRollButton, onDragRollButton, rollDice, openPro, zoomTo: (t) => zoomToTarget(t), viewMid: view ? { x: view.w / 2, y: (insets.top + TOP_BAR_H + handTop - HAND_TAB_H) / 2 } : null });
+  latest.set({ liveDrag, untouched, theirStack, warnTheirs, table, size, handTop, inTray, trayLeft, trayW, hand, handIndex, handHidden, handCardAt, handInsertAt, maxHandScroll, gridOn, gridStep, setGroupInHand, flyPile, groupToHand, groupHandScale, handScaleOf, selected: chosen, setSelected: selectStacks, setLassoPath, setGroupMoving, stackButton, moreButton, dropGroup, flipGroup, trashSelection, selectionButtonAt, shuffleSelection, searchPicked, gatherGroup, flipFromTap, cameraLocked: !!table?.lockCamera, toolsOpen, showTools, fitAll: () => table && fitView(table), setHandGap: changeGap, flipButton, commit, saveCamera, setHeld, setTarget, setFlyers, setMenu, searchFrom: searching, endSearch, setGroupShift, addPieceToTable, openAddAt: (at) => { setAddAt(at); setMenu({ kind: 'components' }); }, dropIntoBag, setZoneSize, dropZoneSize, setScoreScroll, dropScoreScroll, tapPiece, setPieceDrag, dropPieces, onGridButton, gridPicked, pickedDice, pickedRollables, pickedPieces, setPickedPieces, onRollButton, onDragRollButton, rollDice, openPro, zoomTo: (t) => zoomToTarget(t), viewMid: view ? { x: view.w / 2, y: (insets.top + TOP_BAR_H + handTop - HAND_TAB_H) / 2 } : null });
 
   // The gesture in progress (never drawn from, so kept outside React state).
   const [gestureState] = useState(() => {
@@ -2347,7 +2368,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     // Cards that never stack go onto nothing. Onto a stack facing either way: they turn over to it as they join.
     const solo = touch.cards.some((c) => c.solo);
     // Looked for on the table as it'll be once they're taken: a card can't go back onto where it alone lay.
-    const over = !L.inTray(p.x, p.y) && !solo ? stackTargetAt(takeAll(L.table, touch.sources), w.x, w.y, L.size, except, L.gridOn ? gridStackReach(L.gridStep) : undefined) : null;
+    const over = !L.inTray(p.x, p.y) && !solo ? stackTargetAt(takeAll(L.untouched(L.table), touch.sources), w.x, w.y, L.size, except, L.gridOn ? gridStackReach(L.gridStep) : undefined) : null;
     L.setTarget(over?.id ?? null);
     // Over the hand: a gap opens where they'd go in, and near either end the row scrolls along.
     if (L.inTray(p.x, p.y)) {
@@ -2437,11 +2458,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       if (c && !carried.has(c.iid)) add = { src: { kind: 'hand', hand: L.handIndex, iid: c.iid }, card: L.handHidden(L.handIndex) ? { ...c, faceUp: false } : c };
     } else {
       const w = toTable(readCamera(), x, y);
-      const hit = stackAt(L.table, w.x, w.y, L.size);
+      const hit = stackAt(L.untouched(L.table), w.x, w.y, L.size);
+      if (hit && L.theirStack(hit.stack.id)) return L.warnTheirs();
       const c = hit && [...hit.stack.cards].reverse().find((k) => !carried.has(k.iid));
       if (hit && c) add = { src: { kind: 'card', stackId: hit.stack.id, iid: c.iid }, card: c };
       // On iPad, a tap on empty table (no card there, nor a piece): what's carried turns over.
-      if (!hit && IS_PAD && !pieceAt(L.table, w.x, w.y)) return turnOver();
+      if (!hit && IS_PAD && !pieceAt(L.untouched(L.table), w.x, w.y)) return turnOver();
     }
     if (!add) return;
     // Only cards facing the same way as what's carried: a pile never mixes the two. Nor is a card that never
@@ -2503,7 +2525,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       ? null
       : // On the table as it'll be once they're taken: where a card alone lay is nowhere to go back onto (it would
         // land, unsnapped, as if joining it). The rest of a stack it came off still counts.
-        stackTargetAt(takeAll(L.table, sources), w.x, w.y, L.size, whole?.kind === 'stack' ? whole.stackId : undefined, L.gridOn ? gridStackReach(L.gridStep) : undefined);
+        stackTargetAt(takeAll(L.untouched(L.table), sources), w.x, w.y, L.size, whole?.kind === 'stack' ? whole.stackId : undefined, L.gridOn ? gridStackReach(L.gridStep) : undefined);
     // With snapping on, its middle on the nearest grid crossing.
     const free = { x: w.x, y: w.y, angle: p.tableAngle };
     let at = L.gridOn && !onto ? snapToGrid(free, L.gridStep) : free;
@@ -2846,7 +2868,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         // A small piece is easy to get a finger on: caught within a fingertip's reach of it, if nothing else (not a
         // piece, nor a card) is right under the finger.
         // A score pad's corner grip: dragged, it makes the pad taller or shorter (as a zone's resizes it).
-        const padGrip = L.table ? scoreGripAt(L.table, w.x, w.y, SCORE_GRIP_REACH / cameraZoom(readCamera())) : null;
+        const padGrip = L.table ? scoreGripAt(L.untouched(L.table), w.x, w.y, SCORE_GRIP_REACH / cameraZoom(readCamera())) : null;
         if (padGrip) {
           if (L.selected.length || L.pickedPieces.length) L.setSelected([]);
           touch.zone = { id: padGrip.id, from: w, size: pieceSizeOf({ ...padGrip, scale: 1 }), scale: padGrip.scale ?? 1 };
@@ -2855,17 +2877,17 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           haptics.lift();
           return;
         }
-        const exactly = L.table ? pieceAt(L.table, w.x, w.y) : null;
+        const exactly = L.table ? pieceAt(L.untouched(L.table), w.x, w.y) : null;
         const onPiece =
-          exactly ?? (L.table && !stackAt(L.table, w.x, w.y, L.size) ? pieceAt(L.table, w.x, w.y, FINGER_REACH / cameraZoom(readCamera())) : null);
+          exactly ?? (L.table && !stackAt(L.untouched(L.table), w.x, w.y, L.size) ? pieceAt(L.untouched(L.table), w.x, w.y, FINGER_REACH / cameraZoom(readCamera())) : null);
         // Custom art lies among the cards: a card over it is what's touched; so is a zone or card spot over it (one
         // that isn't locked: a locked one lets the touch through to the art).
         const overArt =
           onPiece?.piece.kind === 'art' && L.table
             ? (() => {
-                const hit = stackAt(L.table, w.x, w.y, L.size);
+                const hit = stackAt(L.untouched(L.table), w.x, w.y, L.size);
                 if (hit && L.table.stacks.indexOf(hit.stack) > artLevel(L.table, onPiece.piece)) return true;
-                const zone = zoneAt(L.table, w.x, w.y, true);
+                const zone = zoneAt(L.untouched(L.table), w.x, w.y, true);
                 return !!zone && liesOver(L.table, zone.id, onPiece.piece.id);
               })()
             : false;
@@ -2879,11 +2901,16 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         if (lockedArt) holdZone(lockedArt.id);
         // A zone's or card spot's name, just outside it: it's held by its name as by itself, however full of cards
         // it is.
-        const named = L.table ? labelAt(L.table, w.x, w.y, FINGER_REACH / 2 / cameraZoom(readCamera())) : null;
+        const named = L.table ? labelAt(L.untouched(L.table), w.x, w.y, FINGER_REACH / 2 / cameraZoom(readCamera())) : null;
         if (named && !named.locked) return pressPiece(named.id, 'body', w);
         if (named && !touch.holdTimer) holdZone(named.id);
-        const hit = L.table && !named ? stackAt(L.table, w.x, w.y, L.size) : null;
+        const hit = L.table && !named ? stackAt(L.untouched(L.table), w.x, w.y, L.size) : null;
         touch.onEmpty = false;
+        // (Another player's dragging cards off it.)
+        if (hit && L.theirStack(hit.stack.id)) {
+          touch.mode = 'button';
+          return L.warnTheirs();
+        }
         if (hit) {
           // A selected stack: dragging it moves the whole group. Any other card lets the selection go; one in a group
           // (see groupItems) picks out its group instead, which it moves with as one.
@@ -2933,7 +2960,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         // A zone, painted on the cloth under the cards: its corner grip resizes it; unlocked, it's moved as a piece
         // is; locked, the table under it works as ever (and a hold still gives its options).
         if (L.table) {
-          const grip = zoneGripAt(L.table, w.x, w.y, ZONE_GRIP_REACH / cameraZoom(readCamera()));
+          const grip = zoneGripAt(L.untouched(L.table), w.x, w.y, ZONE_GRIP_REACH / cameraZoom(readCamera()));
           if (grip) {
             if (L.selected.length || L.pickedPieces.length) L.setSelected([]);
             touch.zone = { id: grip.id, from: w, size: pieceSizeOf({ ...grip, scale: 1 }), scale: grip.scale ?? 1 };
@@ -2941,7 +2968,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             haptics.lift();
             return;
           }
-          const zone = zoneAt(L.table, w.x, w.y);
+          const zone = zoneAt(L.untouched(L.table), w.x, w.y);
           if (zone && !zone.locked) return pressPiece(zone.id, 'body', w);
           if (zone && !touch.holdTimer) holdZone(zone.id);
         }
@@ -3195,9 +3222,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         touch.lasso = [...touch.lasso.slice(0, keep), toTable(readCamera(), f.now.x, f.now.y)];
         touch.lassoScreen = [...touch.lassoScreen.slice(0, keep), f.now];
         L.setLassoPath(touch.lassoScreen);
-        const caught = stacksInShape(L.table, touch.lasso, L.size);
+        const caught = stacksInShape(L.untouched(L.table), touch.lasso, L.size).filter((s) => !L.theirStack(s));
         const picked = [...touch.lassoBase, ...caught.filter((id) => !touch.lassoBase.includes(id))];
-        const pieces = [...touch.lassoPieceBase, ...piecesInShape(L.table, touch.lasso).filter((id) => !touch.lassoPieceBase.includes(id))];
+        const pieces = [...touch.lassoPieceBase, ...piecesInShape(L.untouched(L.table), touch.lasso).filter((id) => !touch.lassoPieceBase.includes(id))];
         const grew = picked.length > L.selected.length || pieces.length > L.pickedPieces.length;
         if (picked.join() !== L.selected.join()) L.setSelected(picked);
         // Counters and dice too (set after the cards, which let them go when there are none).
@@ -3304,9 +3331,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           // Let go at once, unmoved: a double tap, not a lasso. The camera zooms in there, or onto the locked deck,
           // art or zone there (they work as the table under them, so they're found here).
           const w = toTable(readCamera(), f.start.x, f.start.y);
-          const deck = stackAt(L.table, w.x, w.y, L.size)?.stack;
-          const art = pieceAt(L.table, w.x, w.y)?.piece;
-          const zone = zoneAt(L.table, w.x, w.y);
+          const deck = stackAt(L.untouched(L.table), w.x, w.y, L.size)?.stack;
+          const art = pieceAt(L.untouched(L.table), w.x, w.y)?.piece;
+          const zone = zoneAt(L.untouched(L.table), w.x, w.y);
           L.zoomTo(
             deck?.locked
               ? { item: { x: deck.x, y: deck.y, ...cardSizeOf(deck.cards[deck.cards.length - 1], L.size), angle: deck.angle } }
@@ -5517,7 +5544,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     return slide && between(slide.from, { x: to.x, y: to.y, angle: to.angle ?? 0 }, slideT);
   };
   /** Cards not where they've gone yet: they're on their way. */
-  const away = replay ? new Set<string>() : draggedAway;
+  const away = theirDrags;
   const onWay = new Set([...flights.flatMap((f) => f.hides), ...away]);
   /** How something another player's dragging looks (drawn at the table's corner: see LiveDrags). */
   const drawDragged = (t: Dragged) => {
@@ -5670,7 +5697,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                     (riffling?.started && riffling.stackIds.includes(s.id)) || arriving?.stackId === s.id
                       ? s.cards.map((c) => c.iid).join(',')
                       : held
-                        ? s.cards.filter((c) => heldIds.has(c.iid)).map((c) => c.iid).join(',')
+                        ? s.cards.filter((c) => heldIds.has(c.iid) || onWay.has(c.iid)).map((c) => c.iid).join(',')
                         : [
                             ...((sliding.get(`s:${s.id}`)?.cards.length ?? s.cards.length) < s.cards.length ? sliding.get(`s:${s.id}`)!.cards : []),
                             ...(onWay.size ? s.cards.filter((c) => onWay.has(c.iid)).map((c) => c.iid) : []),
@@ -5716,7 +5743,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               {(table.pieces ?? []).map((p) => (onCloth(p) || p.kind === 'art' ? null : drawPiece(p, pieceLayers.get(p.id))))}
             </View>
             {/* What others are dragging. */}
-            {online && !replay ? <LiveDrags id={id} draw={drawDragged} /> : null}
+            {online && !replay ? <LiveDrags id={id} mine={mine} draw={drawDragged} /> : null}
             {/* Each group picked out: one box round all of it, over everything in it. */}
             {pickedGroups.map(({ group, box }) => (
               <View

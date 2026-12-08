@@ -25,12 +25,14 @@ const GLIDE = { duration: 130, easing: Easing.linear };
 export const STILL_MS = 1000;
 
 /** What others are dragging, on the table. `draw` gives how each looks at the middle of nowhere, and how it's turned there. */
-export function LiveDrags({ id, draw }: { id: string; draw: (thing: Dragged) => { node: ReactNode; turn: number } | null }) {
-  const { drags } = useLive(id);
+export function LiveDrags({ id, mine, draw }: { id: string; mine: Set<string>; draw: (thing: Dragged) => { node: ReactNode; turn: number } | null }) {
+  const { drags, dropped } = useLive(id);
+  const all = [...Object.entries(dropped).flatMap(([seat, ds]) => ds.map((d) => [seat, d] as const)), ...Object.entries(drags)];
   return (
     <>
-      {Object.entries(drags).flatMap(([seat, d]) =>
-        d.things.map((t) => <LiveThing key={`${seat}:${t.key}:${t.cards?.map((c) => `${c.iid}${c.faceUp}`).join() ?? ''}`} thing={t} draw={draw} />),
+      {all.flatMap(([seat, d]) =>
+        // (Not what's being dragged here too, as both took hold of it at once.)
+        d.things.filter((t) => !mine.has(t.key) && !d.hide.some((iid) => t.key === 'c' && mine.has(iid))).map((t) => <LiveThing key={`${seat}:${t.key}:${t.cards?.map((c) => `${c.iid}${c.faceUp}`).join() ?? ''}`} thing={t} draw={draw} />),
       )}
     </>
   );
