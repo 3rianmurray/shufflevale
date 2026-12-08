@@ -242,6 +242,45 @@ test('many random moves by both: no card is ever lost or doubled, and both end u
   assert.deepEqual(diff(toItems(me.table), toItems(you.table)), []);
 });
 
+test('four players all busy at once: no card is ever lost or doubled, and all end up the same', async () => {
+  for (const first of [21, 1234]) {
+    const server = new Server();
+    const table: SandboxTable = { ...start(), stacks: ['a', 'b', 'c'].map((id, k) => ({ id, x: k, y: 0, angle: 0, cards: Array.from({ length: 10 }, (_, i) => card(`${id}${i}`)) })) };
+    server.push(Object.entries(toItems(table)).map(([key, value]) => ({ key, value })));
+    const phones = [0, 1, 2, 3].map((k) => new Phone(server, newSandbox(`p${k}`, 'x', 0)));
+    await Promise.all(phones.map((p) => p.sync.pull()));
+    let seed = first;
+    const rand = (n: number) => (seed = (seed * 16807) % 2147483647) % n;
+    let made = 0;
+    for (let i = 0; i < 120; i++) {
+      const seat = rand(4);
+      phones[seat].move((t) => {
+        const from = t.stacks[rand(t.stacks.length || 1)];
+        const kind = rand(3);
+        if (kind === 0) return from ? slide(from.id, rand(900))(t) : t;
+        if (kind === 1 && from) {
+          const top = from.cards[from.cards.length - 1];
+          const rest = { ...from, cards: from.cards.slice(0, -1) };
+          return { ...t, stacks: t.stacks.flatMap((x) => (x !== from ? [x] : rest.cards.length ? [rest] : [])), hands: t.hands.map((h, k) => (k === seat ? [...h, top] : h)) };
+        }
+        const [c, ...rest] = t.hands[seat];
+        return c ? { ...t, hands: t.hands.map((h, k) => (k === seat ? rest : h)), stacks: [...t.stacks, { id: `n${made++}`, x: rand(900), y: 0, angle: 0, cards: [c] }] } : t;
+      });
+      if (rand(2)) void phones[rand(4)].sync.pull();
+      if (rand(2)) await new Promise((r) => setTimeout(r, rand(6)));
+      // (What's on the server never has one twice, even for a moment.)
+      const real = iids(fromItems(table, Object.fromEntries([...server.items.values()].flatMap((it) => (it.value === null ? [] : [[it.key, it.value]])))));
+      assert.deepEqual(real, iids(table));
+    }
+    for (let i = 0; i < 4; i++) await settle();
+    await Promise.all(phones.map((p) => p.sync.pull()));
+    for (const p of phones) {
+      assert.deepEqual(iids(p.table), iids(table));
+      assert.deepEqual(diff(toItems(p.table), toItems(phones[0].table)), []);
+    }
+  }
+});
+
 test('who moved goes with a move, but never by itself', async () => {
   const { server, me, you } = await game();
   const rev = server.rev;
