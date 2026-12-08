@@ -8,12 +8,15 @@ import { AppState } from 'react-native';
 
 import { deckIdsOn } from '../deckFile';
 import * as haptics from '../haptics';
+import { newId } from '../id';
 import type { SandboxTable } from '../sandbox';
 import { createSandbox, deleteSandbox, sandboxes, updateSandbox } from '../sandboxStore';
 import { loadOnline, loadOnlineAuth, loadPrevious, loadSettings, saveOnline as writeOnline, saveOnlineAuth, saveSettings } from '../storage';
 import type { SavedOnline } from '../storage';
 import type { Deck } from '../types';
 import { whatChanged } from './changes';
+import { chatChange, chatIn } from './chat';
+import type { ChatMessage } from './chat';
 import type { Changes } from './changes';
 import { SUPABASE_KEY, SUPABASE_URL } from './config';
 import { addGuestDeck, dropGuestDecks, dropPictures, guestDecksBut, picturesCame } from './guests';
@@ -32,6 +35,8 @@ export type OnlineRecord = SavedOnline;
 
 /** How an online table's doing, for showing. */
 export interface OnlineState extends OnlineRecord {
+  /** The chat’s messages (not known till it’s connected). */
+  chat?: ChatMessage[];
   /** `connecting`: not caught up yet, so it can't be played; `offline`: it can, and catches up when it's back. */
   status: 'connecting' | 'online' | 'offline';
   /** Something to say for a moment. */
@@ -577,6 +582,17 @@ export function openOnline(id: string): () => void {
           if (!t || !was) return;
           const items = sync.view();
           const next = fromItems(t, items);
+          // The chat's no part of the table, so it's kept up by itself.
+          const chat = chatIn(items);
+          const said = chat[chat.length - 1];
+          if (said?.key !== was.chat?.[was.chat.length - 1]?.key || chat.length !== was.chat?.length) {
+            setState(id, { chat });
+            // (Not for what was there already, on opening the table.)
+            if (was.chat && said && said.seat !== was.seat) {
+              haptics.tick();
+              say(id, `${playerName(next, said.seat)}: ${said.text}`, TURN_NOTICE_MS);
+            }
+          }
           if (whoseTurn(was, next) === was.seat && whoseTurn(was, t) !== was.seat) {
             haptics.success();
             say(id, 'It’s your turn', TURN_NOTICE_MS);
@@ -744,6 +760,28 @@ export function takeTurnBack(id: string) {
   setState(id, { endedTurn: undefined });
   editOnline(t, { ...t, turnOf: state.seat });
   haptics.tick();
+}
+
+// ---- Chat (see chat.ts) ----
+
+/** Sends a message; false if it can't be just now. */
+export function sendChat(id: string, text: string): boolean {
+  const sync = open.get(id);
+  const seat = records()[id]?.seat;
+  if (!sync?.ready || seat === undefined) {
+    say(id, 'Still connecting');
+    return false;
+  }
+  const change = chatChange(sync.view(), `${Date.now().toString(36)}${newId()}`, seat, text, Date.now());
+  if (!change || !sync.edit(change.base, change.next)) return false;
+  setState(id, { chat: chatIn(sync.view()) });
+  return true;
+}
+
+/** The chat's been seen, up to this message. */
+export function readChat(id: string, key: string) {
+  const record = records()[id];
+  if (record && record.chatRead !== key) keepRecord(id, { ...record, chatRead: key });
 }
 
 // ---- What's seen live (see live.ts) ----

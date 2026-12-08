@@ -13,7 +13,7 @@ const SHARED = ['name', 'handNames', 'snapToGrid', 'showGrid', 'gridStep', 'lock
 
 /** Items anyone's change simply replaces: the drawing orders, the settings, and the decks. The rest are checked. */
 // (And two that aren't the table's: `by`, the seat that moved last, and `turn`, the last turn ended.)
-const isLoose = (key: string) => ['so', 'po', 'by', 'turn'].includes(key) || key.startsWith('m:') || key.startsWith('d:');
+const isLoose = (key: string) => ['so', 'po', 'by', 'turn'].includes(key) || key.startsWith('m:') || key.startsWith('d:') || key.startsWith('c:');
 
 /** A value as text, the same whatever order its fields are in (the server doesn't keep it), and without empty ones. */
 export function canonical(v: unknown): string {

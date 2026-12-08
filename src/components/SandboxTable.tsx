@@ -197,6 +197,7 @@ import type { OnlineRules } from '../lib/online/rules';
 import { OnlineHeader, OnlineSettings, ReplayPlayers, changeUsername, confirmEnd, confirmLeave, managePlayers, playOnline } from './Online';
 import { LIVE_MS, LiveButton, LiveDrags, LiveOver, STILL_MS, makeLiveTouch, onLivePad } from './OnlineLive';
 import type { LivePad } from './OnlineLive';
+import { ChatButton } from './OnlineChat';
 import { OnlineMarks, Trail, seatColor } from './OnlineMarks';
 import type { MarkOn } from './OnlineMarks';
 import { updateSandbox as saveSandbox, useSandbox } from '../lib/sandboxStore';
@@ -5464,6 +5465,66 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     camY.set(withTiming(to.y - (cam.b * at.x + cam.a * at.y), glide));
     setTimeout(() => latest.get().saveCamera(), ARRIVE_MS + 50);
   };
+  // While others' moves are played back, the table's only watched, but it can still be looked round: slid by one
+  // finger, zoomed and turned by two. Once it has been, the camera isn't taken to each move any more.
+  const [looking] = useState(() => {
+    let own = false;
+    let start = null as Camera | null;
+    let from: { x: number; y: number }[] = [];
+    type Touch = { id: number; x: number; y: number };
+    const points = (ts: Touch[]) => {
+      'worklet';
+      return ts.map((t) => ({ x: t.x, y: t.y }));
+    };
+    /** Begun again whenever a finger comes or goes, so nothing jumps. */
+    const take = (pts: { x: number; y: number }[]) => {
+      start = readCamera();
+      from = pts.slice(0, 2);
+    };
+    const move = (pts: { x: number; y: number }[]) => {
+      const L = latest.get();
+      const now = pts.slice(0, 2);
+      if (L.cameraLocked) return;
+      if (!start || now.length !== from.length) return take(now);
+      if (!own && now.length === 1 && Math.hypot(now[0].x - from[0].x, now[0].y - from[0].y) <= TAP_SLOP) return;
+      own = true;
+      const turns = !L.table?.lockRotation;
+      let cam = moveCamera(start, from, now, turns);
+      if (now.length === 2 && turns) cam = snapCamera(cam, { x: (now[0].x + now[1].x) / 2, y: (now[0].y + now[1].y) / 2 });
+      writeCamera(L.viewMid ? keepTableInView(cam, L.viewMid) : cam);
+    };
+    const done = () => {
+      start = null;
+      latest.get().saveCamera();
+    };
+    return {
+      /** Whether it's been looked round by hand, in this playing back. */
+      own: () => own,
+      reset: () => {
+        own = false;
+      },
+      gesture: Gesture.Manual()
+        .onTouchesDown((e, manager) => {
+          manager.activate();
+          scheduleOnRN(take, points(e.allTouches));
+        })
+        .onTouchesMove((e) => {
+          scheduleOnRN(move, points(e.allTouches));
+        })
+        .onTouchesUp((e, manager) => {
+          const left = e.allTouches.filter((a) => !e.changedTouches.some((c) => c.id === a.id));
+          if (left.length) scheduleOnRN(take, points(left));
+          else {
+            scheduleOnRN(done);
+            manager.end();
+          }
+        })
+        .onTouchesCancelled((_, manager) => {
+          scheduleOnRN(done);
+          manager.end();
+        }),
+    };
+  });
   // Playing back others' moves: each slides there, then a moment, then the next (the camera going to it first, if it's
   // out of view).
   useEffect(() => {
@@ -5472,6 +5533,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const later = (fn: () => void, ms: number) => timers.push(setTimeout(fn, ms));
     // Whatever's open is put away at once.
     if (replay.step < 0) {
+      looking.reset();
       later(() => {
         setMenu(null);
         setSelected([]);
@@ -5492,7 +5554,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         };
         const at = whereOf(next);
         const there = at && toScreen(readCamera(), at.x, at.y);
-        if (!there || !offEdge(there, seenSpace)) return show();
+        if (!there || looking.own() || !offEdge(there, seenSpace)) return show();
         glideTo(at);
         later(show, ARRIVE_MS + 100);
       },
@@ -6451,12 +6513,26 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           toTable={(x, y) => toTable(readCamera(), x, y)}
         />
       ) : null}
+      {online && !replay && !searchMounted && !toolsOpen && online.status !== 'connecting' ? (
+        <ChatButton
+          id={id}
+          left={(area.w || screenW) - insets.right - (toolsSpot.side === 'right' && !sideways ? TOOLS_TAB_W + 10 : 12) - 98}
+          top={seenSpace.bottom - 56}
+          messages={online.chat ?? []}
+          read={online.chatRead}
+          seat={online.seat}
+          name={(seat) => playerName(table, seat)}
+        />
+      ) : null}
       {/*
         While others' moves are played back, the table's only watched: this takes every touch. (Kept a real view: an
         empty one's left out, and touches go through to the table.)
       */}
       {replay ? (
         <View style={StyleSheet.absoluteFill} collapsable={false} pointerEvents="auto" onStartShouldSetResponder={() => true} accessibilityViewIsModal>
+          <GestureDetector gesture={looking.gesture}>
+            <View style={StyleSheet.absoluteFill} collapsable={false} />
+          </GestureDetector>
           <Pressable
             onPress={() => {
               // What's left of it is marked instead.

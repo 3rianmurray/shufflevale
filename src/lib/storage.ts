@@ -153,6 +153,8 @@ export const savePrevious = (all: Record<string, unknown>) => writeJson(PREVIOUS
 
 /** The tables that are online (see lib/online/room), by table, and who this phone is to the online server. */
 export interface SavedOnline {
+  /** The last chat message seen here. */
+  chatRead?: string;
   room: string;
   code: string;
   seat: number;
