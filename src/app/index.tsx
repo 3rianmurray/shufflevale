@@ -17,7 +17,7 @@ import type { SwipeSide } from '../components/SwipeRow';
 import { useDecks } from '../lib/DecksContext';
 import { askName } from '../lib/names';
 import { DeckFileError, deckIdsOn } from '../lib/deckFile';
-import { everythingFile, pickDeckFiles, readDeckFile, tableFile } from '../lib/deckExport';
+import { everythingFile, pickDeckFiles, readDeckFile, sizeOfContents, tableFile } from '../lib/deckExport';
 import type { FileContents } from '../lib/deckExport';
 import { whileBusy } from '../lib/busy';
 import { backUpWithNotice, shareWithNotice } from '../lib/fileActions';
@@ -213,6 +213,12 @@ export default function HomeScreen() {
   const rows = buildRows(decks, groups);
   const menuGroup = groups.find((g) => g.id === groupMenu);
   const menuTable = sandboxes.find((t) => t.id === tableMenu);
+  // Shufflevale Online: how big the table is, by its name. (Not one that's been joined: its pictures come as
+  // they're needed, so they aren't all here to measure.)
+  const menuTableSize = useMemo(
+    () => (ONLINE && menuTable && !isGuestTable(menuTable.id) ? sizeOfContents(tableFile(menuTable, decks)) : null),
+    [menuTable, decks],
+  );
 
   const tour = useTourStep();
   const newDeck = () => {
@@ -898,7 +904,7 @@ export default function HomeScreen() {
 
       <ActionSheet
         visible={!!menuTable}
-        title={menuTable?.name}
+        title={menuTable && menuTableSize ? `${menuTable.name} · ${menuTableSize}` : menuTable?.name}
         onClose={() => setTableMenu(null)}
         actions={
           menuTable

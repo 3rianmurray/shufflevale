@@ -11,7 +11,7 @@ import { checkPicture, DeckFileError, decksOnTable, FILE_EXT, fileNameFor, MANIF
 import type { FilePart, TableGrouping, UnpackedFile } from './deckFile';
 import type { DeckGroup } from './groups';
 import type { SandboxTable } from './sandbox';
-import { readImageBytes } from './storage';
+import { imageSize, readImageBytes } from './storage';
 import type { Deck } from './types';
 import { entryBytes, entryHead, isZip, ZipError, zipEntries, ZipWriter } from './zip';
 import type { ReadAt } from './zip';
@@ -32,6 +32,13 @@ export const tableFile = (table: SandboxTable, allDecks: Deck[]): FileContents =
   decks: decksOnTable(table, allDecks),
   tables: [table],
 });
+
+/** About how big a file with these in it would be, as words: it's nearly all pictures. */
+export function sizeOfContents({ decks, tables }: FileContents): string {
+  const { file, pictures } = packManifest(decks, tables ?? []);
+  const bytes = pictures.reduce((sum, p) => sum + imageSize(p.path), JSON.stringify(file).length);
+  return bytes < 1_000_000 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
 
 /** Everything: every deck, group and table, named by today's date. */
 export const everythingFile = (decks: Deck[], tables: SandboxTable[], groups: DeckGroup[], tableGroups?: TableGrouping): FileContents => ({

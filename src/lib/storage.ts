@@ -251,6 +251,9 @@ export function saveImageData(deckId: string, ext: string, data: string | Uint8A
   return `decks/${deckId}/${name}`;
 }
 
+/** How big a saved picture is, in bytes (0 if it isn't here). */
+export const imageSize = (relativePath: string): number => new File(Paths.document, relativePath).size || 0;
+
 /** A saved picture's bytes (for a deck file). */
 export const readImageBytes = (relativePath: string): Uint8Array => new File(Paths.document, relativePath).bytesSync();
 
