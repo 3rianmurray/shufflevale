@@ -188,7 +188,7 @@ import { picturesNeeded, useGuestDecks } from '../lib/online/guests';
 import { whereOf } from '../lib/online/replay';
 import type { Replay } from '../lib/online/replay';
 import { editOnline, fetchPictures, isGuestTable, pauseOnline, playerName, playersAt, replayOnline, say, useOnline } from '../lib/online/room';
-import { notAllowed } from '../lib/online/rules';
+import { EDIT_LOCKED, notAllowed } from '../lib/online/rules';
 import type { OnlineRules } from '../lib/online/rules';
 import { OnlineHeader, OnlineSettings, changeUsername, confirmEnd, confirmLeave, managePlayers, playOnline } from './Online';
 import { OnlineMarks, Trail, seatColor } from './OnlineMarks';
@@ -887,15 +887,25 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   // ---- Scaling: the chosen things change size as the slider moves, and it's all one undo once it's put away ----
   /** The table as it was when scaling began. */
   const [scaleBase, setScaleBase] = useState<SandboxTable | null>(null);
+  /** Whether these can't be edited: something locked, which this guest's kept from editing (they're told so). */
+  const keptFrom = (stacks: string[], pieces: string[]) => {
+    if (!table || !online || isManager || !rules.noEditLocked) return false;
+    const locked = [...table.stacks.filter((s) => stacks.includes(s.id)), ...(table.pieces ?? []).filter((p) => pieces.includes(p.id))].some((x) => staysPut(table, x));
+    if (locked) {
+      haptics.warn();
+      say(id, EDIT_LOCKED);
+    }
+    return locked;
+  };
   const openScale = (stacks: string[], pieces: string[]) => {
-    if (!table) return;
+    if (!table || keptFrom(stacks, pieces)) return;
     setScaleBase(table);
     // Once the menu it's chosen from has gone.
     setTimeout(() => setMenu({ kind: 'scale', stacks, pieces }), 300);
   };
   /** Stacks, custom art and dice turned as the rotation slider moves (see rotateItems): one undo, as scaling is. */
   const openRotate = (stacks: string[], pieces: string[]) => {
-    if (!table) return;
+    if (!table || keptFrom(stacks, pieces)) return;
     setScaleBase(table);
     setTimeout(() => setMenu({ kind: 'rotate', stacks, pieces }), 300);
   };
@@ -915,7 +925,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   };
   /** A zone's or card spot's opacity set as its slider moves (in percent): one undo, as scaling is. */
   const openZoneOpacity = (id: string) => {
-    if (!table) return;
+    if (!table || keptFrom([], [id])) return;
     setScaleBase(table);
     setTimeout(() => setMenu({ kind: 'zoneOpacity', id }), 300);
   };

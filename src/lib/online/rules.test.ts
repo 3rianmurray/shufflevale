@@ -52,6 +52,24 @@ test('into a bag isn’t off the table, and a supply gives out what it likes', (
   assert.equal(notAllowed({ noAdd: true }, 1, table([], [supply]), table([], [supply, piece('meeple', 'n')])), null);
 });
 
+test('editing what’s locked, but not playing with it', () => {
+  const rules = { noEditLocked: true };
+  const counter = { ...piece('counter', 'c'), locked: true };
+  const with_ = (change: object) => table([], [{ ...counter, ...change }]);
+  assert.equal(notAllowed(rules, 1, with_({}), with_({ value: 9 })), null);
+  assert.equal(notAllowed(rules, 1, with_({}), with_({ locked: undefined })), null);
+  assert.notEqual(notAllowed(rules, 1, with_({}), with_({ color: '#e24b4a' })), null);
+  assert.notEqual(notAllowed(rules, 1, with_({}), table([])), null);
+  assert.equal(notAllowed(rules, 1, with_({ locked: undefined }), table([])), null);
+  assert.equal(notAllowed({}, 1, with_({}), table([])), null);
+  const locked = { ...stack('a', '1', '2'), locked: true };
+  assert.equal(notAllowed(rules, 1, table([locked]), table([{ ...locked, cards: [card('1')] }], [], [[], ['2'], [], []])), null);
+  assert.notEqual(notAllowed(rules, 1, table([locked]), table([{ ...locked, angle: 90 }])), null);
+  assert.notEqual(notAllowed(rules, 1, table([locked]), { ...table([]), trash: [card('1'), card('2')] }), null);
+  const grouped = { ...table([], [{ ...counter, locked: undefined, group: 'g' }, { ...piece('token', 'k'), group: 'g' }]), lockedGroups: ['g'] };
+  assert.notEqual(notAllowed(rules, 1, grouped, { ...grouped, pieces: grouped.pieces!.map((p) => ({ ...p, scale: 2 })) }), null);
+});
+
 test('unlocking', () => {
   const locked = { ...stack('a', '1'), locked: true };
   assert.notEqual(notAllowed({ noUnlock: true }, 1, table([locked]), table([stack('a', '1')])), null);

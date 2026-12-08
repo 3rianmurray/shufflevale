@@ -256,8 +256,9 @@ export function OnlineSettings({ id, table, seat, canChange }: { id: string; tab
       ])}
       {group('Guests can', [
         row('Search decks', !rules.noSearch, (on) => onChange({ noSearch: !on })),
-        row('Add and remove things', !rules.noAdd, (on) => onChange({ noAdd: !on })),
-        row('Unlock things', !rules.noUnlock, (on) => onChange({ noUnlock: !on })),
+        row('Add and remove items', !rules.noAdd, (on) => onChange({ noAdd: !on })),
+        row('Unlock items', !rules.noUnlock, (on) => onChange({ noUnlock: !on })),
+        row('Edit locked items', !rules.noEditLocked, (on) => onChange({ noEditLocked: !on })),
         row('Clear the table', !!rules.clear, (on) => onChange({ clear: on })),
       ])}
       {group('Players', [

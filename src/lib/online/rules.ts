@@ -2,8 +2,9 @@
 // usual). They keep a game tidy, rather than stop a cheat: each phone keeps to them itself.
 // Pure logic here, so it can be tested.
 
-import { bagItems, itemLook } from '../sandbox.ts';
-import type { BagItem, SandboxCard, SandboxTable } from '../sandbox.ts';
+import { bagItems, itemLook, staysPut } from '../sandbox.ts';
+import type { BagItem, SandboxCard, SandboxTable, TablePiece } from '../sandbox.ts';
+import { canonical } from './sync.ts';
 
 export interface OnlineRules {
   /** No hands at all. */
@@ -18,6 +19,8 @@ export interface OnlineRules {
   noAdd?: boolean;
   /** Guests can't unlock what's locked. */
   noUnlock?: boolean;
+  /** Guests can't change how what's locked looks, or take it off (they can still play with it: draw, roll, count). */
+  noEditLocked?: boolean;
   /** Guests can clear the table, and gather its decks. */
   clear?: boolean;
   /** Nobody new can join. */
@@ -63,6 +66,7 @@ export function notAllowed(rules: OnlineRules, seat: number, was: SandboxTable, 
     return 'That’s another player’s hand';
   }
   if (rules.noUnlock && unlocks(was, now)) return 'Only the host can unlock that';
+  if (rules.noEditLocked && editsLocked(was, now)) return EDIT_LOCKED;
   if (rules.noAdd) {
     const before = inventory(was);
     const after = inventory(now);
@@ -73,9 +77,39 @@ export function notAllowed(rules: OnlineRules, seat: number, was: SandboxTable, 
       after.delete(kindOf(p.supply));
     }
     const keys = new Set([...before.keys(), ...after.keys()]);
-    for (const k of keys) if (before.get(k) !== after.get(k)) return (before.get(k) ?? 0) < (after.get(k) ?? 0) ? 'Only the host can add things' : 'Only the host can take things off';
+    for (const k of keys) if (before.get(k) !== after.get(k)) return (before.get(k) ?? 0) < (after.get(k) ?? 0) ? 'Only the host can add items' : 'Only the host can take items off';
   }
   return null;
+}
+
+/** Why a guest can't change something that's locked. */
+export const EDIT_LOCKED = 'Only the host can edit locked items';
+
+/** What changes about a piece as it's played with (or as it's locked, which is another rule's). */
+const PLAYED = ['x', 'y', 'value', 'endsAt', 'left', 'items', 'cards', 'rolled', 'scores', 'scroll', 'over', 'locked', 'group'];
+/** (A card spot fits its cards by itself, and a die's turned by rolling.) */
+const playedOf = (p: TablePiece) => [...PLAYED, ...(p.kind === 'spot' ? ['w', 'h'] : p.kind === 'die' ? ['angle'] : [])];
+const looks = (p: TablePiece) => {
+  const played = playedOf(p);
+  return canonical(Object.fromEntries(Object.entries(p).filter(([k]) => !played.includes(k))));
+};
+
+function editsLocked(was: SandboxTable, now: SandboxTable): boolean {
+  if (was.pieces !== now.pieces) {
+    const later = new Map((now.pieces ?? []).map((p) => [p.id, p]));
+    const edited = (p: TablePiece) => {
+      const then = later.get(p.id);
+      return then !== p && staysPut(was, p) && (!then || looks(then) !== looks(p));
+    };
+    if ((was.pieces ?? []).some(edited)) return true;
+  }
+  if (was.stacks === now.stacks) return false;
+  const later = new Map(now.stacks.map((s) => [s.id, s]));
+  const trashed = new Set((now.trash ?? []).map((c) => c.iid));
+  return was.stacks.some((s) => {
+    const then = later.get(s.id);
+    return then !== s && staysPut(was, s) && (then ? then.angle !== s.angle : s.cards.some((c) => trashed.has(c.iid)));
+  });
 }
 
 function unlocks(was: SandboxTable, now: SandboxTable): boolean {
