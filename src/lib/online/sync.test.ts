@@ -30,7 +30,8 @@ class Server {
   }
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 30));
+// (Long enough for several sends in a row, even where a timer's no finer than 16ms.)
+const settle = () => new Promise((r) => setTimeout(r, 120));
 
 /** A phone: its table, moved on it, kept in step with the server. */
 class Phone {

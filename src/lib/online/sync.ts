@@ -12,8 +12,22 @@ export type Items = Record<string, unknown>;
 const SHARED = ['name', 'handNames', 'snapToGrid', 'showGrid', 'gridStep', 'lockedGroups', 'focus', 'rules', 'turnOf'] as const;
 
 /** Items anyone's change simply replaces: the drawing orders, the settings, and the decks. The rest are checked. */
-// (And two that aren't the table's: `by`, the seat that moved last, and `turn`, the last turn ended.)
-const isLoose = (key: string) => ['so', 'po', 'by', 'turn'].includes(key) || key.startsWith('m:') || key.startsWith('d:') || key.startsWith('c:');
+// (And three that aren't the table's: `by`, the seat that moved last, `turn`, the last turn ended, and `u`, the last
+// move undone or made again.)
+const isLoose = (key: string) => ['so', 'po', 'by', 'turn', 'u'].includes(key) || key.startsWith('m:') || key.startsWith('d:') || key.startsWith('c:');
+
+/** A move undone (or made again, `redo`): whose, and when, to tell it from the last. Sent with it, as `u`. */
+export interface Undone {
+  redo: boolean;
+  seat: number;
+  at: number;
+}
+export function undoneIn(value: unknown): Undone | null {
+  const u = value as Partial<Undone> | null | undefined;
+  return u && typeof u.seat === 'number' && typeof u.at === 'number' ? { redo: u.redo === true, seat: u.seat, at: u.at } : null;
+}
+/** What's said of it. */
+export const undoneText = (name: string, redo: boolean) => `${name} ${redo ? 'redid' : 'undid'} a move`;
 
 /** A value as text, the same whatever order its fields are in (the server doesn't keep it), and without empty ones. */
 export function canonical(v: unknown): string {

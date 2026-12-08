@@ -4,7 +4,7 @@
 import type { SandboxTable } from '../sandbox';
 import { whatChanged } from './changes.ts';
 import type { Changes } from './changes.ts';
-import { fromItems } from './sync.ts';
+import { fromItems, undoneIn } from './sync.ts';
 import type { Items } from './sync.ts';
 
 /** A move the server kept: whose (their seat), and what it changed. */
@@ -35,6 +35,8 @@ export interface Frame {
    * tumble short as it was where it was done, and counted with that step as one.
    */
   again?: number;
+  /** It's a move undone, or made again. */
+  undone?: 'undo' | 'redo';
 }
 
 /** Rolled again within this long, it's all one shake of the dice. */
@@ -106,10 +108,12 @@ export function replayOf(local: SandboxTable, now: Items, moves: Move[], seat: n
     const frame: Frame = { table: tableOf(after(i)), changes: shown[i], seat: moves[i].seat };
     const gap = lastAt === undefined || moves[i].at === undefined ? undefined : moves[i].at! - lastAt;
     lastAt = moves[i].at;
+    const undone = undoneIn(moves[i].changes.find((c) => c.key === 'u')?.now);
+    if (undone) frame.undone = undone.redo ? 'redo' : 'undo';
     // Something in place changed again and again (a counter counted up): one step.
     const last = frames[frames.length - 1];
     const keys = (c: Changes) => c.changed.map((x) => x.key).join();
-    const again = last && moves[i - 1]?.seat === frame.seat && keys(last.changes) === keys(frame.changes) && !last.changes.slides.length && !frame.changes.slides.length && !frame.changes.rolls.length;
+    const again = last && !frame.undone && !last.undone && moves[i - 1]?.seat === frame.seat && keys(last.changes) === keys(frame.changes) && !last.changes.slides.length && !frame.changes.slides.length && !frame.changes.rolls.length;
     if (again && frame.changes.changed.every((c) => c.key.startsWith('p:') && !c.gone)) frames[frames.length - 1] = frame;
     else {
       const dice = rolledOnly(frame.changes);

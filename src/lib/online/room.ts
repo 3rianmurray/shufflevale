@@ -27,7 +27,7 @@ import { replayOf } from './replay';
 import type { Move, Replay } from './replay';
 import { inTurnOrder, turnAmong, withRules } from './rules';
 import type { OnlineRules } from './rules';
-import { diff, fromItems, isPicturePath, picturesIn, RoomSync, toItems } from './sync';
+import { diff, fromItems, isPicturePath, picturesIn, RoomSync, toItems, undoneIn, undoneText } from './sync';
 import type { Change, Items, ServerItem } from './sync';
 
 /** A table that's online, kept on the phone: its room, the code others join it with, and which hand is this player's. */
@@ -538,6 +538,8 @@ export function openOnline(id: string): () => void {
     let missed: Move[] = [];
     /** The revision this had caught up to before the latest news; and who last changed each thing. */
     let before: number | undefined;
+    /** When the last undo heard of was made (null till the table's first been seen). */
+    let undoHeard: number | null = null;
     const changedBy = new Map<string, number>();
     /** Not in the room any more: it was ended, or they were removed. */
     const gone = () => {
@@ -593,6 +595,9 @@ export function openOnline(id: string): () => void {
               say(id, `${playerName(next, said.seat)}: ${said.text}`, TURN_NOTICE_MS);
             }
           }
+          const undone = undoneIn(items.u);
+          const newUndo = undone && undoHeard !== null && undone.at !== undoHeard && undone.seat !== was.seat ? undone : null;
+          undoHeard = undone?.at ?? 0;
           if (whoseTurn(was, next) === was.seat && whoseTurn(was, t) !== was.seat) {
             haptics.success();
             say(id, 'It’s your turn', TURN_NOTICE_MS);
@@ -616,6 +621,8 @@ export function openOnline(id: string): () => void {
           const seat = typeof by === 'number' && by !== was.seat ? by : was.seat === 0 ? 1 : 0;
           const drags = turnedDown ? [] : takeDrags(id, t, next);
           const changes = turnedDown || empty || replay ? null : fromDrop(whatChanged(t, next), drags, t);
+          // (Played back, it's said as it's played.)
+          if (newUndo && !replay && !turnedDown) say(id, undoneText(playerName(next, newUndo.seat), newUndo.redo));
           // What to show first, then the table: it can reach the screen a moment before what's set after it.
           setState(id, { remote: was.remote + 1, endedTurn: undefined, ...(replay ? { replay } : {}), ...(changes?.changed.length ? { news: { ...changes, seat, by: Object.fromEntries([...changedBy].filter(([, s]) => s !== was.seat)), stamp: Date.now() } } : {}) });
           updateSandbox(next);
@@ -711,11 +718,13 @@ export async function keepDevice(token: string) {
 }
 
 /** Saves a move made on an online table (from the table as it was, to as it is), and sends it. */
-export function editOnline(base: SandboxTable, next: SandboxTable) {
+export function editOnline(base: SandboxTable, next: SandboxTable, undone?: 'undo' | 'redo') {
   const sync = open.get(next.id);
   const view = sync?.view() ?? {};
   const decks = Object.fromEntries(Object.entries(view).filter(([k]) => k.startsWith('d:')));
-  const ok = !!sync && sync.edit({ ...toItems(base), ...decks }, { ...toItems(next), ...decks, ...deckItems(next, view) }, { by: records()[next.id]?.seat ?? 0 });
+  const seat = records()[next.id]?.seat ?? 0;
+  const stamp = { by: seat, ...(undone ? { u: { redo: undone === 'redo', seat, at: Date.now() } } : {}) };
+  const ok = !!sync && sync.edit({ ...toItems(base), ...decks }, { ...toItems(next), ...decks, ...deckItems(next, view) }, stamp);
   if (ok) return updateSandbox(fromItems(next, sync.view()));
   haptics.warn();
   say(next.id, sync?.ready ? 'Someone else moved that first' : 'Still connecting');

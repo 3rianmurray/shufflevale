@@ -192,6 +192,7 @@ import { MOST_DRAGGED } from '../lib/online/live';
 import type { Drag, Dragged } from '../lib/online/live';
 import { useDraggedAway } from '../lib/online/liveStore';
 import { EDIT_LOCKED, notAllowed } from '../lib/online/rules';
+import { undoneText } from '../lib/online/sync';
 import { undoMove } from '../lib/online/undo';
 import type { OnlineRules } from '../lib/online/rules';
 import { OnlineHeader, OnlineSettings, ReplayPlayers, changeUsername, confirmEnd, confirmLeave, managePlayers, playOnline } from './Online';
@@ -814,11 +815,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   // Cards of decks since deleted (or cards since removed from them) quietly leave the table.
   const table = useMemo(() => (stored ? prune(stored, decks) : undefined), [stored, decks]);
   /** Saves the table, changed (and, online, sends what changed). */
-  const updateSandbox = (next: SandboxTable) => {
+  const updateSandbox = (next: SandboxTable, undone?: 'undo' | 'redo') => {
     // While moves are played back, the table shown isn't as it is: only where the camera is can change.
     if (replay) {
       if (saved) saveSandbox({ ...saved, camera: next.camera });
-    } else if (online && table) editOnline(table, next);
+    } else if (online && table) editOnline(table, next, undone);
     else saveSandbox(next);
   };
 
@@ -1001,7 +1002,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         return say(id, 'Someone else has moved that since');
       }
       setOther((all) => [...all.slice(-(UNDO_STEPS - 1)), before]);
-      updateSandbox(next);
+      updateSandbox(next, again ? 'redo' : 'undo');
       return haptics.tick();
     }
     setLeft([]);
@@ -5571,6 +5572,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         const show = () => {
           setReplay({ ...replay, step: replay.step + 1, endBy: replay.endBy ?? Date.now() + REPLAY_MOST_MS });
           showTheirs(next.changes);
+          if (next.undone) say(id, undoneText(playerName(next.table, next.seat), next.undone === 'redo'));
           setMarks((was) => addMarks(was, next.changes.changed, next.seat, Date.now()));
         };
         const at = whereOf(next);

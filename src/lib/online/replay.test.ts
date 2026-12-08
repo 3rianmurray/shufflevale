@@ -94,6 +94,13 @@ test('rolled again and again quickly is one shake, at the pace it was done; afte
   assert.deepEqual(r?.frames.map((f) => f.again), [undefined, 300, 400, undefined, undefined]);
 });
 
+test('an undo is a step of its own, marked as one, even for something counted in place', () => {
+  const { now, moves, table } = played([YOU, count(1)], [YOU, count(0)]);
+  moves[1].changes.push({ key: 'u', was: null, now: { redo: false, seat: YOU, at: 5 } });
+  const r = replayOf(table, now, moves, ME);
+  assert.deepEqual(r?.frames.map((f) => f.undone), [undefined, 'undo']);
+});
+
 test('nothing to see: only mine, only a setting, or nothing', () => {
   for (const p of [played(), played([ME, slide(3)]), played([YOU, (t) => ({ ...t, background: 'x' })])]) {
     assert.equal(replayOf(p.table, p.now, p.moves, ME), null);
