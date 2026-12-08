@@ -27,8 +27,8 @@ export interface TableControls {
    * the middle of where their panel comes to rest (`centerX`, on screen).
    */
   tools?: { open: boolean; toggle: () => void; centerX: number };
-  /** An online table's: the code to join it by, whether it's connected, and playing back others' last moves (if it can). */
-  online?: { code: string; live: boolean; replay?: () => void };
+  /** An online table's: the code to join it by, who's playing (and their colors), whether it's connected, and playing back others' last moves (if it can). */
+  online?: { code: string; players: { name: string; color: string }[]; live: boolean; replay?: () => void };
 }
 
 /** Back to the screen before, or home if there isn't one (e.g. the app was reloaded straight onto the table). */
@@ -117,8 +117,20 @@ export function TableTopBar({ controls }: { controls: TableControls | null }) {
                   </Text>
                   <SymbolView name={{ ios: 'chevron.down', android: 'expand_more', web: 'expand_more' }} size={12} weight="semibold" tintColor={colors.text} />
                 </View>
-                {/* Online: its code under its name, and a dot for whether it's connected. */}
-                {online ? (
+                {/* Online: who's playing under its name, in their colors (just the first letters of three or more names). */}
+                {online && online.live && online.players.length > 1 ? (
+                  <View style={[styles.onlineRow, styles.players]} accessible accessibilityLabel={`Playing: ${online.players.map((p) => p.name).join(', ')}`}>
+                    {online.players.map((p, i) => (
+                      <View key={i} style={styles.player}>
+                        <View style={[styles.playerDot, { backgroundColor: p.color }]} />
+                        <Text style={styles.code} numberOfLines={1}>
+                          {online.players.length > 2 ? [...p.name].slice(0, 4).join('') : p.name}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : online ? (
+                  // Alone (so far): its code, and a dot for whether it's connected.
                   <View style={styles.onlineRow}>
                     <View style={[styles.dot, !online.live && styles.dotOff]} />
                     <Text style={styles.code} numberOfLines={1}>
@@ -220,6 +232,9 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   titleTextOnline: { fontSize: 14, lineHeight: 17 },
   onlineRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  players: { gap: 8 },
+  player: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  playerDot: { width: 8, height: 8, borderRadius: 4 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#5fd08a' },
   dotOff: { backgroundColor: colors.accent },
   code: { color: 'rgba(255,255,255,0.72)', fontSize: 11, lineHeight: 13, fontWeight: '500' },

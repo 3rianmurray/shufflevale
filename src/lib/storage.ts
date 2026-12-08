@@ -153,6 +153,9 @@ export interface SavedOnline {
   /** The last revision of it seen on this phone, and when it was last opened. */
   rev?: number;
   openedAt?: number;
+  /** The seats taken, as last heard; and the name (and seat) this player's hand there was last given by this phone. */
+  seats?: number[];
+  named?: string;
 }
 export const loadOnline = () => readJson<Record<string, SavedOnline>>(ONLINE_FILE, {});
 export const saveOnline = (all: Record<string, SavedOnline>) => writeJson(ONLINE_FILE, all);
@@ -168,6 +171,8 @@ export const saveOnlineAuth = (auth: Record<string, string>) => writeJson(ONLINE
 
 /** App-wide settings, kept apart from the player's decks and tables. */
 export interface Settings {
+  /** What the player's called on online tables. */
+  username?: string;
   /** The welcome has been shown (it's shown by itself only on the first launch). */
   welcomed?: boolean;
   /** The deck the walkthrough made, reused (started again) when it's run again. */

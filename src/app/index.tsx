@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActionSheet } from '../components/ActionSheet';
 import { Button } from '../components/Button';
 import { CardView } from '../components/CardView';
-import { askToJoin, confirmEnd, confirmLeave } from '../components/Online';
+import { askToJoin, changeUsername, confirmEnd, confirmLeave } from '../components/Online';
 import { ONLINE } from '../lib/online/config';
 import { isGuestTable, isOnlineTable } from '../lib/online/room';
 import { LIFT_HOLD_MS, ReorderableList } from '../components/ReorderableList';
@@ -791,7 +791,7 @@ export default function HomeScreen() {
           </Pressable>
         }
         actions={[
-          ...(ONLINE ? [{ label: 'Join online table', opensModal: true, onPress: askToJoin }] : []),
+          ...(ONLINE ? [{ label: 'Join online table', opensModal: true, onPress: askToJoin }, { label: 'Your name', opensModal: true, onPress: () => changeUsername() }] : []),
           // Learning the app (and its examples); files (part of Pro, tagged until it's unlocked); about the app.
           // (On iPad it's a window over the screen, so the menu goes at once first, as for Pro.)
           Platform.OS === 'ios' && Platform.isPad

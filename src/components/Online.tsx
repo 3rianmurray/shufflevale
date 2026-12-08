@@ -18,16 +18,21 @@ import {
   leaveOnline,
   openOnline,
   playerName,
+  playersAt,
   putAway,
   removePlayer,
   seatsTaken,
+  setUsername,
   setOnlineDecks,
   startOnline,
   tidyOnline,
   useOnline,
+  username,
 } from '../lib/online/room';
+import type { OnlineState } from '../lib/online/room';
 import type { SandboxTable } from '../lib/sandbox';
 import { colors } from '../theme';
+import { seatColor } from './OnlineMarks';
 import { Text } from './Text';
 
 /** Keeps online tables able to reach the app's decks. Draws nothing. */
@@ -45,6 +50,11 @@ export function OnlineStatus({ id }: { id: string }) {
   const insets = useSafeAreaInsets();
   const room = online?.room;
   useEffect(() => (room ? openOnline(id) : undefined), [id, room]);
+  // A player who hasn't said what they're called is asked, once it's connected.
+  const unnamed = !!online && online.status === 'online' && !online.closed && !username();
+  useEffect(() => {
+    if (unnamed) changeUsername();
+  }, [unnamed]);
   if (!online) return null;
   const connecting = online.status === 'connecting';
   const text = online.closed ?? online.notice ?? (connecting ? 'Connecting…' : null);
@@ -71,6 +81,13 @@ export function OnlineStatus({ id }: { id: string }) {
     </View>
   );
 }
+
+/** Asks what the player's called, on every online table. */
+export const changeUsername = (then?: () => void) =>
+  askName('Your name', username(), (name) => {
+    setUsername(name);
+    then?.();
+  });
 
 /** Leaves a guest's table's screen, then does something that takes the table away. (A host's stays.) */
 function leaveScreen(id: string, then: () => void) {
@@ -142,7 +159,7 @@ export async function managePlayers(id: string, table: SandboxTable, mySeat: num
 const share = (code: string) => void Share.share({ message: `Join my Shufflevale Online table: ${code}` });
 
 /** At the top of an online table's menu: its code, and sharing it. */
-export function OnlineCode({ code }: { code: string }) {
+function OnlineCode({ code }: { code: string }) {
   return (
     <View style={styles.codeBox}>
       <View>
@@ -153,6 +170,26 @@ export function OnlineCode({ code }: { code: string }) {
         <SymbolView name={{ ios: 'square.and.arrow.up', android: 'share', web: 'share' }} size={17} weight="semibold" tintColor={colors.accentText} />
         <Text style={styles.shareText}>Share</Text>
       </Pressable>
+    </View>
+  );
+}
+
+/** At the top of an online table's menu: its code, and who's playing, each with the color their moves are marked in. */
+export function OnlineHeader({ online, table }: { online: OnlineState; table: SandboxTable }) {
+  return (
+    <View style={styles.header}>
+      <OnlineCode code={online.code} />
+      <View style={styles.settings}>
+        {playersAt(online).map((seat) => (
+          <View key={seat} style={styles.player}>
+            <View style={[styles.playerDot, { backgroundColor: seatColor(seat) }]} />
+            <Text style={styles.settingText} numberOfLines={1}>
+              {playerName(table, seat)}
+            </Text>
+            <Text style={styles.codeLabel}>{[...(seat === online.seat ? ['You'] : []), ...(seat === 0 ? ['Host'] : [])].join(' · ')}</Text>
+          </View>
+        ))}
+      </View>
     </View>
   );
 }
@@ -244,6 +281,7 @@ const shareCode = (code: string) =>
 
 /** Puts a table online, and shows the code to join it by. */
 export async function playOnline(table: SandboxTable) {
+  if (!username()) return changeUsername(() => void playOnline(table));
   try {
     shareCode(await whileBusy('Putting this table online')(() => startOnline(table)));
   } catch (e) {
@@ -254,6 +292,7 @@ export async function playOnline(table: SandboxTable) {
 
 /** Asks for a table's code, and joins it. */
 export function askToJoin() {
+  if (!username()) return changeUsername(askToJoin);
   askName('Table code', '', async (code) => {
     try {
       const got = await whileBusy('Joining')(() => joinOnline(code));
@@ -277,6 +316,9 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.7 },
   codeBox: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: colors.surfaceRaised, borderRadius: 10, paddingVertical: 10, paddingLeft: 16, paddingRight: 10 },
   codeLabel: { color: colors.textMuted, fontSize: 12 },
+  header: { gap: 10 },
+  player: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 38 },
+  playerDot: { width: 14, height: 14, borderRadius: 7 },
   settingGroups: { gap: 14 },
   settingTitle: { color: colors.textMuted, fontSize: 13, fontWeight: '600', marginLeft: 4, marginBottom: 6 },
   settings: { backgroundColor: colors.surfaceRaised, borderRadius: 10, paddingHorizontal: 14 },

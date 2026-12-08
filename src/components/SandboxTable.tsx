@@ -187,11 +187,11 @@ import { ONLINE } from '../lib/online/config';
 import { picturesNeeded, useGuestDecks } from '../lib/online/guests';
 import { whereOf } from '../lib/online/replay';
 import type { Replay } from '../lib/online/replay';
-import { editOnline, fetchPictures, isGuestTable, pauseOnline, replayOnline, say, useOnline } from '../lib/online/room';
+import { editOnline, fetchPictures, isGuestTable, pauseOnline, playerName, playersAt, replayOnline, say, useOnline } from '../lib/online/room';
 import { notAllowed } from '../lib/online/rules';
 import type { OnlineRules } from '../lib/online/rules';
-import { OnlineCode, OnlineSettings, confirmEnd, confirmLeave, managePlayers, playOnline } from './Online';
-import { OnlineMarks, Trail } from './OnlineMarks';
+import { OnlineHeader, OnlineSettings, changeUsername, confirmEnd, confirmLeave, managePlayers, playOnline } from './Online';
+import { OnlineMarks, Trail, seatColor } from './OnlineMarks';
 import type { MarkOn } from './OnlineMarks';
 import { updateSandbox as saveSandbox, useSandbox } from '../lib/sandboxStore';
 import { clipSize, setClip, useClip } from '../lib/tableClipboard';
@@ -312,6 +312,8 @@ const FOLDED_SHOWS = 38;
 /** The space between the hand tabs, and at either end of their row. */
 const HAND_TAB_GAP = 4;
 const HAND_TABS_PAD = 8;
+/** A narrowed tray's least width online, however few its tabs. */
+const ONLINE_TRAY_W = 420;
 /** How long the screen's own turn takes to settle before the hand tray rises back (see turnY). */
 const TURN_SETTLE_MS = 320;
 /** The narrowed tray's top corners (an iPhone turned on its side). */
@@ -603,7 +605,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   }, [slides]);
   const [chosenHand, setHandIndex] = useState<number | null>(null);
   // Online, each player has one hand, which shows first.
-  const handIndex = chosenHand ?? online?.seat ?? 0;
+  /** The hands that show: all of them, or (online) the players', and any left behind with cards in it. */
+  const handsShown = Array.from({ length: HAND_COUNT }, (_, i) => i).filter((i) => !online || playersAt(online).includes(i) || !!saved?.hands[i]?.length);
+  const handIndex = chosenHand !== null && handsShown.includes(chosenHand) ? chosenHand : (online?.seat ?? 0);
+  /** A hand's name: online, its player's. */
+  const handName = (t: SandboxTable, i: number) => (online ? playerName(t, i) : t.handNames[i]);
   /** The hand cards are drawn into: the one showing, or (online) this player's own. */
   const myHand = online?.seat ?? handIndex;
   /** Online, whether a hand's another player's: hidden, its cards show their backs; locked, they can't be touched. */
@@ -1038,8 +1044,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   // On an iPhone turned on its side, the tray doesn't reach the screen's ends: it's the width of its tabs and about
   // one more tab at either end, in the middle (so clear of the notch). The tabs' own width is measured.
   const narrowTray = sideways && tabsW > 0;
-  const tabLength = (tabsW - HAND_TAB_GAP * (HAND_COUNT - 1)) / HAND_COUNT;
-  const trayW = narrowTray ? Math.min(area.w - insets.left - insets.right, tabsW + 2 * tabLength + HAND_TABS_PAD * 2) : area.w;
+  const tabLength = (tabsW - HAND_TAB_GAP * (handsShown.length - 1)) / handsShown.length;
+  const trayW = narrowTray ? Math.min(area.w - insets.left - insets.right, Math.max(online ? ONLINE_TRAY_W : 0, tabsW + 2 * tabLength + HAND_TABS_PAD * 2)) : area.w;
   const trayLeft = (area.w - trayW) / 2;
   /** A point on screen over the hand (the tray, or the strip along the bottom where it's folded away). */
   const inTray = (x: number, y: number) => y >= handTop && x >= trayLeft && x <= trayLeft + trayW;
@@ -3822,7 +3828,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         ? []
         : [
             {
-              label: `Into ${table.handNames[myHand]}`,
+              label: `Into ${online ? 'your hand' : table.handNames[myHand]}`,
               onPress: () => {
                 playSound('cardFlip');
                 commit(putInHand(take(table, src), [{ ...card, faceUp: true }], myHand));
@@ -3871,7 +3877,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           endSearch();
         },
       },
-      ...(handsOff ? [] : [{ label: `Into ${table.handNames[myHand]}`, onPress: () => { playSound('cardFlip'); commit(putInHand(rest, cards.map((c) => ({ ...c, faceUp: true })), myHand)); } }]),
+      ...(handsOff ? [] : [{ label: `Into ${online ? 'your hand' : table.handNames[myHand]}`, onPress: () => { playSound('cardFlip'); commit(putInHand(rest, cards.map((c) => ({ ...c, faceUp: true })), myHand)); } }]),
       { label: 'Top of this stack', onPress: () => commit(reorderStack(table, searchStack.id, places, 0)) },
       { label: 'Bottom of this stack', onPress: () => commit(reorderStack(table, searchStack.id, places, topFirst.length - n)) },
       { label: n === 1 ? 'Take it off the table' : `Take all ${n} off the table`, destructive: true, onPress: () => commit(trashCards(rest, cards)) },
@@ -4194,7 +4200,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     if (menu.kind === 'table') {
       return {
         title: table.name,
-        banner: online ? <OnlineCode code={online.code} /> : undefined,
+        banner: online ? <OnlineHeader online={online} table={table} /> : undefined,
         tiles: [],
         actions: [
           ...(clip ? [{ label: clipSize(clip) === 1 ? 'Paste' : `Paste ${clipSize(clip)} things`, onPress: () => pasteClip(true) }] : []),
@@ -4211,11 +4217,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           ...(Platform.OS === 'ios'
             ? [{ label: 'Rename table', opensModal: true, onPress: () => rename('Rename table', table.name, (name) => updateSandbox({ ...table, name })) }]
             : []),
+          ...(online ? [{ label: 'Change your name', opensModal: true, onPress: () => changeUsername() }] : []),
           ...(ONLINE && !online ? [{ label: 'Play online', opensModal: true, onPress: () => void playOnline(table) }] : []),
           ...(online && !isGuestTable(id)
             ? [
                 {
-                  label: 'Players',
+                  label: 'Manage players',
                   groupStart: true,
                   opensModal: true,
                   onPress: () =>
@@ -5264,12 +5271,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       hidden: !!searching,
       // On an iPhone turned on its side, the tools open from beside the table's name.
       // Its button over the middle of where the panel comes to rest.
-      online: online && { code: online.code, live: online.status === 'online', replay: online.status === 'connecting' ? undefined : () => void replayOnline(id) },
+      online: online && { code: online.code, players: playersAt(online).map((s) => ({ name: playerName(table, s), color: seatColor(s) })), live: online.status === 'online', replay: online.status === 'connecting' ? undefined : () => void replayOnline(id) },
       tools: sideways ? { open: toolsOpen, toggle: () => latestToggleTools.get()(), centerX: insets.left + TOOLS_W_SIDEWAYS / 2 } : undefined,
     });
     // (Not whenever anything about it online changes.)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, online?.code, online?.status, history.length, future.length, carrying, replay, onControls, table, latestUndo, latestRedo, searching, setMenu, sideways, toolsOpen, latestToggleTools, insets.left]);
+  }, [id, online?.code, online?.status, online?.seats, history.length, future.length, carrying, replay, onControls, table, latestUndo, latestRedo, searching, setMenu, sideways, toolsOpen, latestToggleTools, insets.left]);
 
   if (!table) {
     return (
@@ -5586,30 +5593,32 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             ]}>
             <View style={styles.tabs}>
               <View style={styles.tabsRow} onLayout={(e) => setTabsW(Math.ceil(e.nativeEvent.layout.width))}>
-              {Array.from({ length: HAND_COUNT }, (_, i) => {
+              {handsShown.map((i) => {
                 const on = i === handIndex;
                 return (
                   <Pressable
                     key={i}
                     onPress={() => (on ? foldTray(!folded) : chooseHand(i))}
                     onLongPress={() =>
-                      (isManager || i === online?.seat) &&
-                      rename('Rename hand', table.handNames[i], (name) =>
-                        updateSandbox({ ...table, handNames: table.handNames.map((n, j) => (j === i ? name : n)) }),
-                      )
+                      // (A player's own is their name, on every online table.)
+                      i === online?.seat
+                        ? changeUsername()
+                        : isManager &&
+                          rename('Rename hand', handName(table, i), (name) => updateSandbox({ ...table, handNames: table.handNames.map((n, j) => (j === i ? name : n)) }))
                     }
                     disabled={carrying}
                     hitSlop={{ top: 8, bottom: 4 }}
                     accessibilityRole="tab"
                     accessibilityState={{ selected: on }}
-                    accessibilityLabel={`${table.handNames[i]}, ${table.hands[i].length} cards`}
+                    accessibilityLabel={`${handName(table, i)}, ${table.hands[i].length} cards`}
                     accessibilityHint={on ? (folded ? 'Opens the hand' : 'Folds the hand away') : 'Shows this hand. Hold to rename it.'}
                     style={({ pressed }) => [
                       styles.tab,
                       { backgroundColor: pressed ? theme.tabPressed : on ? theme.tabOn : theme.tab, borderColor: theme.shine },
                     ]}>
+                    {online ? <View style={[styles.tabDot, { backgroundColor: seatColor(i) }]} /> : null}
                     <Text style={[styles.tabText, { color: ink(on ? 0.95 : 0.6) }]} numberOfLines={1}>
-                      {table.handNames[i]} · {table.hands[i].length}
+                      {handName(table, i)} · {table.hands[i].length}
                     </Text>
                     {on ? (
                       <SymbolView
@@ -5638,7 +5647,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                 ]}
               />
               {hand.length === 0 && handGap === null ? (
-                <Text style={[styles.trayEmpty, { top: rowTop + handCardH / 2 - 10, color: ink(0.45) }]}>Drag cards here to {online && handIndex !== online.seat ? 'give them to' : 'put them in'} {table.handNames[handIndex]}</Text>
+                <Text style={[styles.trayEmpty, { top: rowTop + handCardH / 2 - 10, color: ink(0.45) }]}>Drag cards here to {!online ? `put them in ${table.handNames[handIndex]}` : handIndex === online.seat ? 'put them in your hand' : `give them to ${handName(table, handIndex)}`}</Text>
               ) : null}
               {/*
                 The row: table mode's scroll view, card for card, so it scrolls, stretches and bounces just the same.
@@ -6137,10 +6146,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           menu?.kind === 'stack' && menuStack && dealingFrom === menuStack.id ? (
             <DealPanel
               max={menuStack.cards.length}
-              players={table.handNames.map((name, i) => ({ name, holding: table.hands[i].length }))}
+              players={handsShown.map((i) => ({ name: handName(table, i), holding: table.hands[i].length }))}
               onDeal={(count, player) => {
                 playSound('cardFlip');
-                commit(dealToHand(table, menuStack.id, count, player));
+                commit(dealToHand(table, menuStack.id, count, handsShown[player]));
                 haptics.drop();
                 setMenu(null);
               }}
@@ -6902,5 +6911,6 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,220,180,0.25)',
   },
   tabPressed: { backgroundColor: '#3a2212' },
+  tabDot: { width: 9, height: 9, borderRadius: 5 },
   tabText: { color: 'rgba(255,240,220,0.6)', fontSize: 12, fontWeight: '700' },
 });

@@ -10,7 +10,7 @@ import { deckIdsOn } from '../deckFile';
 import * as haptics from '../haptics';
 import type { SandboxTable } from '../sandbox';
 import { createSandbox, deleteSandbox, sandboxes, updateSandbox } from '../sandboxStore';
-import { loadOnline, loadOnlineAuth, loadPrevious, loadSettings, saveOnline, saveOnlineAuth } from '../storage';
+import { loadOnline, loadOnlineAuth, loadPrevious, loadSettings, saveOnline, saveOnlineAuth, saveSettings } from '../storage';
 import type { SavedOnline } from '../storage';
 import type { Deck } from '../types';
 import { whatChanged } from './changes';
@@ -254,10 +254,51 @@ export function say(id: string, notice: string, ms = NOTICE_MS) {
   }, ms);
 }
 
+// ---- Who's playing: each player has one name, for every table, which their hand takes ----
+
+const NAME_MAX = 20;
+let myName: string | null = null;
+/** What this player's called, or '' if they haven't said. */
+export const username = () => (myName ??= loadSettings().username ?? '');
+export function setUsername(name: string) {
+  myName = name.trim().slice(0, NAME_MAX).trim();
+  saveSettings({ ...loadSettings(), username: myName });
+  for (const id of open.keys()) sendName(id);
+}
+
+const isUnnamed = (handName: string | undefined) => !handName || /^Hand \d$/.test(handName);
+
+/** This player's hand takes their name, unless it has already (the host may have called it something else since). */
+function sendName(id: string) {
+  const record = records()[id];
+  const t = sandboxes().find((x) => x.id === id);
+  if (!username() || !record || !t || !open.get(id)?.ready) return;
+  const named = `${record.seat}:${username()}`;
+  if (record.named === named && !isUnnamed(t.handNames[record.seat])) return;
+  if (t.handNames[record.seat] !== username()) editOnline(t, { ...t, handNames: t.handNames.map((n, i) => (i === record.seat ? username() : n)) });
+  saveOnline({ ...records(), [id]: { ...records()[id], named } });
+}
+
+/** Finds out which seats are taken. */
+async function findSeats(id: string) {
+  try {
+    const seats = await seatsTaken(id);
+    const record = records()[id];
+    if (!record || (record.seats ?? []).join() === seats.join()) return;
+    saveOnline({ ...records(), [id]: { ...record, seats } });
+    setState(id, { seats });
+  } catch (e) {
+    console.warn('Could not get players', e);
+  }
+}
+
+/** The players at an online table, by seat: this player, and the others there. */
+export const playersAt = (online: OnlineRecord) => [0, 1, 2, 3].filter((s) => s === online.seat || online.seats?.includes(s));
+
 /** What a player's called: their hand's name, if it's been given one. */
 export function playerName(t: SandboxTable, seat: number) {
   const name = t.handNames[seat];
-  return !name || /^Hand \d$/.test(name) ? `Player ${seat + 1}` : name;
+  return isUnnamed(name) ? `Player ${seat + 1}` : name;
 }
 
 /** Puts a table online: its room made, and everything on it sent. Its code, for others to join with. */
@@ -362,6 +403,7 @@ export const seatsTaken = (id: string) => call<number[]>('online_seats', { room_
 /** The host removes a player. */
 export async function removePlayer(id: string, seat: number) {
   await call('online_remove', { room_id: records()[id]?.room, gone_seat: seat });
+  void findSeats(id);
   // Whoever has their seat next isn't let do what they were.
   const hosts = sandboxes().find((t) => t.id === id)?.rules?.hosts;
   if (hosts?.includes(seat)) changeRules(id, { hosts: hosts.filter((s) => s !== seat) });
@@ -397,6 +439,8 @@ const open = new Map<string, RoomSync>();
 
 /** Asked anyway this often, in case news of a change was missed. */
 const CHECK_MS = 5000;
+/** Who's playing is asked no more often than this. */
+const SEATS_MS = 4000;
 /** After failing to connect, tried again this much later. */
 const RETRY_MS = 3000;
 /** Out of the app this long, others' moves since are played back on returning. */
@@ -500,6 +544,7 @@ export function openOnline(id: string): () => void {
         onCaughtUp: () => {
           missed = [];
           returning = false;
+          sendName(id);
         },
         onConflict: () => {
           haptics.warn();
@@ -520,9 +565,15 @@ export function openOnline(id: string): () => void {
       });
     // (Not while the app's out of sight: what's done meanwhile is shown when it's back.)
     const check = () => {
-      if (AppState.currentState === 'active') void sync.pull();
+      if (AppState.currentState !== 'active') return;
+      void sync.pull();
+      // (Who's there too, if it hasn't been asked just now.)
+      if (Date.now() - askedSeats < SEATS_MS) return;
+      askedSeats = Date.now();
+      void findSeats(id);
     };
     const timer = setInterval(check, CHECK_MS);
+    let askedSeats = 0;
     let leftAt = 0;
     const back = AppState.addEventListener('change', (s) => {
       if (s !== 'active') {
