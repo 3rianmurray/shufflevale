@@ -2887,9 +2887,15 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           haptics.lift();
           return;
         }
-        const exactly = L.table ? pieceAt(L.untouched(L.table), w.x, w.y) : null;
+        // Locked text lets touches through too: its box reaches well past its words. (Found only to be held.)
+        const through = (p: TablePiece) => p.kind === 'text' && !!p.locked && !inLiveGroup(L.table!, p);
+        const seen = L.table ? L.untouched(L.table) : null;
+        const solid = seen ? { ...seen, pieces: seen.pieces?.filter((p) => !through(p)) } : null;
+        const exactly = solid ? pieceAt(solid, w.x, w.y) : null;
         const onPiece =
-          exactly ?? (L.table && !stackAt(L.untouched(L.table), w.x, w.y, L.size) ? pieceAt(L.untouched(L.table), w.x, w.y, FINGER_REACH / cameraZoom(readCamera())) : null);
+          exactly ?? (solid && !stackAt(solid, w.x, w.y, L.size) ? pieceAt(solid, w.x, w.y, FINGER_REACH / cameraZoom(readCamera())) : null);
+        const top = seen ? pieceAt(seen, w.x, w.y)?.piece : undefined;
+        const lockedText = top && through(top) ? top : null;
         // Custom art lies among the cards: a card over it is what's touched; so is a zone or card spot over it (one
         // that isn't locked: a locked one lets the touch through to the art).
         const overArt =
@@ -2908,7 +2914,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             ? onPiece.piece
             : null;
         if (onPiece && !overArt && !lockedArt) return pressPiece(onPiece.piece.id, onPiece.part, w);
-        if (lockedArt) holdZone(lockedArt.id);
+        if (lockedText) holdZone(lockedText.id);
+        else if (lockedArt) holdZone(lockedArt.id);
         // A zone's or card spot's name, just outside it: it's held by its name as by itself, however full of cards
         // it is.
         const named = L.table ? labelAt(L.untouched(L.table), w.x, w.y, FINGER_REACH / 2 / cameraZoom(readCamera())) : null;
