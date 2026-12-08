@@ -642,7 +642,7 @@ export const PIECE_SIZE: Record<PieceKind, { w: number; h: number }> = {
   die: { w: 60, h: 60 },
   coin: { w: 58, h: 58 },
   // A text label's height (its width goes by its words: see textSize).
-  text: { w: 0, h: 40 },
+  text: { w: 0, h: 32 },
   marker: { w: 64, h: 64 },
   spinner: { w: 120, h: 120 },
   meeple: { w: 46, h: 50 },
@@ -803,13 +803,27 @@ export const trackSize = (spaces: number, vertical = false) => {
 /** The smallest a zone can be made, on each side. */
 export const ZONE_MIN = 40;
 
-/** A text label's lettering size (table units), and roughly how wide each letter is against it. */
+/** A text label's lettering size (table units), and roughly how wide a letter is against it (for zones' names). */
 export const TEXT_SIZE = 24;
 const TEXT_LETTER = 0.56;
 const TEXT_MAX_W = 700;
+/** How wide a character is against the lettering's size, near enough, in the bold the labels are written in. */
+function letterWidth(c: string): number {
+  if (' ilIj.,:;\'!|'.includes(c)) return 0.29;
+  if ('frt()[]-"/'.includes(c)) return 0.41;
+  if ('mM'.includes(c)) return 0.88;
+  if (c === 'w') return 0.82;
+  if (c === 'W') return 1;
+  if (c >= 'a' && c <= 'z') return 0.58;
+  if (c >= '0' && c <= '9') return 0.64;
+  // (Joiners in an emoji take no room; emoji and the like, and Asian writing, are about square.)
+  const code = c.codePointAt(0)!;
+  if (code === 0x200d || code === 0xfe0f) return 0;
+  return code >= 0x2e80 ? 1.15 : 0.7;
+}
 /** How much room a text label takes: its words on one line, with a little room round them. */
 export const textSize = (label: string) => ({
-  w: Math.min(TEXT_MAX_W, Math.max(60, Math.round(label.length * TEXT_SIZE * TEXT_LETTER + 28))),
+  w: Math.min(TEXT_MAX_W, Math.max(40, Math.round([...label].reduce((sum, c) => sum + letterWidth(c), 0) * TEXT_SIZE + 12))),
   h: PIECE_SIZE.text.h,
 });
 

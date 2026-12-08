@@ -1183,7 +1183,8 @@ function Coin({ piece, rollKey, size, selected }: { piece: TablePiece; rollKey: 
 function TextLabel({ piece, color, selected, k }: { piece: TablePiece; color: string; selected: boolean; k: number }) {
   return (
     <View style={[styles.textBox, { borderRadius: 8 * k }, selected && [styles.textBoxOn, { borderWidth: 2 * k }]]}>
-      <Text allowFontScaling={false} numberOfLines={1} style={[styles.text, { color, fontSize: TEXT_SIZE * k, textShadowRadius: 4 * k, textShadowOffset: { width: k, height: 2 * k } }]}>
+      {/* (Free to run past the box, whose width is only worked out, rather than be cut short.) */}
+      <Text allowFontScaling={false} numberOfLines={1} style={[styles.text, { color, marginHorizontal: -60 * k, fontSize: TEXT_SIZE * k, textShadowRadius: 4 * k, textShadowOffset: { width: k, height: 2 * k } }]}>
         {piece.label || ' '}
       </Text>
     </View>
@@ -1933,5 +1934,5 @@ const styles = StyleSheet.create({
   markerText: { position: 'absolute', left: 0, top: 0, textAlign: 'center', fontWeight: '800', paddingHorizontal: 8 },
   textBox: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
   textBoxOn: { borderWidth: 2, borderColor: colors.accent, borderStyle: 'dashed' },
-  text: { fontSize: TEXT_SIZE, fontWeight: '700', textShadowColor: 'rgba(0,0,0,0.7)', textShadowRadius: 4, textShadowOffset: { width: 1, height: 2 } },
+  text: { alignSelf: 'stretch', textAlign: 'center', fontSize: TEXT_SIZE, fontWeight: '700', textShadowColor: 'rgba(0,0,0,0.7)', textShadowRadius: 4, textShadowOffset: { width: 1, height: 2 } },
 });
