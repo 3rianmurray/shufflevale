@@ -10,7 +10,6 @@ import { useDecks } from '../lib/DecksContext';
 import { askName } from '../lib/names';
 import {
   endOnline,
-  endTurn,
   isGuestTable,
   joinOnline,
   leaveOnline,
@@ -73,15 +72,7 @@ export function OnlineStatus({ id }: { id: string }) {
             <SymbolView name={{ ios: 'arrow.counterclockwise', android: 'replay', web: 'replay' }} size={15} weight="bold" tintColor={colors.text} />
           </Pressable>
         )}
-        {connecting ? null : online.turn?.seat === online.seat ? (
-          <View style={styles.pill} pointerEvents="none">
-            <Text style={[styles.text, styles.faint]}>Turn ended</Text>
-          </View>
-        ) : (
-          <Pressable style={({ pressed }) => [styles.pill, styles.button, pressed && styles.pressed]} hitSlop={8} onPress={() => endTurn(id)} accessibilityRole="button">
-            <Text style={[styles.text, styles.buttonText]}>End turn</Text>
-          </Pressable>
-        )}
+        {/* (No End turn button till it notifies the others: see endTurn.) */}
       </View>
     </View>
   );
@@ -193,7 +184,6 @@ const styles = StyleSheet.create({
   button: { backgroundColor: colors.accent },
   buttonText: { color: colors.accentText },
   pressed: { opacity: 0.7 },
-  faint: { opacity: 0.6 },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',

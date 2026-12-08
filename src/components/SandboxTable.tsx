@@ -182,7 +182,7 @@ import { thicknessOf, TOKEN_SHAPES, TOKEN_THICKNESSES, tokenOutline, tokenShapeO
 import type { TokenShape } from '../lib/tokenShapes';
 import { isPlayground, isProPiece, usePro } from '../lib/pro';
 import { addMarks, between, offEdge } from '../lib/online/changes';
-import type { Mark, Slide } from '../lib/online/changes';
+import type { Changes, Mark, Roll, Slide } from '../lib/online/changes';
 import { ONLINE } from '../lib/online/config';
 import { picturesNeeded, useGuestDecks } from '../lib/online/guests';
 import { whereOf } from '../lib/online/replay';
@@ -517,6 +517,42 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     setHistory([]);
     setFuture([]);
   }
+  /**
+   * Each die's latest roll here: how many so far (so it tumbles each time), where it set off from, and where it
+   * lands (it tumbles only once it's there on the table: see drawPiece). Kept as the table itself is (see
+   * useStoreState), so a roll reaches the screen in the very frame its dice move to where they land: as React
+   * state it came a frame after them, and for that frame each die showed with the last roll's motion, out of place.
+   */
+  const [rolls, setRolls] = useStoreState<Record<string, { key: number; dx: number; dy: number; to: { x: number; y: number } }>>({});
+  /** Dice mid-roll: drawn over the rest (they're in the air, coming from where they were) till they've settled. */
+  const [airborne, setAirborne] = useStoreState<string[]>([]);
+  /**
+   * Other players' rolls, each die's latest (how many of theirs so far, and how many there'd been here then), to tumble
+   * as it does rolled here; and what they've just rolled, and whether they turned a card over, to be heard.
+   */
+  const [theirs, setTheirs] = useState<{ rolls: Record<string, Roll & { key: number; after: number }>; latest: Roll[]; flipped: boolean }>({ rolls: {}, latest: [], flipped: false });
+  useEffect(() => {
+    const { latest: thrown, flipped } = theirs;
+    const dice = thrown.filter((r) => r.kind === 'die').map((r) => r.id);
+    if (flipped) playSound('cardFlip');
+    if (thrown.some((r) => r.kind === 'coin')) playSound('coinFlip');
+    if (!dice.length) return;
+    playSound(dice.length === 1 ? 'dieRoll' : 'diceRoll');
+    setAirborne((a) => [...a.filter((id) => !dice.includes(id)), ...dice]);
+    setTimeout(() => setAirborne((a) => a.filter((id) => !dice.includes(id))), ROLL_MS + 120);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [theirs]);
+  /** Shows what another player did, as it happens: things slide, dice tumble (cards turn over by themselves). */
+  const showTheirs = ({ slides: moved, rolls: thrown, flipped }: Changes) => {
+    setSlides(prefersReducedMotion() ? [] : moved);
+    setSlideT(0);
+    if (!thrown.length && !flipped) return;
+    setTheirs((was) => ({
+      rolls: { ...was.rolls, ...Object.fromEntries(thrown.map((r) => [r.id, { ...r, key: (was.rolls[r.id]?.key ?? 0) + 1, after: rolls[r.id]?.key ?? 0 }])) },
+      latest: thrown,
+      flipped,
+    }));
+  };
   /** What someone else just moved, sliding there (and how far along it is, 0 to 1); and what's changed, till it's seen. */
   const [newsSeen, setNewsSeen] = useState(online?.news);
   const [slides, setSlides] = useState<Slide[]>([]);
@@ -534,12 +570,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   if (replay && !online) setReplay(null);
   const stored = replay && saved ? (replay.frames[replay.step]?.table ?? replay.start) : saved;
   if (online?.news && online.news !== newsSeen) {
-    const { changed, seat, stamp, slides: moved } = online.news;
+    const { changed, seat, stamp } = online.news;
     setNewsSeen(online.news);
-    if (!replay) {
-      setSlides(prefersReducedMotion() ? [] : moved);
-      setSlideT(0);
-    }
+    if (!replay) showTheirs(online.news);
     setMarks((was) => addMarks(was, changed, seat, stamp));
   }
   useEffect(() => {
@@ -1174,15 +1207,6 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   // ---- Pieces: counters and dice ----
   /** A piece being dragged: where it's drawn for now (it's put down where it's let go). */
   const [pieceDrag, setPieceDrag] = useState<PieceDrag | null>(null);
-  /**
-   * Each die's latest roll here: how many so far (so it tumbles each time), where it set off from, and where it
-   * lands (it tumbles only once it's there on the table: see drawPiece). Kept as the table itself is (see
-   * useStoreState), so a roll reaches the screen in the very frame its dice move to where they land: as React
-   * state it came a frame after them, and for that frame each die showed with the last roll's motion, out of place.
-   */
-  const [rolls, setRolls] = useStoreState<Record<string, { key: number; dx: number; dy: number; to: { x: number; y: number } }>>({});
-  /** Dice mid-roll: drawn over the rest (they're in the air, coming from where they were) till they've settled. */
-  const [airborne, setAirborne] = useStoreState<string[]>([]);
   /** Counters and dice picked out with the lasso; the dice among them roll together (tap any, or the roll button). */
   const [pickedPieceIds, setPickedPieces] = useState<string[]>([]);
   // What's picked out, cards and pieces: anything in a group brings the rest of the group with it (see withGroups).
@@ -1233,7 +1257,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const thrown = Object.keys(from);
     setAirborne((a) => [...a.filter((id) => !thrown.includes(id)), ...thrown]);
     setTimeout(() => setAirborne((a) => a.filter((id) => !thrown.includes(id))), ROLL_MS + 120);
-    commit(next);
+    // (Online, counted, so the others see it roll: it can land just as it was.)
+    commit(online ? { ...next, pieces: next.pieces?.map((p) => (from[p.id] ? { ...p, rolled: (p.rolled ?? 0) + 1 } : p)) } : next);
     // Felt as it's thrown, and as it bounces.
     haptics.deal();
     setTimeout(haptics.tick, 280);
@@ -5135,8 +5160,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         if (!next) return setReplay(null);
         const show = () => {
           setReplay({ ...replay, step: replay.step + 1 });
-          setSlides(prefersReducedMotion() ? [] : next.changes.slides);
-          setSlideT(0);
+          showTheirs(next.changes);
           setMarks((was) => addMarks(was, next.changes.changed, next.seat, Date.now()));
         };
         const at = whereOf(next);
@@ -5145,7 +5169,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         glideTo(at);
         later(show, ARRIVE_MS + 100);
       },
-      replay.step < 0 ? REPLAY_PAUSE_MS : SLIDE_MS + REPLAY_PAUSE_MS,
+      // (A roll's let finish: a spinner takes twice as long.)
+      REPLAY_PAUSE_MS +
+        (replay.step < 0 ? 0 : Math.max(SLIDE_MS, ...replay.frames[replay.step].changes.rolls.map((r) => (r.kind === 'spinner' ? ROLL_MS * 2 : ROLL_MS)))),
     );
     return () => timers.forEach(clearTimeout);
     // Once for each step.
@@ -5234,6 +5260,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   /** A piece as it's drawn on the table (always the same view, never drawn afresh as it moves). */
   const drawPiece = (p: TablePiece, layer?: number) => {
     const slid = slidTo(`p:${p.id}`, p);
+    // Its latest roll: here, or another player's.
+    const mine = rolls[p.id];
+    const other = theirs.rolls[p.id];
     const turn = turnedTo(p) ?? (slid && turnsFreely(p) ? slid.angle : undefined);
     // A score pad being made taller or shorter, or scrolled: as it is for now.
     const shown = zoneSize?.id === p.id ? { ...p, ...resized(p, zoneSize) } : scoreScroll?.id === p.id ? { ...p, scroll: scoreScroll.scroll } : p;
@@ -5243,8 +5272,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         piece={shown}
         at={movedTo(p) ?? slid}
         turn={turn}
-        rollKey={rolls[p.id]?.key}
-        rollFrom={rolls[p.id]}
+        rollKey={(mine?.key ?? 0) + (other?.key ?? 0)}
+        rollFrom={other && other.after === (mine?.key ?? 0) ? other : mine}
         selected={pickedPieces.includes(p.id) && !boxed.has(p.id)}
         layer={layer}
       />
@@ -5342,6 +5371,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                   target={target === s.id}
                   selected={chosenIds.has(s.id) && !boxed.has(s.id)}
                   showCount={!table.hideCounts}
+                  flipIn={sliding.get(`s:${s.id}`)?.flip}
                 />
               )}
               {artOver(s.id)}
@@ -5365,6 +5395,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                   target={false}
                   selected={false}
                   showCount={!table.hideCounts}
+                  flipIn={slide.flip}
                 />
               );
             })}
@@ -6522,6 +6553,7 @@ const StackView = memo(function StackView({
   target,
   selected,
   showCount = true,
+  flipIn = false,
 }: {
   stack: SandboxStack;
   deck: Deck | undefined;
@@ -6534,6 +6566,8 @@ const StackView = memo(function StackView({
   selected: boolean;
   /** Whether a stack shows how many cards it holds (the table's choice). */
   showCount?: boolean;
+  /** It turns over as it first appears. */
+  flipIn?: boolean;
 }) {
   const gone = new Set(hidden ? hidden.split(',') : []);
   const shown = gone.size ? stack.cards.filter((c) => !gone.has(c.iid)) : stack.cards;
@@ -6584,7 +6618,7 @@ const StackView = memo(function StackView({
         keeps the traced one, which follows its shape.
       */}
       <View style={isSeeThrough(showing) ? styles.shadow : [styles.boxShadow, { width: size.w, height: size.h, borderRadius: radius }]}>
-        <CardView deck={topDeck} card={card} faceUp={top.faceUp} width={size.w} sharp />
+        <CardView deck={topDeck} card={card} faceUp={top.faceUp} width={size.w} flipIn={flipIn} sharp />
       </View>
       {shown.length > 1 && showCount ? (
         <View style={styles.badge}>

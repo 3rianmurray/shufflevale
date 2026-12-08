@@ -61,6 +61,12 @@ test('a counter counted up and up is one step; something taken off the table is 
   assert.equal(whereOf(r!.frames[1])?.x, 0);
 });
 
+test('a coin flipped again and again is a step each time', () => {
+  const flip = (n: number) => (t: SandboxTable): SandboxTable => ({ ...t, pieces: t.pieces?.map((p) => ({ ...p, rolled: n })) });
+  const { now, moves, table } = played([YOU, flip(1)], [YOU, flip(2)], [YOU, flip(3)]);
+  assert.equal(replayOf(table, now, moves, ME)?.frames.length, 3);
+});
+
 test('nothing to see: only mine, only a setting, or nothing', () => {
   for (const p of [played(), played([ME, slide(3)]), played([YOU, (t) => ({ ...t, background: 'x' })])]) {
     assert.equal(replayOf(p.table, p.now, p.moves, ME), null);

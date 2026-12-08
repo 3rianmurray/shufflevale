@@ -168,6 +168,8 @@ export interface TablePiece {
   shadow?: boolean;
   /** A die that rolls where it lies (spinning and bouncing), rather than tumbling across the table. */
   rollInPlace?: boolean;
+  /** Online, how many times it's been rolled (flipped, spun): how others' phones know to show it (see whatChanged). */
+  rolled?: number;
   /**
    * The player's own art for a die's faces (1 up) or a coin's (heads, then tails): a saved picture's path for each,
    * or null for the standard face. None when every face is standard (see faceCount).

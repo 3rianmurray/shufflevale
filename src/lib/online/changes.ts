@@ -1,7 +1,7 @@
 // What someone else's move changed on an online table, to show it: what slides to where it's gone, and what's marked.
 // Pure logic here, so it can be tested.
 
-import type { SandboxStack, SandboxTable, TablePiece } from '../sandbox';
+import type { PieceKind, SandboxStack, SandboxTable, TablePiece } from '../sandbox';
 import { canonical } from './sync.ts';
 
 export interface Spot {
@@ -16,6 +16,17 @@ export interface Slide {
   from: Spot;
   /** A stack's cards that came from there (by iid; those on top). */
   cards: string[];
+  /** The top one was turned over as it went. */
+  flip?: boolean;
+}
+
+/** A die rolled (or a coin flipped, or a spinner spun): where it landed, and how far that is from where it was. */
+export interface Roll {
+  id: string;
+  kind: PieceKind;
+  dx: number;
+  dy: number;
+  to: { x: number; y: number };
 }
 
 /** Something that changed. */
@@ -29,6 +40,10 @@ export interface Change {
 
 export interface Changes {
   slides: Slide[];
+  /** (These don't slide: they tumble there.) */
+  rolls: Roll[];
+  /** Whether any card was turned over. */
+  flipped: boolean;
   changed: Change[];
 }
 
@@ -45,11 +60,15 @@ const pieceLook = (p: TablePiece) => canonical({ ...p, x: 0, y: 0, angle: 0, loc
 /** What changed, from a table as it was to as it is. */
 export function whatChanged(before: SandboxTable, after: SandboxTable): Changes {
   const slides: Slide[] = [];
+  const rolls: Roll[] = [];
+  let flipped = false;
   const changed: Change[] = [];
 
   const stacksWere = new Map(before.stacks.map((s) => [s.id, s]));
   /** Which stack each card was in. */
   const wasIn = new Map(before.stacks.flatMap((s) => s.cards.map((c) => [c.iid, s] as const)));
+  const wasUp = new Map(before.stacks.flatMap((s) => s.cards.map((c) => [c.iid, c.faceUp] as const)));
+  const turned = (c: { iid: string; faceUp: boolean }) => wasUp.has(c.iid) && wasUp.get(c.iid) !== c.faceUp;
   const onTable = new Set(after.stacks.flatMap((s) => s.cards.map((c) => c.iid)));
 
   for (const s of after.stacks) {
@@ -59,6 +78,7 @@ export function whatChanged(before: SandboxTable, after: SandboxTable): Changes 
     const now = spot(s);
     const moved = !was || apart(spot(was), now);
     if (!moved && stackLook(was) === stackLook(s)) continue;
+    if (s.cards.some(turned)) flipped = true;
     const top = s.cards[s.cards.length - 1];
     const origin = wasIn.get(top.iid);
     if (origin && apart(spot(origin), now)) {
@@ -66,7 +86,7 @@ export function whatChanged(before: SandboxTable, after: SandboxTable): Changes 
       let n = 0;
       while (n < s.cards.length && wasIn.get(s.cards[s.cards.length - 1 - n].iid) === origin) n += 1;
       const from = spot(origin);
-      slides.push({ key, from, cards: s.cards.slice(-n).map((c) => c.iid) });
+      slides.push({ key, from, cards: s.cards.slice(-n).map((c) => c.iid), ...(turned(top) ? { flip: true } : {}) });
       changed.push({ key, from });
       continue;
     }
@@ -90,7 +110,10 @@ export function whatChanged(before: SandboxTable, after: SandboxTable): Changes 
     const was = piecesWere.get(p.id);
     if (was === p) continue;
     const key = `p:${p.id}`;
-    if (was && apart(spot(was), spot(p))) {
+    if (was && (p.rolled ?? 0) > (was.rolled ?? 0)) {
+      rolls.push({ id: p.id, kind: p.kind, dx: p.x - was.x, dy: p.y - was.y, to: { x: p.x, y: p.y } });
+      changed.push(apart(spot(was), spot(p)) ? { key, from: spot(was) } : { key });
+    } else if (was && apart(spot(was), spot(p))) {
       slides.push({ key, from: spot(was), cards: [] });
       changed.push({ key, from: spot(was) });
     } else if (!was || pieceLook(was) !== pieceLook(p)) changed.push({ key });
@@ -98,7 +121,7 @@ export function whatChanged(before: SandboxTable, after: SandboxTable): Changes 
   const piecesAre = new Set((after.pieces ?? []).map((p) => p.id));
   for (const p of before.pieces ?? []) if (!piecesAre.has(p.id)) changed.push({ key: `p:${p.id}`, from: spot(p), gone: true });
 
-  return { slides: slides.length > MOST ? [] : slides, changed: changed.slice(0, MOST) };
+  return { slides: slides.length > MOST ? [] : slides, rolls, flipped, changed: changed.slice(0, MOST) };
 }
 
 /** Something changed, marked till it's been seen: by whom (their seat), and an id of its own (new if changed again). */

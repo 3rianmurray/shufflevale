@@ -80,7 +80,7 @@ export function replayOf(local: SandboxTable, now: Items, moves: Move[], seat: n
     // Something in place changed again and again (a counter counted up): one step.
     const last = frames[frames.length - 1];
     const keys = (c: Changes) => c.changed.map((x) => x.key).join();
-    const again = last && moves[i - 1]?.seat === frame.seat && keys(last.changes) === keys(frame.changes) && !last.changes.slides.length && !frame.changes.slides.length;
+    const again = last && moves[i - 1]?.seat === frame.seat && keys(last.changes) === keys(frame.changes) && !last.changes.slides.length && !frame.changes.slides.length && !frame.changes.rolls.length;
     if (again && frame.changes.changed.every((c) => c.key.startsWith('p:') && !c.gone)) frames[frames.length - 1] = frame;
     else frames.push(frame);
   }

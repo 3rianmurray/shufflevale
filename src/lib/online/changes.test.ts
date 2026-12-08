@@ -13,7 +13,7 @@ const keys = (c: ReturnType<typeof whatChanged>) => c.changed.map((x) => x.key +
 test('nothing changed, whatever order its fields came in', () => {
   const a = table(stack('a', 0, '1'));
   const b = table({ cards: [{ faceUp: false, cardId: 'c1', iid: '1', deckId: 'd' }], angle: 0, y: 0, x: 0, id: 'a' });
-  assert.deepEqual(whatChanged(a, b), { slides: [], changed: [] });
+  assert.deepEqual(whatChanged(a, b), { slides: [], rolls: [], flipped: false, changed: [] });
 });
 
 test('a moved stack slides from where it was', () => {
@@ -44,6 +44,29 @@ test('a card played from a hand or flipped is marked, sliding from nowhere', () 
   assert.deepEqual([played.slides.length, keys(played)], [0, ['s:a']]);
   const flipped = whatChanged(table(stack('a', 0, '1')), table({ ...stack('a', 0), cards: [card('1', true)] }));
   assert.deepEqual([flipped.slides.length, keys(flipped)], [0, ['s:a']]);
+  assert.deepEqual([played.flipped, flipped.flipped], [false, true]);
+});
+
+test('a card turned over as it’s moved flips on its way', () => {
+  const got = whatChanged(table(stack('a', 0, '1', '2')), table(stack('a', 0, '1'), { ...stack('n', 90), cards: [card('2', true)] }));
+  assert.deepEqual(got.slides, [{ key: 's:n', from: { x: 0, y: 0, angle: 0 }, cards: ['2'], flip: true }]);
+  assert.equal(got.flipped, true);
+});
+
+test('a rolled die tumbles rather than slides; a coin that lands as it was still flips; undone, it only slides', () => {
+  const die = newPiece('die', 'p', { x: 5, y: 5 });
+  const coin = newPiece('coin', 'c', { x: 50, y: 5 });
+  const with_ = (...pieces: (typeof die)[]) => ({ ...table(), pieces });
+  const thrown = { ...die, x: 45, rolled: 1 };
+  const got = whatChanged(with_(die, coin), with_(thrown, { ...coin, rolled: 1 }));
+  assert.deepEqual(got.slides, []);
+  assert.deepEqual(got.rolls, [
+    { id: 'p', kind: 'die', dx: 40, dy: 0, to: { x: 45, y: 5 } },
+    { id: 'c', kind: 'coin', dx: 0, dy: 0, to: { x: 50, y: 5 } },
+  ]);
+  assert.deepEqual(keys(got), ['p:p', 'p:c']);
+  const back = whatChanged(with_(thrown), with_(die));
+  assert.deepEqual([back.rolls.length, back.slides.length], [0, 1]);
 });
 
 test('pieces: moved, changed and gone, but not locked', () => {
