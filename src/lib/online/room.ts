@@ -52,10 +52,42 @@ export interface OnlineState extends OnlineRecord {
 
 // ---- The server ----
 
+/** An answer that hasn't come by now isn't coming (a connection can die without a word, say while the app's away): it's asked again. */
+const ANSWER_MS = 15000;
+/** A picture's given longer, as is sending a whole table. */
+const PICTURE_MS = 60000;
+
+/** Fails if something isn't done in time. */
+function inTime<T>(work: PromiseLike<T>, ms = ANSWER_MS): Promise<T> {
+  return new Promise((done, fail) => {
+    const timer = setTimeout(() => fail(new Error('No answer')), ms);
+    work.then(done, fail).then(() => clearTimeout(timer));
+  });
+}
+
+/** Asks the server, giving up in time. (Given up here too, or the next thing asked may wait for it: signing in does.) */
+async function ask(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const given = init?.signal;
+  const stop = new AbortController();
+  const giveUp = () => stop.abort();
+  if (given?.aborted) giveUp();
+  given?.addEventListener('abort', giveUp);
+  const url = typeof input === 'string' ? input : String((input as Request).url ?? input);
+  const ms = /\/storage\/|online_push/.test(url) ? PICTURE_MS : ANSWER_MS;
+  const timer = setTimeout(giveUp, ms);
+  try {
+    return await inTime(fetch(input, { ...init, signal: stop.signal }), ms + 500);
+  } finally {
+    clearTimeout(timer);
+    given?.removeEventListener('abort', giveUp);
+  }
+}
+
 let client: SupabaseClient | null = null;
 function server(): SupabaseClient {
   if (client) return client;
   client = createClient(SUPABASE_URL, SUPABASE_KEY, {
+    global: { fetch: ask },
     auth: {
       // Who this phone is to the server (nobody in particular: there's no signing up), kept with the app's files.
       storage: {
@@ -75,15 +107,15 @@ function server(): SupabaseClient {
 }
 
 async function signIn() {
-  const { data, error } = await server().auth.getSession();
+  const { data, error } = await inTime(server().auth.getSession());
   if (error) throw error;
   if (data.session) return;
-  const made = await server().auth.signInAnonymously();
+  const made = await inTime(server().auth.signInAnonymously());
   if (made.error) throw made.error;
 }
 
 async function call<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await server().rpc(fn, args);
+  const { data, error } = await inTime(server().rpc(fn, args), PICTURE_MS);
   if (error) throw error;
   return data as T;
 }
@@ -152,7 +184,7 @@ async function download(room: string, paths: Iterable<string>, came: (paths: str
       // Whole before it's in its place, so one cut short isn't taken for the picture.
       const part = new File(Paths.cache, `online-${path.replace(/\W/g, '-')}`);
       if (part.exists) part.delete();
-      await File.downloadFileAsync(url, part);
+      await inTime(File.downloadFileAsync(url, part), PICTURE_MS);
       if (!dest.exists) part.moveSync(dest);
       got.push(path);
       if (got.length >= 10) tell();
@@ -469,8 +501,9 @@ export function openOnline(id: string): () => void {
 
   let endedTimes = 0;
   const connect = async () => {
+    if (stopped) return;
     const record = records()[id];
-    if (!record || stopped) return;
+    if (!record) return;
     try {
       await signIn();
       // Joined afresh each time: the same seat if it's still this player's.
