@@ -25,7 +25,7 @@ import { CardZoom, type ZoomItem } from './CardZoom';
 import { ReorderableGrid } from './ReorderableGrid';
 import type { GridHold } from './ReorderableGrid';
 import { Riffle, riffleHeight } from './Riffle';
-import { CardView, EmptySlot, PileDepth, pileRise, pileThickness, prefersReducedMotion } from './CardView';
+import { CardView, EmptySlot, PileDepth, pileRise, pileThickness, prefersReducedMotion, turnOver } from './CardView';
 import { leanAt, leanOffset } from './viewpoint';
 import type { Lean } from './viewpoint';
 import { useDecks } from '../lib/DecksContext';
@@ -3308,26 +3308,17 @@ function StackTurn({
     // Turns once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const height = width / cardRatio(deck);
-  // Room round it for its lift, its edges and its near side swelling as it turns.
-  const room = Math.ceil(height * 0.2 + 24);
   return (
     <View
       style={{
         position: 'absolute',
-        left: turn.at.x - room,
-        top: turn.at.y - room,
-        padding: room,
-        overflow: 'hidden',
+        left: turn.at.x,
+        top: turn.at.y,
         pointerEvents: 'none',
       }}>
       <Animated.View
         style={{
-          transform: [
-            { perspective: 800 },
-            { rotateY: t.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '90deg'] }) },
-            { scale: t.interpolate({ inputRange: [0, 1], outputRange: [1, 1.08] }) },
-          ],
+          transform: turnOver(t, 1.08),
         }}>
         <PileDepth deck={deck} width={width} count={turn.count} lean={turn.lean}>
           {/* Both tops are there from the start (the new one hidden), so the new one's picture is ready when it

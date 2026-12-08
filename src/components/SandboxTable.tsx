@@ -224,7 +224,7 @@ import { NumberSlider } from './NumberSlider';
 import { ScaleControl } from './ScaleControl';
 import { RotationControl } from './RotationControl';
 import { CountStepper } from './CountStepper';
-import { CardView, HALF_FLIP_MS, prefersReducedMotion } from './CardView';
+import { CardView, HALF_FLIP_MS, prefersReducedMotion, turnOver } from './CardView';
 import { CardZoom } from './CardZoom';
 import type { TableControls } from './TableTopBar';
 import { WoodRail } from './Tabletop';
@@ -6959,11 +6959,7 @@ const StackView = memo(function StackView({
       RNAnimated.timing(edgeTurn, { toValue, duration: HALF_FLIP_MS, easing, useNativeDriver: true });
     RNAnimated.sequence([half(1, Easing.in(Easing.quad)), half(0, Easing.out(Easing.quad))]).start();
   }, [flips, edgeTurn]);
-  const [edgeTransform] = useState(() => [
-    { perspective: 800 },
-    { rotateY: edgeTurn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '90deg'] }) },
-    { scale: edgeTurn.interpolate({ inputRange: [0, 1], outputRange: [1, 1.06] }) },
-  ]);
+  const [edgeTransform] = useState(() => turnOver(edgeTurn));
   if (!shown.length || !deck) return null;
   const top = shown[shown.length - 1];
   const topDeck = decks.get(top.deckId) ?? deck;
