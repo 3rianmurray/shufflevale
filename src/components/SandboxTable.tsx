@@ -195,7 +195,8 @@ import { EDIT_LOCKED, notAllowed } from '../lib/online/rules';
 import { undoMove } from '../lib/online/undo';
 import type { OnlineRules } from '../lib/online/rules';
 import { OnlineHeader, OnlineSettings, ReplayPlayers, changeUsername, confirmEnd, confirmLeave, managePlayers, playOnline } from './Online';
-import { LIVE_MS, LiveButton, LiveDrags, LiveOver, STILL_MS } from './OnlineLive';
+import { LIVE_MS, LiveButton, LiveDrags, LiveOver, STILL_MS, makeLiveTouch, onLivePad } from './OnlineLive';
+import type { LivePad } from './OnlineLive';
 import { OnlineMarks, Trail, seatColor } from './OnlineMarks';
 import type { MarkOn } from './OnlineMarks';
 import { updateSandbox as saveSandbox, useSandbox } from '../lib/sandboxStore';
@@ -2612,8 +2613,14 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   /** Cards taken out of the search: the next move, the finger nearest this point (on screen) carries them on the table. */
   const takeOut = useSharedValue({ active: false, x: 0, y: 0 });
 
+  // An online table's pointing button and reactions: a finger that starts on them is theirs till it's lifted.
+  const livePad = useSharedValue<LivePad | null>(null);
+  const liveFinger = useSharedValue({ on: false, id: -1 });
+  const [liveTouch] = useState(makeLiveTouch);
+
   const [gesture] = useState(() => {
     const touch = gestureState.get();
+    const { down: liveDown, move: liveMove, end: liveEnd, close: liveClose } = liveTouch;
     type Touch = { id: number; x: number; y: number };
     // What the table does with fingers, on the JS thread (where its state is). The gesture itself, on the UI
     // thread, just claims the touches (or leaves them to the hand tabs) and passes them on.
@@ -3663,6 +3670,25 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           return;
         }
         const firstFinger = e.allTouches.length === e.changedTouches.length;
+        if (firstFinger) liveFinger.set({ on: false, id: -1 });
+        const pad = livePad.get();
+        if (firstFinger && t0 && pad && !band.panel) {
+          if (onLivePad(pad, t0.x, t0.y)) {
+            trayTouch.set({ id: -1, x: 0, y: 0, t: 0, watching: false, panel: false });
+            liveFinger.set({ on: true, id: t0.id });
+            manager.activate();
+            scheduleOnRN(liveDown, t0.x, t0.y);
+            return;
+          }
+          // Anywhere else puts the reactions away.
+          if (pad.open) {
+            scheduleOnRN(liveClose);
+            manager.fail();
+            return;
+          }
+        }
+        // (Other fingers, meanwhile: ignored.)
+        if (liveFinger.get().on) return;
         // The search open: its touches are its own, but watched (not claimed), in case cards are taken out of it.
         if (band.panel && firstFinger && t0) {
           trayTouch.set({ id: t0.id, x: t0.x, y: t0.y, t: Date.now(), watching: true, panel: true });
@@ -3691,6 +3717,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         scheduleOnRN(down, points(e.changedTouches), firstFinger);
       })
       .onTouchesMove((e, manager) => {
+        const lf = liveFinger.get();
+        if (lf.on) {
+          const f = e.allTouches.find((a) => a.id === lf.id);
+          if (f) scheduleOnRN(liveMove, f.x, f.y);
+          return;
+        }
         const tt = trayTouch.get();
         if (tt.watching && tt.panel) {
           // Cards taken out of the search: the finger holding them (the one nearest where it was) carries them on.
@@ -3724,6 +3756,16 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       .onTouchesUp((e, manager) => {
         const tt = trayTouch.get();
         const allUp = e.allTouches.length <= e.changedTouches.length;
+        const lf = liveFinger.get();
+        if (lf.on) {
+          const f = e.changedTouches.find((a) => a.id === lf.id);
+          if (f) scheduleOnRN(liveEnd, f.x, f.y, false);
+          if (allUp) {
+            liveFinger.set({ on: false, id: -1 });
+            manager.end();
+          }
+          return;
+        }
         if (tt.watching && tt.panel) {
           // Cards taken out, and the finger lifted before it moved: they're put down right there.
           const to = takeOut.get();
@@ -3752,7 +3794,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         if (allUp) manager.end();
       })
       .onTouchesCancelled((_, manager) => {
-        if (!trayTouch.get().watching) scheduleOnRN(cancel);
+        if (liveFinger.get().on) {
+          liveFinger.set({ on: false, id: -1 });
+          scheduleOnRN(liveEnd, 0, 0, true);
+        } else if (!trayTouch.get().watching) scheduleOnRN(cancel);
         trayTouch.set({ id: -1, x: 0, y: 0, t: 0, watching: false, panel: false });
         manager.end();
       });
@@ -6399,7 +6444,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         <LiveButton
           id={id}
           // (Clear of the tools' tab, if it's on this side.)
-          right={insets.right + (toolsSpot.side === 'right' && !sideways ? TOOLS_TAB_W + 10 : 12)}
+          right={(area.w || screenW) - insets.right - (toolsSpot.side === 'right' && !sideways ? TOOLS_TAB_W + 10 : 12)}
+          pad={livePad}
+          touch={liveTouch}
           top={seenSpace.bottom - 56}
           toTable={(x, y) => toTable(readCamera(), x, y)}
         />
