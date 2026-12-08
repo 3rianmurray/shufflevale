@@ -4689,7 +4689,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         title,
         header,
         tiles: [...tiles, copyTile],
-        rows,
+        // Whatever's locked can be unlocked here: anything picked out can be locked, dice and the like among them,
+        // and once locked it can't be picked out again.
+        rows: piece.locked && !rows.includes(lockRow) ? [lockRow, ...rows] : rows,
         actions: [] as SheetAction[],
       });
       const named = (title: string, current: string) =>
