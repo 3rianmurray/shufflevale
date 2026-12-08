@@ -13,7 +13,7 @@ const keys = (c: ReturnType<typeof whatChanged>) => c.changed.map((x) => x.key +
 test('nothing changed, whatever order its fields came in', () => {
   const a = table(stack('a', 0, '1'));
   const b = table({ cards: [{ faceUp: false, cardId: 'c1', iid: '1', deckId: 'd' }], angle: 0, y: 0, x: 0, id: 'a' });
-  assert.deepEqual(whatChanged(a, b), { slides: [], rolls: [], flipped: false, shuffles: [], changed: [] });
+  assert.deepEqual(whatChanged(a, b), { slides: [], flights: [], rolls: [], flipped: false, shuffles: [], changed: [] });
 });
 
 test('a moved stack slides from where it was', () => {
@@ -32,6 +32,51 @@ test('a card put on a pile: just it slides, onto it', () => {
   const got = whatChanged(table(stack('a', 0, '1'), stack('b', 90, '2')), table(stack('b', 90, '2', '1')));
   assert.deepEqual(got.slides, [{ key: 's:b', from: { x: 0, y: 0, angle: 0 }, cards: ['1'] }]);
   assert.deepEqual(keys(got), ['s:b']);
+});
+
+test('several cards put on a pile each fly there, from where each lay, turning over as they go', () => {
+  const pile = stack('b', 90, '9');
+  const onto = (...ids: string[]) => ({ ...pile, cards: [card('9'), ...ids.map((i) => card(i))] });
+  const got = whatChanged(table(stack('a', 0, '1'), { ...stack('c', 50), cards: [card('2', true)] }, pile), table(onto('1', '2')));
+  assert.deepEqual(got.slides, []);
+  assert.deepEqual(
+    got.flights.map((f) => [f.id, (f.from as { x: number }).x, (f.to as { x: number }).x, f.card?.faceUp, f.face, f.hides]),
+    [
+      ['1', 0, 90, false, false, ['1']],
+      ['2', 50, 90, true, false, ['2']],
+    ],
+  );
+  assert.deepEqual(keys(got), ['s:b']);
+  // From one pile onto another too.
+  const two = whatChanged(table(stack('a', 0, '1', '2'), pile), table(onto('1', '2')));
+  assert.deepEqual([two.flights.length, two.slides.length], [2, 0]);
+});
+
+test('cards gathered where one of them lies: the others fly to it', () => {
+  const got = whatChanged(table(stack('a', 0, '1'), stack('b', 90, '2'), stack('c', 50, '3')), table(stack('n', 90, '1', '3', '2')));
+  assert.deepEqual(got.flights.map((f) => f.id), ['1', '3']);
+});
+
+test('into and out of hands, and added', () => {
+  const held = { ...table(), hands: [[], [card('1', true)], [], []] };
+  const drawn = whatChanged(table(stack('a', 0, '1')), held);
+  assert.deepEqual(drawn.flights.map((f) => [f.from, f.to, f.face]), [[{ x: 0, y: 0, angle: 0 }, { hand: 1 }, false]]);
+  const played = whatChanged(held, table(stack('a', 0, '1')));
+  assert.deepEqual(played.flights.map((f) => [f.from, f.card?.faceUp, f.hides]), [[{ hand: 1 }, false, ['1']]]);
+  const added = whatChanged(table(), table(stack('a', 0, '1', '2')));
+  assert.deepEqual(added.flights.map((f) => [f.id, f.from, f.hides]), [['2', null, ['1', '2']]]);
+});
+
+test('into and out of bags', () => {
+  const bag = newPiece('bag', 'b', { x: 70, y: 0 });
+  const die = newPiece('die', 'p', { x: 5, y: 5 });
+  const with_ = (t: SandboxTable, ...pieces: (typeof die)[]) => ({ ...t, pieces });
+  const full = with_(table(), { ...bag, items: [{ card: card('1') }, { piece: { ...die, x: 0, y: 0 } }] });
+  const loose = with_(table(stack('a', 0, '1')), bag, die);
+  assert.deepEqual(whatChanged(loose, full).flights.map((f) => [f.id, (f.to as { x: number }).x]), [['1', 70], ['p', 70]]);
+  const out = whatChanged(full, loose);
+  assert.deepEqual([out.flights[0].id, (out.flights[0].from as { x: number }).x], ['1', 70]);
+  assert.equal(out.slides.find((s) => s.key === 'p:p')?.from.x, 70);
 });
 
 test('a card drawn into a hand: the pile’s marked, or where it was if that was the last', () => {

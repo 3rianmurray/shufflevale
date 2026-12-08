@@ -182,7 +182,7 @@ import { thicknessOf, TOKEN_SHAPES, TOKEN_THICKNESSES, tokenOutline, tokenShapeO
 import type { TokenShape } from '../lib/tokenShapes';
 import { isPlayground, isProPiece, usePro } from '../lib/pro';
 import { addMarks, between, offEdge } from '../lib/online/changes';
-import type { Changes, Mark, Roll, Slide } from '../lib/online/changes';
+import type { Changes, End, Flight, Mark, Roll, Slide } from '../lib/online/changes';
 import { ONLINE } from '../lib/online/config';
 import { picturesNeeded, useGuestDecks } from '../lib/online/guests';
 import { whereOf } from '../lib/online/replay';
@@ -557,15 +557,27 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   /** A stack being riffle shuffled (as in a deck's play screen): which, a fresh key each time, and whether it's started. */
   const [riffling, setRiffling] = useState<{ stackIds: string[]; key: number; started: boolean } | null>(null);
   /** Shows what another player did, as it happens: things slide, dice tumble, stacks are shuffled (cards turn over by themselves). */
-  const showTheirs = ({ slides: moved, rolls: thrown, flipped, shuffles }: Changes) => {
+  const showTheirs = ({ slides: moved, flights: flown, rolls: thrown, flipped, shuffles }: Changes) => {
     setSlides(prefersReducedMotion() ? [] : moved);
     setSlideT(0);
     if (shuffles.length && !prefersReducedMotion()) setRiffling((r) => ({ stackIds: shuffles, key: (r?.key ?? 0) + 1, started: false }));
-    if (!thrown.length && !flipped && !shuffles.length) return;
+    if (flown.length && !prefersReducedMotion()) {
+      // Those to one place one after another, as a pile's do when they're dropped here.
+      const nth = new Map<string, number>();
+      const fresh = flown.map((f): TheirFlight => {
+        const place = JSON.stringify(f.to);
+        const n = nth.get(place) ?? 0;
+        nth.set(place, n + 1);
+        return { ...f, key: newId(), delay: Math.min(n, FLY_STAGGER_MAX) * FLY_STAGGER_MS };
+      });
+      setFlights((was) => [...was.filter((f) => !flown.some((x) => x.id === f.id)), ...fresh]);
+    }
+    const drawn = flown.some((f) => [f.from, f.to].some((e) => e && 'hand' in e));
+    if (!thrown.length && !flipped && !shuffles.length && !drawn) return;
     setTheirs((was) => ({
       rolls: { ...was.rolls, ...Object.fromEntries(thrown.map((r) => [r.id, { ...r, key: (was.rolls[r.id]?.key ?? 0) + 1, after: rolls[r.id]?.key ?? 0 }])) },
       latest: thrown,
-      flipped,
+      flipped: flipped || drawn,
       shuffled: shuffles.length > 0,
     }));
   };
@@ -573,6 +585,13 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const [newsSeen, setNewsSeen] = useState(online?.news);
   const [slides, setSlides] = useState<Slide[]>([]);
   const [slideT, setSlideT] = useState(0);
+  /** Cards (and pieces) someone else moved that fly there on their own (see Flight); let go of soon, whatever happens. */
+  const [flights, setFlights] = useState<TheirFlight[]>([]);
+  useEffect(() => {
+    if (!flights.length) return;
+    const timer = setTimeout(() => setFlights([]), 3000);
+    return () => clearTimeout(timer);
+  }, [flights]);
   const [marks, setMarks] = useState<Mark[]>([]);
   /** Others' moves being played back, and the step it's at (-1 before the first). Till it's over, the table's as it was then. */
   const [replaySeen, setReplaySeen] = useState(online?.replay);
@@ -581,6 +600,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     setReplaySeen(online.replay);
     setReplay({ ...online.replay, step: -1 });
     setSlides([]);
+    setFlights([]);
     setMarks([]);
   }
   if (replay && !online) setReplay(null);
@@ -5255,7 +5275,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       },
       // (A shuffle or a roll's let finish: a spinner takes twice as long.)
       REPLAY_PAUSE_MS +
-        (replay.step < 0 ? 0 : Math.max(SLIDE_MS, replay.frames[replay.step].changes.shuffles.length ? RIFFLE_MS + 250 : 0, ...replay.frames[replay.step].changes.rolls.map((r) => (r.kind === 'spinner' ? ROLL_MS * 2 : ROLL_MS)))),
+        (replay.step < 0 ? 0 : Math.max(SLIDE_MS, replay.frames[replay.step].changes.flights.length ? FLIGHT_MS + Math.min(replay.frames[replay.step].changes.flights.length, FLY_STAGGER_MAX) * FLY_STAGGER_MS : 0, replay.frames[replay.step].changes.shuffles.length ? RIFFLE_MS + 250 : 0, ...replay.frames[replay.step].changes.rolls.map((r) => (r.kind === 'spinner' ? ROLL_MS * 2 : ROLL_MS)))),
     );
     return () => timers.forEach(clearTimeout);
     // Once for each step.
@@ -5332,6 +5352,16 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const slidTo = (key: string, to: { x: number; y: number; angle?: number }) => {
     const slide = sliding.get(key);
     return slide && between(slide.from, { x: to.x, y: to.y, angle: to.angle ?? 0 }, slideT);
+  };
+  /** Cards not where they've gone yet: they're on their way. */
+  const onWay = new Set(flights.flatMap((f) => f.hides));
+  /** Where an end of a flight is on the table: another player's hand is off the top of the screen, as what's added comes from. */
+  const endAt = (end: End) => {
+    if (end && 'x' in end) return end;
+    const cam = readCamera();
+    const shown = !!end && end.hand === handIndex;
+    const p = shown ? toTable(cam, trayLeft + trayW / 2, trayGone ? area.h : handTop + 40) : toTable(cam, area.w / 2, -60);
+    return { x: p.x, y: p.y, angle: -cameraAngle(cam) };
   };
   /** What others have changed and hasn't been seen yet, where it lies. */
   const marksOn = (online ? marks : []).flatMap((mark): MarkOn[] => {
@@ -5451,9 +5481,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                       ? s.cards.map((c) => c.iid).join(',')
                       : held
                         ? s.cards.filter((c) => heldIds.has(c.iid)).map((c) => c.iid).join(',')
-                        : (sliding.get(`s:${s.id}`)?.cards.length ?? s.cards.length) < s.cards.length
-                          ? sliding.get(`s:${s.id}`)!.cards.join(',')
-                          : ''
+                        : [
+                            ...((sliding.get(`s:${s.id}`)?.cards.length ?? s.cards.length) < s.cards.length ? sliding.get(`s:${s.id}`)!.cards : []),
+                            ...(onWay.size ? s.cards.filter((c) => onWay.has(c.iid)).map((c) => c.iid) : []),
+                          ].join(',')
                   }
                   target={target === s.id}
                   selected={chosenIds.has(s.id) && !boxed.has(s.id)}
@@ -5567,6 +5598,17 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                   ) : null;
                 })}
               </Animated.View>
+            ) : null}
+            {/* What others moved, flying there. */}
+            {flights.length ? (
+              <View style={styles.groupLayer} pointerEvents="none">
+                {flights.map((f) => {
+                  const deck = f.card && decksById.get(f.card.deckId);
+                  const landed = () => setFlights((all) => all.filter((x) => x.key !== f.key));
+                  if (f.piece) return <TheirPiece key={f.key} flight={f} endAt={endAt} onLanded={landed} />;
+                  return f.card && deck ? <TheirCard key={f.key} flight={f} endAt={endAt} deck={deck} size={cardSizeOf(f.card, size)} onLanded={landed} /> : null;
+                })}
+              </View>
             ) : null}
             {/* Cards flying into a stack gathered without dragging (with the buttons). */}
             {!groupMoving && flyers.length ? (
@@ -6125,6 +6167,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               const left = replay.frames.slice(replay.step + 1);
               setMarks((was) => left.reduce((all, f, i) => addMarks(all, f.changes.changed, f.seat, Date.now() + i), was));
               setSlides([]);
+              setFlights([]);
               setReplay(null);
             }}
             accessibilityRole="button"
@@ -6341,6 +6384,9 @@ interface Flyer {
   face: boolean;
   /** How long it waits before it sets off (so a pile's cards leave one after another), in ms. */
   delay?: number;
+  /** How long it takes (none for GATHER_MS), and whether it lands without a tick (another player's). */
+  ms?: number;
+  quiet?: boolean;
 }
 
 /**
@@ -6393,9 +6439,10 @@ function GatherFlyer({ flyer, deck, size, onLanded }: { flyer: Flyer; deck: Deck
   useEffect(() => {
     const delay = flyer.delay ?? 0;
     // Turned to the stack's way as it goes (the card turning over as it flies).
-    setTimeout(() => setFaceUp(flyer.face), delay + GATHER_MS * 0.15);
-    RNAnimated.timing(t, { toValue: 1, duration: GATHER_MS, delay, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(() => {
-      haptics.tick();
+    const ms = flyer.ms ?? GATHER_MS;
+    setTimeout(() => setFaceUp(flyer.face), delay + ms * 0.15);
+    RNAnimated.timing(t, { toValue: 1, duration: ms, delay, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(() => {
+      if (!flyer.quiet) haptics.tick();
       onLanded();
     });
     // Once, as it sets off.
@@ -6418,6 +6465,46 @@ function GatherFlyer({ flyer, deck, size, onLanded }: { flyer: Flyer; deck: Deck
       }}>
       <CardView deck={deck} card={deck.cards.find((c) => c.id === flyer.card.cardId)} faceUp={faceUp} width={size.w} sharp />
     </RNAnimated.View>
+  );
+}
+
+/** Something another player moved that flies there on its own (see Flight). */
+type TheirFlight = Flight & { key: string; delay: number };
+/** How long one takes, to or from a hand or a bag (into a stack, it's GATHER_MS). */
+const FLIGHT_MS = 550;
+
+/** Another player's card, flying: where from and to are worked out once, as it sets off. */
+function TheirCard({ flight, endAt, deck, size, onLanded }: { flight: TheirFlight; endAt: (end: End) => { x: number; y: number; angle: number }; deck: Deck; size: { w: number; h: number }; onLanded: () => void }) {
+  const [flyer] = useState((): Flyer => {
+    const from = endAt(flight.from);
+    const at = endAt(flight.to);
+    const onTable = !!flight.from && 'x' in flight.from && !!flight.hides.length;
+    return { key: flight.key, card: flight.card!, at, from: { dx: from.x - at.x, dy: from.y - at.y, angle: from.angle }, face: flight.face, delay: flight.delay, ms: onTable ? GATHER_MS : FLIGHT_MS, quiet: true };
+  });
+  return <GatherFlyer flyer={flyer} deck={deck} size={size} onLanded={onLanded} />;
+}
+
+/** Another player's piece, flying into a bag. */
+function TheirPiece({ flight, endAt, onLanded }: { flight: TheirFlight; endAt: (end: End) => { x: number; y: number }; onLanded: () => void }) {
+  const [ends] = useState(() => ({ from: endAt(flight.from), to: endAt(flight.to) }));
+  const t = useSharedValue(0);
+  useEffect(() => {
+    t.set(
+      withDelay(
+        flight.delay,
+        withTiming(1, { duration: FLIGHT_MS, easing: ReEasing.out(ReEasing.cubic) }, (finished) => {
+          if (finished) scheduleOnRN(onLanded);
+        }),
+      ),
+    );
+    // Once, as it sets off.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const style = useAnimatedStyle(() => ({ transform: [{ translateX: (ends.to.x - ends.from.x) * t.value }, { translateY: (ends.to.y - ends.from.y) * t.value }] }));
+  return (
+    <Animated.View pointerEvents="none" style={[styles.groupLayer, style]}>
+      <TablePieceView piece={flight.piece!} at={ends.from} />
+    </Animated.View>
   );
 }
 
