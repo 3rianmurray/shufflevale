@@ -26,6 +26,10 @@
         "ascAppId": "6823761882"
       }
     },
-    "online": {}
+    "online": {
+      "ios": {
+        "ascAppId": "6844293785"
+      }
+    }
   }
 }
