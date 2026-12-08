@@ -5554,13 +5554,20 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         };
         const at = whereOf(next);
         const there = at && toScreen(readCamera(), at.x, at.y);
-        if (!there || looking.own() || !offEdge(there, seenSpace)) return show();
+        // (Nor in the middle of a shake: it's not to be held up.)
+        if (!there || next.again !== undefined || looking.own() || !offEdge(there, seenSpace)) return show();
         glideTo(at);
         later(show, ARRIVE_MS + 100);
       },
-      // (A shuffle or a roll's let finish: a spinner takes twice as long. Unless there are too many to.)
-      Math.min(replay.endBy ? Math.max(REPLAY_STEP_MS, (replay.endBy - Date.now()) / (replay.frames.length - replay.step)) : Infinity, REPLAY_PAUSE_MS +
-        (replay.step < 0 ? 0 : Math.max(SLIDE_MS, replay.frames[replay.step].changes.flights.length ? FLIGHT_MS + Math.min(replay.frames[replay.step].changes.flights.length, FLY_STAGGER_MAX) * FLY_STAGGER_MS : 0, replay.frames[replay.step].changes.shuffles.length ? RIFFLE_MS + 250 : 0, ...replay.frames[replay.step].changes.rolls.map((r) => (r.kind === 'spinner' ? ROLL_MS * 2 : ROLL_MS))))),
+      // (A shuffle or a roll's let finish: a spinner takes twice as long. Unless there are too many to, or the dice
+      // were rolled again before they'd settled: then at the pace that was done.)
+      Math.min(
+        replay.endBy ? Math.max(REPLAY_STEP_MS, (replay.endBy - Date.now()) / (replay.frames.length - replay.step)) : Infinity,
+        replay.step >= 0 && replay.frames[replay.step + 1]?.again !== undefined
+          ? Math.max(REPLAY_STEP_MS, replay.frames[replay.step + 1].again!)
+          : REPLAY_PAUSE_MS +
+              (replay.step < 0 ? 0 : Math.max(SLIDE_MS, replay.frames[replay.step].changes.flights.length ? FLIGHT_MS + Math.min(replay.frames[replay.step].changes.flights.length, FLY_STAGGER_MAX) * FLY_STAGGER_MS : 0, replay.frames[replay.step].changes.shuffles.length ? RIFFLE_MS + 250 : 0, ...replay.frames[replay.step].changes.rolls.map((r) => (r.kind === 'spinner' ? ROLL_MS * 2 : ROLL_MS)))),
+      ),
     );
     return () => timers.forEach(clearTimeout);
     // Once for each step.
@@ -6546,7 +6553,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             accessibilityLabel="Skip the replay"
             style={({ pressed }) => [styles.replaySkip, { top: seenSpace.bottom - 56 }, pressed && { opacity: 0.7 }]}>
             <Text style={styles.replayText}>
-              {Math.max(1, replay.step + 1)} of {replay.frames.length}
+              {/* (A shake of the dice is one.) */}
+              {Math.max(1, replay.frames.slice(0, replay.step + 1).filter((f) => f.again === undefined).length)} of {replay.frames.filter((f) => f.again === undefined).length || 1}
             </Text>
             <Text style={[styles.replayText, { color: colors.accent }]}>Skip</Text>
           </Pressable>

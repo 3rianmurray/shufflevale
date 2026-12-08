@@ -30,6 +30,21 @@ export interface Frame {
   table: SandboxTable;
   changes: Changes;
   seat: number;
+  /**
+   * The same dice rolled again, right after the step before: how long after (ms). Played at that pace, cutting the last
+   * tumble short as it was where it was done, and counted with that step as one.
+   */
+  again?: number;
+}
+
+/** Rolled again within this long, it's all one shake of the dice. */
+const SHAKE_MS = 1500;
+
+/** The pieces a step rolls (flips, spins), if that's all it does. */
+function rolledOnly({ rolls, slides, flights, shuffles, flipped, changed }: Changes): string | null {
+  if (!rolls.length || slides.length || flights.length || shuffles.length || flipped) return null;
+  const keys = rolls.map((r) => `p:${r.id}`);
+  return changed.every((c) => keys.includes(c.key)) ? keys.sort().join() : null;
 }
 
 export interface Replay {
@@ -85,14 +100,22 @@ export function replayOf(local: SandboxTable, now: Items, moves: Move[], seat: n
 
   const frames: Frame[] = [];
   const first = steps[0];
+  /** When the last step's move was made. */
+  let lastAt: number | undefined;
   for (const i of steps) {
-    const frame = { table: tableOf(after(i)), changes: shown[i], seat: moves[i].seat };
+    const frame: Frame = { table: tableOf(after(i)), changes: shown[i], seat: moves[i].seat };
+    const gap = lastAt === undefined || moves[i].at === undefined ? undefined : moves[i].at! - lastAt;
+    lastAt = moves[i].at;
     // Something in place changed again and again (a counter counted up): one step.
     const last = frames[frames.length - 1];
     const keys = (c: Changes) => c.changed.map((x) => x.key).join();
     const again = last && moves[i - 1]?.seat === frame.seat && keys(last.changes) === keys(frame.changes) && !last.changes.slides.length && !frame.changes.slides.length && !frame.changes.rolls.length;
     if (again && frame.changes.changed.every((c) => c.key.startsWith('p:') && !c.gone)) frames[frames.length - 1] = frame;
-    else frames.push(frame);
+    else {
+      const dice = rolledOnly(frame.changes);
+      if (dice && gap !== undefined && gap <= SHAKE_MS && last?.seat === frame.seat && rolledOnly(last.changes) === dice) frame.again = gap;
+      frames.push(frame);
+    }
   }
   if (!frames.length) return null;
   const skipped = Math.max(0, frames.length - MOST_STEPS);

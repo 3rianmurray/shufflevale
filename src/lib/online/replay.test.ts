@@ -87,6 +87,13 @@ test('a coin flipped again and again is a step each time', () => {
   assert.equal(replayOf(table, now, moves, ME)?.frames.length, 3);
 });
 
+test('rolled again and again quickly is one shake, at the pace it was done; after a pause, another', () => {
+  const flip = (n: number) => (t: SandboxTable): SandboxTable => ({ ...t, pieces: t.pieces?.map((p) => ({ ...p, rolled: n })) });
+  const { now, moves, table } = played([YOU, flip(1)], [YOU, flip(2)], [YOU, flip(3)], [YOU, flip(4)], [THEM, flip(5)]);
+  const r = replayOf(table, now, timed(moves, 0, 0.3, 0.7, 5, 5.2), ME);
+  assert.deepEqual(r?.frames.map((f) => f.again), [undefined, 300, 400, undefined, undefined]);
+});
+
 test('nothing to see: only mine, only a setting, or nothing', () => {
   for (const p of [played(), played([ME, slide(3)]), played([YOU, (t) => ({ ...t, background: 'x' })])]) {
     assert.equal(replayOf(p.table, p.now, p.moves, ME), null);
