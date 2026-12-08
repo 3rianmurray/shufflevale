@@ -47,8 +47,6 @@ interface DecksApi {
    * too).
    */
   importDecks: (decks: UnpackedDeck[], options?: { groupName?: string; groups?: UnpackedGroup[] }) => Deck[];
-  /** Adds a deck from an online table just as it is, ids and all (its pictures already here), unless it's here already. */
-  addSharedDeck: (deck: Deck) => void;
   renameDeck: (id: string, name: string) => void;
   deleteDeck: (id: string) => void;
   /** Empties a deck to start it again: no cards, no back, default settings, no saved tables, under a new name. */
@@ -400,9 +398,6 @@ export function DecksProvider({ children }: { children: ReactNode }) {
           return at === -1 ? [deck, ...all] : [...all.slice(0, at + 1), deck, ...all.slice(at + 1)];
         });
         return deck;
-      },
-      addSharedDeck(deck) {
-        setDecks((all) => (all.some((d) => d.id === deck.id) ? all : [deck, ...all]));
       },
       renameDeck(id, name) {
         updateDeck(id, (d) => ({ ...d, name }));

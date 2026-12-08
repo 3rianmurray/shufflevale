@@ -126,6 +126,8 @@ export interface Transport {
 export interface RoomEvents {
   /** The table changed, by someone else (or, `turnedDown`, a move of ours was). */
   onRemote(turnedDown?: boolean): void;
+  /** Caught up with everyone, and it's been shown. */
+  onCaughtUp?(): void;
   /** A move of ours was turned down: someone else moved it first. */
   onConflict(): void;
   /** Whether the server can be reached. */
@@ -157,6 +159,11 @@ export class RoomSync {
     this.transport = transport;
     this.events = events;
     this.retryMs = retryMs;
+  }
+
+  /** The revision this phone's caught up to. */
+  get revision() {
+    return this.rev;
   }
 
   /** The table's items as they should show: the server's, with our own moves on top. */
@@ -280,6 +287,7 @@ export class RoomSync {
       const first = !this.ready;
       this.ready = true;
       if (first || diff(before, this.view()).length) this.events.onRemote();
+      this.events.onCaughtUp?.();
     } catch (e) {
       console.warn('Online update failed', e);
       this.events.onOnline(false);

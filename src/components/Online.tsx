@@ -1,5 +1,6 @@
 // What online tables show (see lib/online): how the table's doing, and joining or sharing one.
 import { router } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import { useEffect } from 'react';
 import { ActivityIndicator, Alert, Pressable, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,15 +8,32 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { whileBusy } from '../lib/busy';
 import { useDecks } from '../lib/DecksContext';
 import { askName } from '../lib/names';
-import { endTurn, joinOnline, openOnline, setOnlineDecks, startOnline, useOnline } from '../lib/online/room';
+import {
+  endOnline,
+  endTurn,
+  isGuestTable,
+  joinOnline,
+  leaveOnline,
+  openOnline,
+  putAway,
+  removePlayer,
+  replayOnline,
+  seatsTaken,
+  setOnlineDecks,
+  startOnline,
+  tidyOnline,
+  useOnline,
+} from '../lib/online/room';
 import type { SandboxTable } from '../lib/sandbox';
 import { colors } from '../theme';
 import { Text } from './Text';
 
 /** Keeps online tables able to reach the app's decks. Draws nothing. */
 export function OnlineBridge() {
-  const { decks, addSharedDeck } = useDecks();
-  useEffect(() => setOnlineDecks({ decks, addSharedDeck }), [decks, addSharedDeck]);
+  const { decks } = useDecks();
+  useEffect(() => setOnlineDecks({ decks }), [decks]);
+  // Once, as the app opens (after the decks are known, just above).
+  useEffect(() => tidyOnline(), []);
   return null;
 }
 
@@ -27,15 +45,34 @@ export function OnlineStatus({ id }: { id: string }) {
   useEffect(() => (room ? openOnline(id) : undefined), [id, room]);
   if (!online) return null;
   const connecting = online.status === 'connecting';
-  const text = online.notice ?? (connecting ? 'Connecting…' : online.status === 'offline' ? 'Reconnecting…' : `Online · ${online.code}`);
+  const text = online.closed ?? online.notice ?? (connecting ? 'Connecting…' : online.status === 'offline' ? 'Reconnecting…' : `Online · ${online.code}`);
   return (
     // Till it's caught up, it takes every touch (but not the top bar's, which is over it).
     <View style={[StyleSheet.absoluteFill, connecting && styles.wait]} pointerEvents={connecting ? 'auto' : 'box-none'}>
       <View style={[styles.row, { top: insets.top + 50 }]} pointerEvents="box-none">
         <View style={styles.pill} pointerEvents="none">
-          {connecting && !online.notice ? <ActivityIndicator color={colors.accent} size="small" /> : null}
+          {connecting && !online.notice && !online.closed ? <ActivityIndicator color={colors.accent} size="small" /> : null}
           <Text style={styles.text}>{text}</Text>
         </View>
+        {online.closed ? (
+          <Pressable
+            style={({ pressed }) => [styles.pill, styles.button, pressed && styles.pressed]}
+            hitSlop={8}
+            onPress={() => leaveScreen(id, () => putAway(id))}
+            accessibilityRole="button">
+            <Text style={[styles.text, styles.buttonText]}>{isGuestTable(id) ? 'Remove table' : 'Done'}</Text>
+          </Pressable>
+        ) : null}
+        {connecting ? null : (
+          <Pressable
+            style={({ pressed }) => [styles.pill, pressed && styles.pressed]}
+            hitSlop={8}
+            onPress={() => void replayOnline(id)}
+            accessibilityRole="button"
+            accessibilityLabel="Replay the last moves">
+            <SymbolView name={{ ios: 'arrow.counterclockwise', android: 'replay', web: 'replay' }} size={15} weight="bold" tintColor={colors.text} />
+          </Pressable>
+        )}
         {connecting ? null : online.turn?.seat === online.seat ? (
           <View style={styles.pill} pointerEvents="none">
             <Text style={[styles.text, styles.faint]}>Turn ended</Text>
@@ -48,6 +85,73 @@ export function OnlineStatus({ id }: { id: string }) {
       </View>
     </View>
   );
+}
+
+/** Leaves a guest's table's screen, then does something that takes the table away. (A host's stays.) */
+function leaveScreen(id: string, then: () => void) {
+  if (!isGuestTable(id)) return then();
+  if (router.canGoBack()) router.back();
+  else router.replace('/');
+  // Once it's slid away.
+  setTimeout(then, 600);
+}
+
+/** Asks, then a guest leaves a table. */
+export function confirmLeave(id: string, name: string, onCancel?: () => void, here = false) {
+  Alert.alert(`Leave “${name}”?`, undefined, [
+    { text: 'Cancel', style: 'cancel', onPress: onCancel },
+    { text: 'Leave', style: 'destructive', onPress: () => (here ? leaveScreen(id, () => void leaveOnline(id)) : void leaveOnline(id)) },
+  ]);
+}
+
+/** Asks, then the host ends a table for everyone. */
+export function confirmEnd(id: string, name: string, then?: () => void, onCancel?: () => void) {
+  Alert.alert(`End “${name}” for everyone?`, undefined, [
+    { text: 'Cancel', style: 'cancel', onPress: onCancel },
+    {
+      text: 'End table',
+      style: 'destructive',
+      onPress: async () => {
+        try {
+          await whileBusy('Ending')(() => endOnline(id));
+          then?.();
+        } catch (e) {
+          console.warn('Could not end', e);
+          Alert.alert('Couldn’t end it', 'Please try again in a moment.');
+        }
+      },
+    },
+  ]);
+}
+
+/** The host's players: any of them can be removed; and a hand left behind put on the table. */
+export async function managePlayers(id: string, table: SandboxTable, mySeat: number, onReturnHand: (seat: number) => void) {
+  const name = (seat: number) => (/^Hand \d$/.test(table.handNames[seat] ?? '') ? `Player ${seat + 1}` : table.handNames[seat]);
+  try {
+    const taken = await seatsTaken(id);
+    const others = taken.filter((s) => s !== mySeat);
+    const left = table.hands.flatMap((h, s) => (h.length && !taken.includes(s) ? [s] : []));
+    Alert.alert(others.length || left.length ? 'Players' : 'No one else has joined', undefined, [
+      ...others.map((seat) => ({
+        text: `Remove ${name(seat)}`,
+        style: 'destructive' as const,
+        onPress: () =>
+          Alert.alert(`Remove ${name(seat)}?`, 'They won’t be able to join again.', [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Remove',
+              style: 'destructive',
+              onPress: () => removePlayer(id, seat).catch(() => Alert.alert('Couldn’t remove them', 'Please try again in a moment.')),
+            },
+          ]),
+      })),
+      ...left.map((seat) => ({ text: `Put ${name(seat)}’s cards on the table`, onPress: () => onReturnHand(seat) })),
+      { text: others.length || left.length ? 'Cancel' : 'OK', style: 'cancel' as const },
+    ]);
+  } catch (e) {
+    console.warn('Could not get players', e);
+    Alert.alert('Couldn’t get the players', 'Please try again in a moment.');
+  }
 }
 
 const shareCode = (code: string) =>
@@ -74,6 +178,7 @@ export function askToJoin() {
       const got = await whileBusy('Joining')(() => joinOnline(code));
       if (got === 'none') Alert.alert('No table with that code');
       else if (got === 'full') Alert.alert('That table is full');
+      else if (got === 'removed') Alert.alert('You were removed from that table');
       else router.push({ pathname: '/sandbox/[id]', params: { id: got.id } });
     } catch (e) {
       console.warn('Could not join', e);

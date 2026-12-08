@@ -181,11 +181,14 @@ import { artPicture, faceArtColor, facePicture, loadUpright, tokenPicture } from
 import { thicknessOf, TOKEN_SHAPES, TOKEN_THICKNESSES, tokenOutline, tokenShapeOf } from '../lib/tokenShapes';
 import type { TokenShape } from '../lib/tokenShapes';
 import { isPlayground, isProPiece, usePro } from '../lib/pro';
-import { addMarks, between } from '../lib/online/changes';
+import { addMarks, between, offEdge } from '../lib/online/changes';
 import type { Mark, Slide } from '../lib/online/changes';
 import { ONLINE } from '../lib/online/config';
-import { editOnline, leaveOnline, pauseOnline, useOnline } from '../lib/online/room';
-import { playOnline } from './Online';
+import { picturesNeeded, useGuestDecks } from '../lib/online/guests';
+import { whereOf } from '../lib/online/replay';
+import type { Replay } from '../lib/online/replay';
+import { editOnline, fetchPictures, isGuestTable, pauseOnline, useOnline } from '../lib/online/room';
+import { confirmEnd, confirmLeave, managePlayers, playOnline } from './Online';
 import { OnlineMarks, Trail } from './OnlineMarks';
 import type { MarkOn } from './OnlineMarks';
 import { updateSandbox as saveSandbox, useSandbox } from '../lib/sandboxStore';
@@ -484,8 +487,12 @@ function useStoreState<T>(initial: T): [T, (next: T | ((was: T) => T)) => void] 
  * finger (settling onto the table's 45° steps when close), stacked, flipped, and taken into any of four hands.
  */
 export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: TableControls | null) => void }) {
-  const stored = useSandbox(id);
-  const { decks, getDeck, groups } = useDecks();
+  const saved = useSandbox(id);
+  const { decks: ownDecks, groups } = useDecks();
+  // Online, other players' decks too, on this table only.
+  const guestDecks = useGuestDecks(id);
+  const decks = useMemo(() => (guestDecks.length ? [...ownDecks, ...guestDecks.filter((d) => !ownDecks.some((o) => o.id === d.id))] : ownDecks), [ownDecks, guestDecks]);
+  const getDeck = (deckId: string) => decks.find((d) => d.id === deckId);
   const insets = useSafeAreaInsets();
   const { width: screenW, height: screenH } = useWindowDimensions();
   /** An iPhone turned on its side (the iPad keeps its own layout either way). */
@@ -515,11 +522,24 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const [slides, setSlides] = useState<Slide[]>([]);
   const [slideT, setSlideT] = useState(0);
   const [marks, setMarks] = useState<Mark[]>([]);
+  /** Others' moves being played back, and the step it's at (-1 before the first). Till it's over, the table's as it was then. */
+  const [replaySeen, setReplaySeen] = useState(online?.replay);
+  const [replay, setReplay] = useState<(Replay & { step: number }) | null>(null);
+  if (online?.replay && online.replay !== replaySeen) {
+    setReplaySeen(online.replay);
+    setReplay({ ...online.replay, step: -1 });
+    setSlides([]);
+    setMarks([]);
+  }
+  if (replay && !online) setReplay(null);
+  const stored = replay && saved ? (replay.frames[replay.step]?.table ?? replay.start) : saved;
   if (online?.news && online.news !== newsSeen) {
     const { changed, seat, stamp, slides: moved } = online.news;
     setNewsSeen(online.news);
-    setSlides(prefersReducedMotion() ? [] : moved);
-    setSlideT(0);
+    if (!replay) {
+      setSlides(prefersReducedMotion() ? [] : moved);
+      setSlideT(0);
+    }
     setMarks((was) => addMarks(was, changed, seat, stamp));
   }
   useEffect(() => {
@@ -703,7 +723,13 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   // Cards of decks since deleted (or cards since removed from them) quietly leave the table.
   const table = useMemo(() => (stored ? prune(stored, decks) : undefined), [stored, decks]);
   /** Saves the table, changed (and, online, sends what changed). */
-  const updateSandbox = (next: SandboxTable) => (online && table ? editOnline(table, next) : saveSandbox(next));
+  const updateSandbox = (next: SandboxTable) => {
+    // While moves are played back, the table shown isn't as it is: only where the camera is can change.
+    if (replay) {
+      if (saved) saveSandbox({ ...saved, camera: next.camera });
+    } else if (online && table) editOnline(table, next);
+    else saveSandbox(next);
+  };
 
   const decksById = useMemo(() => new Map(decks.map((d) => [d.id, d])), [decks]);
   const cardOf = (c: SandboxCard) => decksById.get(c.deckId)?.cards.find((k) => k.id === c.cardId);
@@ -788,7 +814,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   // ---- Changes ----
   /** A change to the table, which can be undone. */
   const commit = (changed: SandboxTable) => {
-    if (!table || changed === table) return;
+    // (Nor while moves are played back: what's shown then isn't the table as it is, so it can't be undone to.)
+    if (!table || changed === table || replay) return;
     // A card put onto a stack of another size takes the stack's size; a card spot, its cards'.
     const next = keepArtLevels(table, fitSpots(matchStackSizes(changed, size), size));
     setHistory((h) => [...h.slice(-(UNDO_STEPS - 1)), table]);
@@ -4113,7 +4140,22 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             ? [{ label: 'Rename table', opensModal: true, onPress: () => rename('Rename table', table.name, (name) => updateSandbox({ ...table, name })) }]
             : []),
           ...(ONLINE ? [{ label: online ? `Online code: ${online.code}` : 'Play online', opensModal: true, onPress: () => void playOnline(table, online?.code) }] : []),
-          ...(online ? [{ label: 'Leave online', onPress: () => leaveOnline(id) }] : []),
+          ...(online && !isGuestTable(id)
+            ? [
+                {
+                  label: 'Players',
+                  opensModal: true,
+                  onPress: () =>
+                    void managePlayers(id, table, online.seat, (seat) => {
+                      const at = middleOfView();
+                      const cards = table.hands[seat].map((c) => ({ ...c, faceUp: false }));
+                      commit({ ...table, hands: table.hands.map((h, i) => (i === seat ? [] : h)), stacks: [...table.stacks, { id: newId(), x: at.x, y: at.y, angle: 0, cards }] });
+                    }),
+                },
+                { label: 'End online table', opensModal: true, onPress: () => confirmEnd(id, table.name) },
+              ]
+            : []),
+          ...(online && isGuestTable(id) ? [{ label: 'Leave table', opensModal: true, onPress: () => confirmLeave(id, table.name, undefined, true) }] : []),
           // Solitaire and the Playground: back as they first were (one undo puts it back as it was).
           ...(isExampleTable(table.id) ? [{ label: resetExampleLabel(table.id), opensModal: true, onPress: () => examples.confirmResetTable(table, commit) }] : []),
           {
@@ -4988,7 +5030,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     if (menu.kind === 'addDeck') {
       // In the home screen's order and groups, each group closed until tapped open (groups with nothing to add
       // left out).
-      const playable = decks.filter((d) => d.cards.length);
+      const playable = ownDecks.filter((d) => d.cards.length);
       const actions: SheetAction[] = [];
       let afterGroup = false;
       for (const row of buildRows(playable, groups.map((g) => ({ ...g, collapsed: !openDeckGroups.includes(g.id) })))) {
@@ -5041,6 +5083,75 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   });
   latestToggleTools.set(() => showTools(!toolsOpen));
   const carrying = !!held;
+  // Other players' cards' pictures, fetched as they're needed.
+  const mySeat = online?.seat;
+  const wanted = useMemo(() => {
+    if (mySeat === undefined || !table || !guestDecks.length) return '';
+    const bag = table.pieces?.find((p) => p.id === searching);
+    const looking = !searching ? [] : (table.stacks.find((s) => s.id === searching)?.cards ?? (bag ? bagItems(bag).flatMap((i) => i.card ?? []) : []));
+    return picturesNeeded(id, table, mySeat, [...looking, ...(trashOpen ? (table.trash ?? []) : [])]).join('\n');
+  }, [id, table, guestDecks, mySeat, searching, trashOpen]);
+  useEffect(() => {
+    if (!wanted) return;
+    let retry: ReturnType<typeof setTimeout>;
+    let over = false;
+    const fetch = () =>
+      fetchPictures(id, wanted.split('\n')).catch((e) => {
+        console.warn('Could not get pictures', e);
+        if (!over) retry = setTimeout(fetch, 5000);
+      });
+    void fetch();
+    return () => {
+      over = true;
+      clearTimeout(retry);
+    };
+  }, [id, wanted]);
+
+  /** Where the table's seen: under the top bar, over the hand. */
+  const seenSpace = { left: 0, right: area.w, top: barBottom, bottom: handTop - HAND_TAB_H };
+  /** The camera glides to put a point on the table in the middle of what's in view. */
+  const glideTo = (at: { x: number; y: number }) => {
+    const cam = readCamera();
+    const to = { x: area.w / 2, y: (insets.top + TOP_BAR_H + handTop) / 2 };
+    const glide = { duration: ARRIVE_MS, easing: ReEasing.inOut(ReEasing.cubic) };
+    camX.set(withTiming(to.x - (cam.a * at.x - cam.b * at.y), glide));
+    camY.set(withTiming(to.y - (cam.b * at.x + cam.a * at.y), glide));
+    setTimeout(() => latest.get().saveCamera(), ARRIVE_MS + 50);
+  };
+  // Playing back others' moves: each slides there, then a moment, then the next (the camera going to it first, if it's
+  // out of view).
+  useEffect(() => {
+    if (!replay) return;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const later = (fn: () => void, ms: number) => timers.push(setTimeout(fn, ms));
+    later(
+      () => {
+        if (replay.step < 0) {
+          setMenu(null);
+          setSelected([]);
+          endSearch();
+        }
+        const next = replay.frames[replay.step + 1];
+        if (!next) return setReplay(null);
+        const show = () => {
+          setReplay({ ...replay, step: replay.step + 1 });
+          setSlides(prefersReducedMotion() ? [] : next.changes.slides);
+          setSlideT(0);
+          setMarks((was) => addMarks(was, next.changes.changed, next.seat, Date.now()));
+        };
+        const at = whereOf(next);
+        const there = at && toScreen(readCamera(), at.x, at.y);
+        if (!there || !offEdge(there, seenSpace)) return show();
+        glideTo(at);
+        later(show, ARRIVE_MS + 100);
+      },
+      replay.step < 0 ? REPLAY_PAUSE_MS : SLIDE_MS + REPLAY_PAUSE_MS,
+    );
+    return () => timers.forEach(clearTimeout);
+    // Once for each step.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [replay]);
+
   // Online, the others' moves wait while something's being moved here.
   const handsFull = !!held || !!pieceDrag || groupMoving || !!scaleBase || !!zoneSize || !!scoreScroll;
   useEffect(() => {
@@ -5052,7 +5163,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     onControls({
       title: table.name,
       canUndo: history.length > 0,
-      busy: carrying,
+      busy: carrying || !!replay,
       undo: () => latestUndo.get()(),
       redo: () => latestRedo.get()(),
       canRedo: future.length > 0,
@@ -5062,7 +5173,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       // Its button over the middle of where the panel comes to rest.
       tools: sideways ? { open: toolsOpen, toggle: () => latestToggleTools.get()(), centerX: insets.left + TOOLS_W_SIDEWAYS / 2 } : undefined,
     });
-  }, [history.length, future.length, carrying, onControls, table, latestUndo, latestRedo, searching, setMenu, sideways, toolsOpen, latestToggleTools, insets.left]);
+  }, [history.length, future.length, carrying, replay, onControls, table, latestUndo, latestRedo, searching, setMenu, sideways, toolsOpen, latestToggleTools, insets.left]);
 
   if (!table) {
     return (
@@ -5120,15 +5231,6 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const p = table.pieces?.find((x) => x.id === itemId);
     return p ? [{ mark, x: p.x, y: p.y, angle: p.angle ?? 0, ...pieceSizeOf(p) }] : [];
   });
-  /** The camera glides to put a point on the table in the middle of what's in view. */
-  const glideTo = (at: { x: number; y: number }) => {
-    const cam = readCamera();
-    const to = { x: area.w / 2, y: (insets.top + TOP_BAR_H + handTop) / 2 };
-    const glide = { duration: ARRIVE_MS, easing: ReEasing.inOut(ReEasing.cubic) };
-    camX.set(withTiming(to.x - (cam.a * at.x - cam.b * at.y), glide));
-    camY.set(withTiming(to.y - (cam.b * at.x + cam.a * at.y), glide));
-    setTimeout(() => latest.get().saveCamera(), ARRIVE_MS + 50);
-  };
   /** A piece as it's drawn on the table (always the same view, never drawn afresh as it moves). */
   const drawPiece = (p: TablePiece, layer?: number) => {
     const slid = slidTo(`p:${p.id}`, p);
@@ -5887,11 +5989,32 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         <OnlineMarks
           marks={marksOn}
           camera={{ a: camA, b: camB, x: camX, y: camY }}
-          space={{ left: 0, right: area.w, top: barBottom, bottom: handTop - HAND_TAB_H }}
+          space={seenSpace}
           covered={!!menu || searchMounted || !!zoomed || online.status === 'connecting'}
           onSeen={(ids) => setMarks((was) => was.filter((m) => !ids.includes(m.id)))}
           onGo={glideTo}
         />
+      ) : null}
+      {/* While others' moves are played back, the table's only watched. */}
+      {replay ? (
+        <View style={StyleSheet.absoluteFill}>
+          <Pressable
+            onPress={() => {
+              // What's left of it is marked instead.
+              const left = replay.frames.slice(replay.step + 1);
+              setMarks((was) => left.reduce((all, f, i) => addMarks(all, f.changes.changed, f.seat, Date.now() + i), was));
+              setSlides([]);
+              setReplay(null);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Skip the replay"
+            style={({ pressed }) => [styles.replaySkip, { top: seenSpace.bottom - 56 }, pressed && { opacity: 0.7 }]}>
+            <Text style={styles.replayText}>
+              {Math.max(1, replay.step + 1)} of {replay.frames.length}
+            </Text>
+            <Text style={[styles.replayText, { color: colors.accent }]}>Skip</Text>
+          </Pressable>
+        </View>
       ) : null}
 
       {/* A card or stack's menu: the card brought up close, its options under it. */}
@@ -5949,7 +6072,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         onEmpty={() => commit({ ...table, trash: [] })}
         onClose={() => setTrashOpen(false)}
       />
-      <AddCardsModal visible={addingCards} decks={decks} onAdd={addCardsToTable} onClose={() => setAddingCards(false)} />
+      <AddCardsModal visible={addingCards} decks={ownDecks} onAdd={addCardsToTable} onClose={() => setAddingCards(false)} />
       {/*
         A face's art, cropped to the face's shape (its outline over the picture); kept with its color; then the faces
         again (put away, they're shown again as they were).
@@ -6133,6 +6256,8 @@ function groupStackDeck(
 const GATHER_MS = 340;
 /** How long something another player moved takes to slide there. */
 const SLIDE_MS = 650;
+/** The moment between one move and the next, as they're played back. */
+const REPLAY_PAUSE_MS = 500;
 /** The size of the mark left where something was taken off the table. */
 const GONE_SIZE = 70;
 
@@ -6497,6 +6622,17 @@ const styles = StyleSheet.create({
     backgroundColor: '#3b2414',
   },
   stack: { position: 'absolute' },
+  replaySkip: {
+    position: 'absolute',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    gap: 14,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 22,
+    backgroundColor: 'rgba(8,18,26,0.9)',
+  },
+  replayText: { color: colors.text, fontSize: 15, fontWeight: '700' },
   edge: { position: 'absolute', backgroundColor: '#d9d2c4', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(0,0,0,0.3)' },
   shadow: { shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 4, shadowOffset: { width: 1, height: 3 } },
   // The same shadow, as a box shadow (see StackView).

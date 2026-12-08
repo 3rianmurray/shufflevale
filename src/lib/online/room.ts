@@ -9,21 +9,21 @@ import { AppState } from 'react-native';
 import { deckIdsOn } from '../deckFile';
 import * as haptics from '../haptics';
 import type { SandboxTable } from '../sandbox';
-import { createSandbox, sandboxes, updateSandbox } from '../sandboxStore';
-import { loadOnline, loadOnlineAuth, saveOnline, saveOnlineAuth } from '../storage';
+import { createSandbox, deleteSandbox, sandboxes, updateSandbox } from '../sandboxStore';
+import { loadOnline, loadOnlineAuth, loadPrevious, loadSettings, saveOnline, saveOnlineAuth } from '../storage';
+import type { SavedOnline } from '../storage';
 import type { Deck } from '../types';
 import { whatChanged } from './changes';
 import type { Changes } from './changes';
 import { SUPABASE_KEY, SUPABASE_URL } from './config';
+import { addGuestDeck, dropGuestDecks, dropPictures, guestDecksBut, picturesCame } from './guests';
+import { replayOf } from './replay';
+import type { Move, Replay } from './replay';
 import { diff, fromItems, isPicturePath, picturesIn, RoomSync, toItems } from './sync';
 import type { Change, Items, ServerItem } from './sync';
 
 /** A table that's online, kept on the phone: its room, the code others join it with, and which hand is this player's. */
-export interface OnlineRecord {
-  room: string;
-  code: string;
-  seat: number;
-}
+export type OnlineRecord = SavedOnline;
 
 /** How an online table's doing, for showing. */
 export interface OnlineState extends OnlineRecord {
@@ -37,6 +37,10 @@ export interface OnlineState extends OnlineRecord {
   news?: Changes & { seat: number; stamp: number };
   /** The last turn ended: whose (their seat), and when. */
   turn?: Turn;
+  /** Others' moves to play back, one by one (new each time there's one to play). */
+  replay?: Replay;
+  /** Why it can't be played any more, if it can't. */
+  closed?: string;
 }
 
 interface Turn {
@@ -121,7 +125,8 @@ async function upload(room: string, paths: Iterable<string>) {
   });
 }
 
-async function download(room: string, paths: Iterable<string>) {
+/** Downloads the pictures that aren't here; `came` is told those that do, a few at a time. */
+async function download(room: string, paths: Iterable<string>, came: (paths: string[]) => void) {
   const there = uploadedIn(room);
   const wanted = [...paths].filter((p) => {
     there.add(p);
@@ -131,6 +136,11 @@ async function download(room: string, paths: Iterable<string>) {
     const some = wanted.slice(i, i + LINKS);
     const { data, error } = await server().storage.from(BUCKET).createSignedUrls(some.map((p) => `${room}/${p}`), 600);
     if (error) throw error;
+    let got: string[] = [];
+    const tell = () => {
+      came(got);
+      got = [];
+    };
     await each(some.map((path, k) => ({ path, url: data[k]?.signedUrl })), async ({ path, url }) => {
       // (One that was never sent: its card shows blank.)
       if (!url) return;
@@ -142,13 +152,15 @@ async function download(room: string, paths: Iterable<string>) {
       if (part.exists) part.delete();
       await File.downloadFileAsync(url, part);
       if (!dest.exists) part.moveSync(dest);
-    });
+      got.push(path);
+      if (got.length >= 10) tell();
+    }).finally(tell);
   }
 }
 
 // ---- Decks: a table's decks go with it, so the others have its cards. ----
 
-let decksApi: { decks: Deck[]; addSharedDeck: (deck: Deck) => void } | null = null;
+let decksApi: { decks: Deck[] } | null = null;
 /** The app's decks, as they are now (see OnlineBridge). */
 export const setOnlineDecks = (api: typeof decksApi) => {
   decksApi = api;
@@ -174,13 +186,14 @@ function deckItems(t: SandboxTable, there: Items): Items {
   return items;
 }
 
-function addDeck(value: unknown) {
+function addDeck(id: string, value: unknown) {
   const d = value as Deck;
   const fine =
     typeof d?.id === 'string' && /^[\w-]+$/.test(d.id) && typeof d.name === 'string' && Array.isArray(d.cards) &&
     d.cards.every((c) => typeof c?.id === 'string' && typeof c.image === 'string' && isPicturePath(c.image) && (!c.back || isPicturePath(c.back))) &&
     (!d.backImage || isPicturePath(d.backImage));
-  if (fine) decksApi?.addSharedDeck({ ...d, backImage: d.backImage ?? null });
+  // (One of this player's own is drawn from their own.)
+  if (fine && !decksApi?.decks.some((x) => x.id === d.id)) addGuestDeck(id, { ...d, backImage: d.backImage ?? null });
 }
 
 // ---- Which tables are online ----
@@ -205,7 +218,8 @@ function setState(id: string, change: Partial<OnlineState>) {
   listeners.forEach((l) => l());
 }
 
-function keepRecord(id: string, record: OnlineRecord) {
+function keepRecord(id: string, change: OnlineRecord) {
+  const record = { ...records()[id], ...change };
   saveOnline({ ...records(), [id]: record });
   const was = allStates().get(id);
   states.set(id, { status: 'connecting', notice: null, remote: 0, ...was, ...record });
@@ -218,6 +232,12 @@ const subscribe = (l: () => void) => {
     listeners.delete(l);
   };
 };
+
+/** Whether a table's someone else's, joined online: it isn't copied, shared or backed up. */
+export const isGuestTable = (id: string) => records()[id] !== undefined && !isHost(id);
+export const isOnlineTable = (id: string) => records()[id] !== undefined;
+/** (One from before this was kept: its maker has the first seat.) */
+const isHost = (id: string) => records()[id]?.host ?? records()[id]?.seat === 0;
 
 /** How a table's doing online, or undefined if it isn't an online one. Redraws as it changes. */
 export const useOnline = (id: string) => useSyncExternalStore(subscribe, () => allStates().get(id));
@@ -244,28 +264,117 @@ export async function startOnline(table: SandboxTable): Promise<string> {
   const items = { ...toItems(table), ...deckItems(table, {}) };
   await upload(made.id, picturesIn(items));
   await call('online_push', { room_id: made.id, changes: Object.entries(items).map(([key, value]) => ({ key, value })) });
-  keepRecord(table.id, { room: made.id, code: made.code, seat: made.seat });
+  keepRecord(table.id, { room: made.id, code: made.code, seat: made.seat, host: true, openedAt: Date.now() });
   return made.code;
 }
 
 /** Joins an online table by its code: the table here (a new one, or the one already joined). */
-export async function joinOnline(code: string): Promise<{ id: string } | 'none' | 'full'> {
+export async function joinOnline(code: string): Promise<{ id: string } | 'none' | 'full' | 'removed'> {
   await signIn();
-  const got = await call<{ id: string; code: string; seat: number; full?: boolean } | null>('online_join', { room_code: code });
+  const got = await call<Joined | null>('online_join', { room_code: code });
   if (!got) return 'none';
   if (got.full) return 'full';
+  if (got.removed) return 'removed';
   const already = Object.entries(records()).find(([id, r]) => r.room === got.id && sandboxes().some((t) => t.id === id));
   const id = already?.[0] ?? createSandbox('Online Table').id;
-  keepRecord(id, { room: got.id, code: got.code, seat: got.seat });
+  keepRecord(id, { room: got.id, code: got.code, seat: got.seat, host: got.host, openedAt: Date.now() });
   return { id };
 }
 
-/** Takes a table offline on this phone: it stays here as it is, no longer shared. The others play on. */
-export function leaveOnline(id: string) {
+interface Joined {
+  id: string;
+  code: string;
+  seat: number;
+  host: boolean;
+  full?: boolean;
+  removed?: boolean;
+}
+
+/** Every picture used by anything but one online table's downloads: they're not deleted with it. */
+function usedBut(id: string): Set<string> {
+  const used = new Set<string>();
+  for (const it of [decksApi?.decks, loadPrevious(), loadSettings(), sandboxes().filter((t) => t.id !== id), guestDecksBut(id).map(([, e]) => e.decks)]) picturesIn(it, used);
+  return used;
+}
+
+/** A table's no longer online on this phone: other players' decks go from it. */
+function forget(id: string) {
   const { [id]: _gone, ...rest } = records();
   saveOnline(rest);
   allStates().delete(id);
+  // (Only once this player's own decks are known: theirs stay.)
+  if (decksApi) dropGuestDecks(id, usedBut);
   listeners.forEach((l) => l());
+}
+
+/** A guest leaves a table: it goes from this phone, with everything downloaded for it. The others play on. */
+export async function leaveOnline(id: string) {
+  const room = records()[id]?.room;
+  forget(id);
+  deleteSandbox(id);
+  try {
+    if (!room) return;
+    await signIn();
+    await call('online_leave', { room_id: room });
+  } catch (e) {
+    console.warn('Could not say it was left', e);
+  }
+}
+
+/** The host ends a table, for everyone: it's deleted from the server. It stays on this phone, as a table of their own. */
+export async function endOnline(id: string) {
+  const room = records()[id]?.room;
+  if (!room) return;
+  await signIn();
+  try {
+    const { items } = await call<{ items: ServerItem[] }>('online_pull', { room_id: room, since: 0 });
+    const pictures = [...picturesIn(items)].map((p) => `${room}/${p}`);
+    for (let i = 0; i < pictures.length; i += LINKS) {
+      const { error } = await server().storage.from(BUCKET).remove(pictures.slice(i, i + LINKS));
+      if (error) throw error;
+    }
+    await call('online_end', { room_id: room });
+  } catch (e) {
+    if (!isGone(e)) throw e;
+  }
+  uploaded.delete(room);
+  forget(id);
+}
+
+/** It's closed already (see OnlineState.closed): off this phone, if it's a guest's. */
+export function putAway(id: string) {
+  if (isGuestTable(id)) return void leaveOnline(id);
+  forget(id);
+}
+
+/** Whether the server's answer means this player isn't in the room (any more). */
+const isGone = (e: unknown) => /not in this room|not the host/.test((e as { message?: string } | null)?.message ?? '');
+
+/** The seats taken at a table. */
+export const seatsTaken = (id: string) => call<number[]>('online_seats', { room_id: records()[id]?.room });
+/** The host removes a player. */
+export const removePlayer = (id: string, seat: number) => call('online_remove', { room_id: records()[id]?.room, gone_seat: seat });
+
+/** Not opened for this long, a table's downloaded pictures are deleted, to save room (opened again, they come again). */
+const CLEAR_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** As the app opens: tables since deleted are let go of, and pictures not used for a long while are deleted. */
+export function tidyOnline() {
+  const tables = new Set(sandboxes().map((t) => t.id));
+  for (const [id, r] of Object.entries(records())) {
+    // (No tables at all: more likely they couldn't be read.)
+    if (!tables.has(id)) {
+      if (tables.size) forget(id);
+    } else if (r.openedAt && Date.now() - r.openedAt > CLEAR_MS) dropPictures(id, usedBut);
+  }
+}
+
+/** Fetches pictures a table needs, if it's online. */
+export async function fetchPictures(id: string, paths: string[]) {
+  const room = records()[id]?.room;
+  if (!room) return;
+  await signIn();
+  await download(room, paths, (came) => picturesCame(id, came));
 }
 
 // ---- The online table that's open ----
@@ -276,10 +385,14 @@ const open = new Map<string, RoomSync>();
 const CHECK_MS = 5000;
 /** After failing to connect, tried again this much later. */
 const RETRY_MS = 3000;
+/** Out of the app this long, others' moves since are played back on returning. */
+const AWAY_MS = 5000;
 
 /** Keeps an online table in step while it's open. Returns what stops it. */
 export function openOnline(id: string): () => void {
   let stopped = false;
+  /** The player's just come to it (or back to the app): what's happened since is played back. */
+  let returning = true;
   const stops: (() => void)[] = [];
   const stop = () => {
     stopped = true;
@@ -292,13 +405,14 @@ export function openOnline(id: string): () => void {
     try {
       await signIn();
       // Joined afresh each time: the same seat if it's still this player's.
-      const got = await call<{ id: string; code: string; seat: number; full?: boolean } | null>('online_join', { room_code: record.code });
+      const got = await call<Joined | null>('online_join', { room_code: record.code });
       if (stopped) return;
-      if (!got || got.full) {
-        setState(id, { status: 'connecting', notice: got ? 'This table is full' : 'This table is no longer online' });
+      if (!got || got.full || got.removed) {
+        setState(id, { status: 'connecting', closed: !got ? 'This table has ended' : got.full ? 'This table is full' : 'You were removed from this table' });
         return;
       }
-      keepRecord(id, { room: got.id, code: got.code, seat: got.seat });
+      keepRecord(id, { room: got.id, code: got.code, seat: got.seat, host: got.host, openedAt: Date.now() });
+      setState(id, { closed: undefined });
       follow(got.id);
     } catch (e) {
       console.warn('Could not connect', e);
@@ -307,14 +421,40 @@ export function openOnline(id: string): () => void {
   };
 
   const follow = (room: string) => {
+    /** Moves made since this was last seen, to play back as they're shown. */
+    let missed: Move[] = [];
+    /** Not in the room any more: it was ended, or they were removed. */
+    const gone = () => {
+      stops.splice(0).forEach((fn) => fn());
+      void connect();
+    };
+    const keepPlace = () => {
+      const record = records()[id];
+      if (record?.room === room && sync.ready && record.rev !== sync.revision) saveOnline({ ...records(), [id]: { ...record, rev: sync.revision } });
+    };
     const sync: RoomSync = new RoomSync(
       {
         push: (changes: Change[]) => call<number | null>('online_push', { room_id: room, changes }),
-        pull: (since: number) => call<{ rev: number; items: ServerItem[] }>('online_pull', { room_id: room, since }),
+        pull: async (since: number) => {
+          try {
+            const seen = sync.ready ? sync.revision : records()[id]?.rev;
+            if (returning && seen !== undefined) missed = await call<Move[]>('online_history', { room_id: room, since: seen });
+            const got = await call<{ rev: number; items: ServerItem[] }>('online_pull', { room_id: room, since });
+            // (Just those that are in what's been got.)
+            missed = missed.filter((m) => m.rev <= got.rev);
+            return got;
+          } catch (e) {
+            if (isGone(e) && !stopped) gone();
+            throw e;
+          }
+        },
         beforePush: (changes) => upload(room, picturesIn(changes)),
         beforeShow: async (items) => {
-          await download(room, picturesIn(items));
-          for (const it of items) if (it.key.startsWith('d:')) addDeck(it.value);
+          // Decks' pictures come as they're needed (see picturesNeeded); they're all on the server already.
+          const decks = items.filter((it) => it.key.startsWith('d:'));
+          for (const p of picturesIn(decks)) uploadedIn(room).add(p);
+          await download(room, picturesIn(items.filter((it) => !decks.includes(it))), (came) => picturesCame(id, came));
+          for (const it of decks) addDeck(id, it.value);
         },
       },
       {
@@ -333,13 +473,19 @@ export function openOnline(id: string): () => void {
           if (!turnedDown && !diff(toItems(t), toItems(next)).length) return;
           // Nothing's news on a table only just joined.
           const empty = !t.stacks.length && !t.pieces?.length && t.hands.every((h) => !h.length);
-          const changes = turnedDown || empty ? null : whatChanged(t, next);
+          // Back after others' moves: they're played one by one, instead of all shown at once.
+          const replay = empty || turnedDown ? null : replayOf(next, items, missed, was.seat);
+          const changes = turnedDown || empty || replay ? null : whatChanged(t, next);
           const by = items.by;
           // (Whose it was isn't known for something of ours: someone else's, then.)
           const seat = typeof by === 'number' && by !== was.seat ? by : was.seat === 0 ? 1 : 0;
           // What to show first, then the table: it can reach the screen a moment before what's set after it.
-          setState(id, { remote: was.remote + 1, ...(changes?.changed.length ? { news: { ...changes, seat, stamp: Date.now() } } : {}) });
+          setState(id, { remote: was.remote + 1, ...(replay ? { replay } : {}), ...(changes?.changed.length ? { news: { ...changes, seat, stamp: Date.now() } } : {}) });
           updateSandbox(next);
+        },
+        onCaughtUp: () => {
+          missed = [];
+          returning = false;
         },
         onConflict: () => {
           haptics.warn();
@@ -354,17 +500,29 @@ export function openOnline(id: string): () => void {
     open.set(id, sync);
     const channel = server()
       .channel(`online:${room}`, { config: { private: true } })
-      .on('broadcast', { event: 'changed' }, () => void sync.pull())
+      .on('broadcast', { event: 'changed' }, () => check())
       .subscribe((s) => {
-        if (s === 'SUBSCRIBED') void sync.pull();
+        if (s === 'SUBSCRIBED') check();
       });
-    const timer = setInterval(() => void sync.pull(), CHECK_MS);
+    // (Not while the app's out of sight: what's done meanwhile is shown when it's back.)
+    const check = () => {
+      if (AppState.currentState === 'active') void sync.pull();
+    };
+    const timer = setInterval(check, CHECK_MS);
+    let leftAt = 0;
     const back = AppState.addEventListener('change', (s) => {
-      if (s !== 'active') return void server().auth.stopAutoRefresh();
+      if (s !== 'active') {
+        leftAt ||= Date.now();
+        keepPlace();
+        return void server().auth.stopAutoRefresh();
+      }
+      if (leftAt && Date.now() - leftAt > AWAY_MS) returning = true;
+      leftAt = 0;
       void server().auth.startAutoRefresh();
       void sync.pull();
     });
     stops.push(() => {
+      keepPlace();
       sync.close();
       if (open.get(id) === sync) open.delete(id);
       clearInterval(timer);
@@ -401,6 +559,23 @@ export function endTurn(id: string) {
   if (!open.get(id)?.edit({}, { turn })) return say(id, 'Still connecting');
   haptics.tick();
   setState(id, { turn });
+}
+
+/** Plays back the last moves others made. */
+export async function replayOnline(id: string) {
+  const sync = open.get(id);
+  const state = states.get(id);
+  const t = sandboxes().find((x) => x.id === id);
+  if (!sync?.ready || !state || !t) return;
+  try {
+    const moves = await call<Move[]>('online_history', { room_id: state.room, since: 0 });
+    const replay = replayOf(t, sync.view(), moves, state.seat, true);
+    if (replay) setState(id, { replay });
+    else say(id, 'Nothing to replay');
+  } catch (e) {
+    console.warn('Could not replay', e);
+    say(id, 'Couldn’t replay');
+  }
 }
 
 /** Others' moves wait while something's being carried on this phone. */

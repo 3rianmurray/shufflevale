@@ -189,8 +189,7 @@ test('moves made with no signal go once it’s back', async () => {
   const { me, you } = await game();
   me.fail = 2;
   me.move(slide('b', 500));
-  await settle();
-  await settle();
+  for (let i = 0; i < 6; i++) await settle();
   await you.sync.pull();
   assert.equal(you.table.stacks.find((s) => s.id === 'b')?.x, 500);
 });

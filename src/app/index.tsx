@@ -8,8 +8,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActionSheet } from '../components/ActionSheet';
 import { Button } from '../components/Button';
 import { CardView } from '../components/CardView';
-import { askToJoin } from '../components/Online';
+import { askToJoin, confirmEnd, confirmLeave } from '../components/Online';
 import { ONLINE } from '../lib/online/config';
+import { isGuestTable, isOnlineTable } from '../lib/online/room';
 import { LIFT_HOLD_MS, ReorderableList } from '../components/ReorderableList';
 import { SwipeRow } from '../components/SwipeRow';
 import type { SwipeSide } from '../components/SwipeRow';
@@ -114,7 +115,7 @@ export default function HomeScreen() {
   }, []);
 
   /** A copy of a table, just after it (the Playground's too: a copy is an ordinary table). */
-  const duplicateTable = (id: string) => duplicateSandbox(id);
+  const duplicateTable = (id: string) => (isGuestTable(id) ? undefined : duplicateSandbox(id));
   /** Duplicating or deleting from a menu: after a couple of times, the tip that swiping a row does it quicker. */
   const swipeTipSoon = () => offerTipAfterUses('home-swipe', 2, 1200);
 
@@ -250,7 +251,7 @@ export default function HomeScreen() {
    * Playing Cards deck still goes if a table of the player's uses it.
    */
   const backupContents = (): FileContents => {
-    const own = sandboxes.filter((t) => !isExampleTable(t.id));
+    const own = sandboxes.filter((t) => !isExampleTable(t.id) && !isGuestTable(t.id));
     const used = new Set(own.flatMap((t) => [...deckIdsOn(t)]));
     return everythingFile(
       decks.filter((d) => !isExampleDeck(d) || used.has(d.id)),
@@ -473,6 +474,9 @@ export default function HomeScreen() {
   // Tables (sandboxes in the code, once called Free Play): big open tables to bring decks onto, Tabletop Simulator style.
   const confirmDeleteSandbox = (id: string, name: string) => {
     haptics.warn();
+    // Online: a guest leaves it; the host ends it for everyone.
+    if (isGuestTable(id)) return confirmLeave(id, name, closeRows);
+    if (ONLINE && isOnlineTable(id)) return confirmEnd(id, name, () => deleteSandbox(id), closeRows);
     Alert.alert(`Delete "${name}"?`, 'Its decks are kept; just this table goes.', [
       { text: 'Cancel', style: 'cancel', onPress: closeRows },
       { text: 'Delete', style: 'destructive', onPress: () => deleteSandbox(id) },
@@ -503,13 +507,14 @@ export default function HomeScreen() {
               accessibilityHint="Shows the table's options."
               {...rowActions([
                 { name: 'play', label: 'Play', run: open },
-                { name: 'duplicate', label: 'Duplicate', run: () => duplicateTable(t.id) },
-                { name: 'delete', label: 'Delete', run: () => confirmDeleteSandbox(t.id, t.name) },
+                ...(isGuestTable(t.id) ? [] : [{ name: 'duplicate', label: 'Duplicate', run: () => duplicateTable(t.id) }]),
+                { name: 'delete', label: isGuestTable(t.id) ? 'Leave' : 'Delete', run: () => confirmDeleteSandbox(t.id, t.name) },
               ])}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.name} numberOfLines={1}>
                   {t.name}
                 </Text>
+                {ONLINE && isOnlineTable(t.id) ? <Text style={styles.meta}>{isGuestTable(t.id) ? 'Online · joined' : 'Online · host'}</Text> : null}
                 {isPlayground(t.id) ? (
                   <Text style={styles.meta} numberOfLines={1}>
                     Every component, ready to try.
@@ -532,7 +537,7 @@ export default function HomeScreen() {
     ) : (
       <SwipeRow
         style={indent}
-        {...swipe(`table:${t.id}`, () => confirmDeleteSandbox(t.id, t.name), () => {
+        {...swipe(`table:${t.id}`, () => confirmDeleteSandbox(t.id, t.name), isGuestTable(t.id) ? undefined : () => {
           closeRows();
           if (duplicateTable(t.id)) haptics.success();
         })}>
@@ -893,7 +898,7 @@ export default function HomeScreen() {
           menuTable
             ? [
                 { label: 'Play', onPress: () => router.push({ pathname: '/sandbox/[id]', params: { id: menuTable.id } }) },
-                ...(Platform.OS === 'ios'
+                ...(Platform.OS === 'ios' && !isOnlineTable(menuTable.id)
                   ? [
                       {
                         label: 'Rename',
@@ -902,13 +907,17 @@ export default function HomeScreen() {
                       },
                     ]
                   : []),
-                {
-                  label: 'Duplicate',
-                  onPress: () => {
-                    duplicateTable(menuTable.id);
-                    swipeTipSoon();
-                  },
-                },
+                ...(isGuestTable(menuTable.id)
+                  ? []
+                  : [
+                      {
+                        label: 'Duplicate',
+                        onPress: () => {
+                          duplicateTable(menuTable.id);
+                          swipeTipSoon();
+                        },
+                      },
+                    ]),
                 // Solitaire and the Playground: back as they first were.
                 ...(isExampleTable(menuTable.id)
                   ? [{ label: resetExampleLabel(menuTable.id), opensModal: true, onPress: () => examples.confirmResetTable(menuTable) }]
@@ -916,9 +925,9 @@ export default function HomeScreen() {
                 // Replaced from a file: the table as it was before, back.
                 ...(previousOf(tableSlot(menuTable.id)) ? [{ label: 'Restore previous version', opensModal: true, onPress: () => confirmRestoreTable(menuTable.id) }] : []),
                 // The table as it lies, with the decks its cards come from.
-                ...fileActions('table', () => tableFile(menuTable, decks), true),
+                ...(isGuestTable(menuTable.id) ? [] : fileActions('table', () => tableFile(menuTable, decks), true)),
                 {
-                  label: 'Delete',
+                  label: isGuestTable(menuTable.id) ? 'Leave table' : 'Delete',
                   destructive: true,
                   opensModal: true,
                   groupStart: true,
