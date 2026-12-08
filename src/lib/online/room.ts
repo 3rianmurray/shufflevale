@@ -485,6 +485,8 @@ const RETRY_MS = 3000;
 const ENDED_TIMES = 3;
 /** Out of the app this long, others' moves since are played back on returning. */
 const AWAY_MS = 5000;
+/** Others' moves, seen as they're made, are played back together unless there's this long between them. */
+const RUN_MS = 10000;
 /** Till then nothing can be done, but for no longer than this. */
 const RETURN_MS = 6000;
 
@@ -530,6 +532,9 @@ export function openOnline(id: string): () => void {
   const follow = (room: string) => {
     /** Moves made since this was last seen, to play back as they're shown. */
     let missed: Move[] = [];
+    /** The revision this had caught up to before the latest news, and when others last moved something. */
+    let before: number | undefined;
+    let movedAt = 0;
     /** Not in the room any more: it was ended, or they were removed. */
     const gone = () => {
       stops.splice(0).forEach((fn) => fn());
@@ -545,6 +550,7 @@ export function openOnline(id: string): () => void {
         pull: async (since: number) => {
           try {
             const seen = sync.ready ? sync.revision : records()[id]?.rev;
+            before = seen;
             if (returning && seen !== undefined) missed = await call<Move[]>('online_history', { room_id: room, since: seen });
             const got = await call<{ rev: number; items: ServerItem[] }>('online_pull', { room_id: room, since });
             // (Just those that are in what's been got.)
@@ -583,6 +589,12 @@ export function openOnline(id: string): () => void {
           const empty = !t.stacks.length && !t.pieces?.length && t.hands.every((h) => !h.length);
           // Back after others' moves: they're played one by one, instead of all shown at once.
           const replay = empty || turnedDown ? null : replayOf(next, items, missed, was.seat);
+          // Replay's from here: all that's been missed, or a new run of moves.
+          if (!turnedDown && !empty && whatChanged(t, next).changed.length) {
+            const record = records()[id];
+            if (record && before !== undefined && (returning || Date.now() - movedAt > RUN_MS)) saveOnline({ ...records(), [id]: { ...record, replayFrom: before } });
+            movedAt = Date.now();
+          }
           const by = items.by;
           // (Whose it was isn't known for something of ours: someone else's, then.)
           const seat = typeof by === 'number' && by !== was.seat ? by : was.seat === 0 ? 1 : 0;
@@ -737,15 +749,16 @@ export function sendLive(id: string, live: Live) {
   if (channel?.state === 'joined') void channel.send({ type: 'broadcast', event: 'live', payload: { ...live, seat } });
 }
 
-/** Plays back the last moves others made. */
+/** Plays back the last moves others made: all those made while this player was away, or else their latest run. */
 export async function replayOnline(id: string) {
   const sync = open.get(id);
   const state = states.get(id);
   const t = sandboxes().find((x) => x.id === id);
   if (!sync?.ready || !state || !t) return;
   try {
-    const moves = await call<Move[]>('online_history', { room_id: state.room, since: 0 });
-    const replay = replayOf(t, sync.view(), moves, state.seat, true);
+    const from = records()[id]?.replayFrom;
+    const moves = await call<Move[]>('online_history', { room_id: state.room, since: from ?? 0 });
+    const replay = replayOf(t, sync.view(), moves, state.seat, from === undefined);
     // (Not if they've picked something up meanwhile.)
     if (sync.isPaused) return;
     if (replay) setState(id, { replay });
