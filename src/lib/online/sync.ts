@@ -166,6 +166,11 @@ export class RoomSync {
     return this.rev;
   }
 
+  /** Whether something's being carried here (see pause). */
+  get isPaused() {
+    return this.paused;
+  }
+
   /** The table's items as they should show: the server's, with our own moves on top. */
   view(): Items {
     const items = { ...this.known };

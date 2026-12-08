@@ -5380,13 +5380,19 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     if (!replay) return;
     const timers: ReturnType<typeof setTimeout>[] = [];
     const later = (fn: () => void, ms: number) => timers.push(setTimeout(fn, ms));
+    // Whatever's open is put away at once.
+    if (replay.step < 0) {
+      later(() => {
+        setMenu(null);
+        setSelected([]);
+        endSearch();
+        setZoomed(null);
+        setTrashOpen(false);
+        setAddingCards(false);
+      }, 0);
+    }
     later(
       () => {
-        if (replay.step < 0) {
-          setMenu(null);
-          setSelected([]);
-          endSearch();
-        }
         const next = replay.frames[replay.step + 1];
         if (!next) return setReplay(null);
         const show = () => {
@@ -5441,6 +5447,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       title: table.name,
       canUndo: history.length > 0,
       busy: carrying || !!replay,
+      replaying: !!replay,
       undo: () => latestUndo.get()(),
       redo: () => latestRedo.get()(),
       canRedo: future.length > 0,
@@ -6352,9 +6359,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           toTable={(x, y) => toTable(readCamera(), x, y)}
         />
       ) : null}
-      {/* While others' moves are played back, the table's only watched. */}
+      {/*
+        While others' moves are played back, the table's only watched: this takes every touch. (Kept a real view: an
+        empty one's left out, and touches go through to the table.)
+      */}
       {replay ? (
-        <View style={StyleSheet.absoluteFill}>
+        <View style={StyleSheet.absoluteFill} collapsable={false} pointerEvents="auto" onStartShouldSetResponder={() => true} accessibilityViewIsModal>
           <Pressable
             onPress={() => {
               // What's left of it is marked instead.

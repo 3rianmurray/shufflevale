@@ -15,6 +15,8 @@ export interface TableControls {
   canUndo: boolean;
   /** Cards are being dragged: then nothing in the bar does anything. */
   busy: boolean;
+  /** Others' moves are being played back (online): nothing can be done till that's over. */
+  replaying?: boolean;
   undo: () => void;
   /** Redo, for tables that have it: the undone change made again. */
   redo?: () => void;

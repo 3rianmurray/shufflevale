@@ -47,8 +47,11 @@ export function OnlineBridge() {
   return null;
 }
 
-/** Over an online table: something to say, or why it can't be played (yet). Keeps it in step while it's shown. */
-export function OnlineStatus({ id }: { id: string }) {
+/**
+ * Over an online table: something to say, or why it can't be played (yet). Keeps it in step while it's shown. While
+ * others' moves are `replaying`, there's nothing in it to tap.
+ */
+export function OnlineStatus({ id, replaying }: { id: string; replaying: boolean }) {
   const online = useOnline(id);
   const table = useSandbox(id);
   const insets = useSafeAreaInsets();
@@ -62,7 +65,7 @@ export function OnlineStatus({ id }: { id: string }) {
   if (!online) return null;
   const connecting = online.status === 'connecting';
   const text = online.closed ?? online.notice ?? (connecting ? 'Connecting…' : null);
-  const myTurn = !connecting && !online.closed && !!table && whoseTurn(online, table) === online.seat;
+  const myTurn = !connecting && !replaying && !online.closed && !!table && whoseTurn(online, table) === online.seat;
   if (!text && !myTurn) return null;
   return (
     // Till it's caught up, it takes every touch (but not the top bar's, which is over it).

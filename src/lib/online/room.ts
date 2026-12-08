@@ -443,6 +443,8 @@ const SEATS_MS = 4000;
 const RETRY_MS = 3000;
 /** Out of the app this long, others' moves since are played back on returning. */
 const AWAY_MS = 5000;
+/** Till then nothing can be done, but for no longer than this. */
+const RETURN_MS = 6000;
 
 /** Keeps an online table in step while it's open. Returns what stops it. */
 export function openOnline(id: string): () => void {
@@ -587,7 +589,14 @@ export function openOnline(id: string): () => void {
         keepPlace();
         return void server().auth.stopAutoRefresh();
       }
-      if (leftAt && Date.now() - leftAt > AWAY_MS) returning = true;
+      if (leftAt && Date.now() - leftAt > AWAY_MS) {
+        returning = true;
+        // Nothing's done here till what others did is known, and played back.
+        if (sync.ready) {
+          setState(id, { status: 'connecting' });
+          setTimeout(() => open.get(id) === sync && states.get(id)?.status === 'connecting' && setState(id, { status: 'offline' }), RETURN_MS);
+        }
+      }
       leftAt = 0;
       if (channel.state === 'joined') void channel.track({});
       void server().auth.startAutoRefresh();
@@ -671,6 +680,8 @@ export async function replayOnline(id: string) {
   try {
     const moves = await call<Move[]>('online_history', { room_id: state.room, since: 0 });
     const replay = replayOf(t, sync.view(), moves, state.seat, true);
+    // (Not if they've picked something up meanwhile.)
+    if (sync.isPaused) return;
     if (replay) setState(id, { replay });
     else say(id, 'Nothing to replay');
   } catch (e) {
