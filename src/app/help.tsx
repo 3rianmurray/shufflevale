@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '../components/Button';
@@ -96,9 +96,16 @@ const TIPS: { title: string; tips: [string, string][] }[] = [
     ],
   },
 ];
+
+const IS_PAD = Platform.OS === 'ios' && Platform.isPad;
+/** The iPad window's width at most (Shufflevale Pro's), and the room kept above and below it. */
+const WINDOW_WIDTH = 600;
+const WINDOW_ROOM = 24;
+
 /** Help: the walkthrough again, the app's examples back, and every gesture and tip. */
 export default function HelpScreen() {
   const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
   const { confirmRestore } = useExamples();
 
   const replayTutorial = () => {
@@ -107,9 +114,8 @@ export default function HelpScreen() {
     startTour();
   };
 
-
-  return (
-    <ScrollView style={styles.screen} contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}>
+  const body = (
+    <>
       <View style={styles.actions}>
         <Button label="Replay the Tutorial" variant="primary" onPress={replayTutorial} />
         <Button label="Restore Examples" onPress={confirmRestore} />
@@ -128,6 +134,38 @@ export default function HelpScreen() {
           ))}
         </View>
       ))}
+    </>
+  );
+
+  // On iPad: a window in the middle of the screen, like Shufflevale Pro and About. A tap outside it closes it.
+  if (IS_PAD) {
+    return (
+      <View style={styles.backdrop}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Close" />
+        <View style={[styles.window, { width: Math.min(WINDOW_WIDTH, width - 48), maxHeight: height - insets.top - insets.bottom - WINDOW_ROOM * 2 }]}>
+          {/* Above what scrolls, so Close is always in sight. */}
+          <View style={styles.bar}>
+            <Text style={styles.title}>Help</Text>
+            <Pressable
+              onPress={() => router.back()}
+              hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+              style={({ pressed }) => [styles.close, pressed && { opacity: 0.6 }]}>
+              <Text style={styles.closeText}>Close</Text>
+            </Pressable>
+          </View>
+          <ScrollView style={styles.windowScroll} contentContainerStyle={[styles.content, styles.windowContent]}>
+            {body}
+          </ScrollView>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView style={styles.screen} contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}>
+      {body}
     </ScrollView>
   );
 }
@@ -135,6 +173,22 @@ export default function HelpScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 16, gap: 16 },
+  // iPad: the screen dimmed behind the window, which sits in the middle (as for Pro).
+  backdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.5)' },
+  window: {
+    backgroundColor: colors.bg,
+    borderRadius: 24,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.25)',
+    overflow: 'hidden',
+  },
+  bar: { alignItems: 'center', justifyContent: 'center', paddingVertical: 16 },
+  title: { color: colors.text, fontSize: 17, fontWeight: '600' },
+  close: { position: 'absolute', top: 16, right: 18 },
+  closeText: { color: colors.accent, fontSize: 17, fontWeight: '600' },
+  // Only as tall as what's in it (up to the window's most).
+  windowScroll: { flexGrow: 0, flexShrink: 1 },
+  windowContent: { paddingHorizontal: 24, paddingTop: 4, paddingBottom: 24 },
   actions: { gap: 10 },
   note: { color: colors.textMuted, fontSize: 13 },
   heading: { color: colors.text, fontSize: 22, fontWeight: '700', marginTop: 8 },

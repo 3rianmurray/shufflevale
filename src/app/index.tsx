@@ -125,8 +125,8 @@ export default function HomeScreen() {
   const [tableMenu, setTableMenu] = useState<string | null>(null);
   /** The app's menu (••• at the top): files and the examples. */
   const [appMenuOpen, setAppMenuOpen] = useState(false);
-  /** The menu is closing (at once) for Pro, or on iPad About, to come up over the screen. */
-  const [leavingFor, setLeavingFor] = useState<'pro' | 'about' | null>(null);
+  /** The menu is closing (at once) for Pro, or on iPad Help or About, to come up over the screen. */
+  const [leavingFor, setLeavingFor] = useState<'pro' | 'help' | 'about' | null>(null);
   /**
    * The row swiped open (`deck:…`, `group:…` or `session:…`) and which of its buttons is showing: Delete on
    * the right, or a deck's Duplicate on the left. One at a time.
@@ -758,14 +758,14 @@ export default function HomeScreen() {
         // On iPad it drops from the top right corner, under the three lines; on iPhone, a sheet from the bottom.
         place={Platform.OS === 'ios' && Platform.isPad ? { kind: 'drop', corner: 'right' } : undefined}
         onClose={() => setAppMenuOpen(false)}
-        // For Pro (and About, on iPad): the menu goes at once, and the window comes up once it has gone (iOS shows one
+        // For Pro (and Help and About, on iPad): the menu goes at once, and the window comes up once it has gone (iOS shows one
         // modal at a time).
         closeInstantly={!!leavingFor}
         afterClose={() => {
           if (!leavingFor) return;
           setLeavingFor(null);
           if (leavingFor === 'pro') openPro();
-          else router.push('/about');
+          else router.push(leavingFor === 'help' ? '/help' : '/about');
         }}
         // Shufflevale Pro, set apart at the top: gold-edged, with what's left of the free version's cards.
         banner={
@@ -793,7 +793,13 @@ export default function HomeScreen() {
         actions={[
           ...(ONLINE ? [{ label: 'Join online table', opensModal: true, onPress: askToJoin }] : []),
           // Learning the app (and its examples); files (part of Pro, tagged until it's unlocked); about the app.
-          { label: 'Help', onPress: () => router.push('/help') },
+          // (On iPad it's a window over the screen, so the menu goes at once first, as for Pro.)
+          Platform.OS === 'ios' && Platform.isPad
+            ? { label: 'Help', keepsOpen: true, onPress: () => {
+                setLeavingFor('help');
+                setAppMenuOpen(false);
+              } }
+            : { label: 'Help', onPress: () => router.push('/help') },
           // Tips (now and then, the first times things are used): all of them again, or off (or on).
           { label: 'Show tips again', onPress: () => {
             resetTips();
@@ -821,7 +827,7 @@ export default function HomeScreen() {
               ]
             : []),
           // The version running (down to the update), and where to get help.
-          // (On iPad it's a window over the screen, so the menu goes at once first, as for Pro.)
+          // (On iPad, a window as well.)
           Platform.OS === 'ios' && Platform.isPad
             ? { label: 'About Shufflevale', groupStart: true, keepsOpen: true, onPress: () => {
                 setLeavingFor('about');
