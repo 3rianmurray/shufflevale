@@ -46,11 +46,31 @@ test('my own moves aren’t steps, but are there', () => {
   assert.equal(r?.frames[1].table.pieces?.[0].value, 9);
 });
 
-test('the last run: what others did since my move before it, not after', () => {
-  const { now, moves, table } = played([YOU, slide(10)], [ME, slide(20)], [YOU, slide(30)], [YOU, slide(40)], [ME, slide(50)]);
-  const r = replayOf(table, now, moves, ME, true);
-  assert.equal(r?.start.stacks[0].x, 20);
-  assert.deepEqual(xs(r), [30, 40]);
+/** The moves, each made at a time (in seconds). */
+const timed = (moves: Move[], ...seconds: number[]) => moves.map((m, i) => ({ ...m, at: seconds[i] * 1000 }));
+const THEM = 2;
+
+test('the latest: the last ten seconds, up to the last move others made, whoever’s they are', () => {
+  const { now, moves, table } = played([YOU, slide(10)], [THEM, slide(20)], [YOU, slide(30)], [THEM, slide(40)], [ME, slide(50)]);
+  const r = replayOf(table, now, timed(moves, 0, 8, 12, 17, 60), ME, { kind: 'latest' });
+  // (However busy it's been: no pause is waited for.)
+  assert.equal(r?.start.stacks[0].x, 10);
+  assert.deepEqual(xs(r), [20, 30, 40]);
+  assert.deepEqual(r?.frames.map((f) => f.seat), [THEM, YOU, THEM]);
+});
+
+test('the latest after a pause is just the last thing', () => {
+  const { now, moves, table } = played([YOU, slide(10)], [YOU, slide(20)], [YOU, slide(30)]);
+  assert.deepEqual(xs(replayOf(table, now, timed(moves, 0, 5, 16), ME, { kind: 'latest' })), [30]);
+});
+
+test('one player’s last run: theirs alone, back to a pause of theirs', () => {
+  const { now, moves, table } = played([YOU, slide(10)], [YOU, slide(20)], [THEM, count(4)], [YOU, slide(30)], [THEM, count(5)]);
+  const r = replayOf(table, now, timed(moves, 0, 20, 25, 29, 60), ME, { kind: 'run', seat: YOU });
+  assert.deepEqual(xs(r), [20, 30]);
+  // What the other did meanwhile is there, but isn't a step.
+  assert.equal(r?.frames[1].table.pieces?.[0].value, 4);
+  assert.equal(replayOf(table, now, timed(moves, 0, 20, 25, 29, 60), ME, { kind: 'run', seat: 3 }), null);
 });
 
 test('a counter counted up and up is one step; something taken off the table is one, where it was', () => {
@@ -70,7 +90,7 @@ test('a coin flipped again and again is a step each time', () => {
 test('nothing to see: only mine, only a setting, or nothing', () => {
   for (const p of [played(), played([ME, slide(3)]), played([YOU, (t) => ({ ...t, background: 'x' })])]) {
     assert.equal(replayOf(p.table, p.now, p.moves, ME), null);
-    assert.equal(replayOf(p.table, p.now, p.moves, ME, true), null);
+    assert.equal(replayOf(p.table, p.now, p.moves, ME, { kind: 'latest' }), null);
   }
 });
 

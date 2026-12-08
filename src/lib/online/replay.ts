@@ -12,7 +12,18 @@ export interface Move {
   rev: number;
   seat: number;
   changes: { key: string; was: unknown; now: unknown }[];
+  /** When it was made. */
+  at?: number;
 }
+
+/**
+ * Which moves to play, if not all of them: the `latest` (those in the last few seconds up to the last one made), or one
+ * player's last `run` (those with no long pause between them).
+ */
+export type Pick = { kind: 'latest' } | { kind: 'run'; seat: number };
+
+/** How long that is, for both. */
+const PICK_MS = 10000;
 
 /** One step of a replay: the table once it's made, what it changed, and whose it was. */
 export interface Frame {
@@ -41,10 +52,10 @@ function put(items: Items, moves: Move['changes'], side: 'was' | 'now'): Items {
 
 /**
  * Others' moves, to play back on this player's table: `now` is the room's items as they are, `moves` all those made
- * from some time up to then, oldest first. Just the last run of others' moves (up to this player's own after it), if
- * `lastRun`. This player's own are made along the way, but aren't steps. Null if there's nothing to see.
+ * from some time up to then, oldest first. Just some of them, if `pick`. This player's own (and any not picked) are
+ * made along the way, but aren't steps. Null if there's nothing to see.
  */
-export function replayOf(local: SandboxTable, now: Items, moves: Move[], seat: number, lastRun = false): Replay | null {
+export function replayOf(local: SandboxTable, now: Items, moves: Move[], seat: number, pick?: Pick): Replay | null {
   // Back to how it was before each move.
   const before: Items[] = [];
   let items = now;
@@ -62,20 +73,19 @@ export function replayOf(local: SandboxTable, now: Items, moves: Move[], seat: n
   };
   const shown = moves.map((_, i) => whatChanged(tableOf(before[i]), tableOf(after(i))));
 
-  let from = 0;
-  let to = moves.length;
-  if (lastRun) {
-    const seen = (i: number, mine: boolean) => shown[i].changed.length > 0 && (moves[i].seat === seat) === mine;
-    while (to > 0 && !seen(to - 1, false)) to -= 1;
-    from = to;
-    while (from > 0 && !seen(from - 1, true)) from -= 1;
+  // The steps: others' moves there's something to see of.
+  let steps = moves.flatMap((m, i) => (shown[i].changed.length && m.seat !== seat && (pick?.kind !== 'run' || m.seat === pick.seat) ? [i] : []));
+  const at = (i: number) => moves[i].at ?? 0;
+  if (pick && steps.length) {
+    let from = steps.length - 1;
+    const last = at(steps[from]);
+    while (from > 0 && (pick.kind === 'latest' ? last : at(steps[from])) - at(steps[from - 1]) <= PICK_MS) from -= 1;
+    steps = steps.slice(from);
   }
 
   const frames: Frame[] = [];
-  let first = from;
-  for (let i = from; i < to; i++) {
-    if (!shown[i].changed.length || moves[i].seat === seat) continue;
-    if (!frames.length) first = i;
+  const first = steps[0];
+  for (const i of steps) {
     const frame = { table: tableOf(after(i)), changes: shown[i], seat: moves[i].seat };
     // Something in place changed again and again (a counter counted up): one step.
     const last = frames[frames.length - 1];

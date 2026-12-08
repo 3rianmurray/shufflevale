@@ -109,6 +109,8 @@ export interface ServerItem {
   key: string;
   value: unknown;
   rev: number;
+  /** Whose change it was (their seat), if it's known. */
+  seat?: number | null;
 }
 
 /** How a room reaches the server (and, in tests, a pretend one). */

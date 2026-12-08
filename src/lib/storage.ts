@@ -161,7 +161,7 @@ export interface SavedOnline {
   /** The last revision of it seen on this phone, and when it was last opened. */
   rev?: number;
   openedAt?: number;
-  /** What Replay plays: others' moves since this revision. */
+  /** What Replay plays, if this player's been away: others' moves since this revision. */
   replayFrom?: number;
   /** The seats taken, as last heard; and the name (and seat) this player's hand there was last given by this phone. */
   seats?: number[];

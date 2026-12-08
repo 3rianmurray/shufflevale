@@ -99,6 +99,8 @@ export default function RootLayout() {
           />
           {/* A Shufflevale file opened in the app from elsewhere (see +native-intent). */}
           <Stack.Screen name="open" options={{ title: 'Open File', presentation: 'modal' }} />
+          {/* An invite to an online table: it goes straight on to it. */}
+          <Stack.Screen name="join/[code]" options={{ headerShown: false, animation: 'none' }} />
           <Stack.Screen name="duplicates" options={{ title: 'Duplicate Decks' }} />
           {/* Its own top bar, and sideways swipes there move cards and the camera, not the screen. */}
           <Stack.Screen name="sandbox/[id]" options={{ headerShown: false, gestureEnabled: false }} />

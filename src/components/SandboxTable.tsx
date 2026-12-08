@@ -194,7 +194,7 @@ import { useDraggedAway } from '../lib/online/liveStore';
 import { EDIT_LOCKED, notAllowed } from '../lib/online/rules';
 import { undoMove } from '../lib/online/undo';
 import type { OnlineRules } from '../lib/online/rules';
-import { OnlineHeader, OnlineSettings, changeUsername, confirmEnd, confirmLeave, managePlayers, playOnline } from './Online';
+import { OnlineHeader, OnlineSettings, ReplayPlayers, changeUsername, confirmEnd, confirmLeave, managePlayers, playOnline } from './Online';
 import { LIVE_MS, LiveButton, LiveDrags, LiveOver, STILL_MS } from './OnlineLive';
 import { OnlineMarks, Trail, seatColor } from './OnlineMarks';
 import type { MarkOn } from './OnlineMarks';
@@ -397,6 +397,8 @@ type Menu =
   | { kind: 'table' }
   /** An online table's rules. */
   | { kind: 'settings' }
+  /** Whose last moves to play back, online. */
+  | { kind: 'replay' }
   | { kind: 'addDeck' }
   | { kind: 'color' }
   | { kind: 'selection' }
@@ -595,7 +597,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const [marks, setMarks] = useState<Mark[]>([]);
   /** Others' moves being played back, and the step it's at (-1 before the first). Till it's over, the table's as it was then. */
   const [replaySeen, setReplaySeen] = useState(online?.replay);
-  const [replay, setReplay] = useState<(Replay & { step: number }) | null>(null);
+  const [replay, setReplay] = useState<(Replay & { step: number; endBy?: number }) | null>(null);
   if (online?.replay && online.replay !== replaySeen) {
     setReplaySeen(online.replay);
     setReplay({ ...online.replay, step: -1 });
@@ -606,10 +608,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   if (replay && !online) setReplay(null);
   const stored = replay && saved ? (replay.frames[replay.step]?.table ?? replay.start) : saved;
   if (online?.news && online.news !== newsSeen) {
-    const { changed, seat, stamp } = online.news;
+    const { changed, seat, by, stamp } = online.news;
     setNewsSeen(online.news);
     if (!replay) showTheirs(online.news);
-    setMarks((was) => addMarks(was, changed, seat, stamp));
+    setMarks((was) => changed.reduce((marks, c) => addMarks(marks, [c], by[c.key] ?? seat, stamp), was));
   }
   useEffect(() => {
     if (!slides.length) return;
@@ -4453,6 +4455,13 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         actions: [],
       };
     }
+    if (menu.kind === 'replay' && online) {
+      const pick = (seat: number) => {
+        setMenu(null);
+        void replayOnline(id, seat);
+      };
+      return { title: 'Replay', tiles: [], banner: <ReplayPlayers online={online} table={table} onPick={pick} />, actions: [] };
+    }
     if (menu.kind === 'color') {
       const pick = (background: string) => {
         updateSandbox({ ...table, background });
@@ -5432,7 +5441,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         const next = replay.frames[replay.step + 1];
         if (!next) return setReplay(null);
         const show = () => {
-          setReplay({ ...replay, step: replay.step + 1 });
+          setReplay({ ...replay, step: replay.step + 1, endBy: replay.endBy ?? Date.now() + REPLAY_MOST_MS });
           showTheirs(next.changes);
           setMarks((was) => addMarks(was, next.changes.changed, next.seat, Date.now()));
         };
@@ -5442,9 +5451,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         glideTo(at);
         later(show, ARRIVE_MS + 100);
       },
-      // (A shuffle or a roll's let finish: a spinner takes twice as long.)
-      REPLAY_PAUSE_MS +
-        (replay.step < 0 ? 0 : Math.max(SLIDE_MS, replay.frames[replay.step].changes.flights.length ? FLIGHT_MS + Math.min(replay.frames[replay.step].changes.flights.length, FLY_STAGGER_MAX) * FLY_STAGGER_MS : 0, replay.frames[replay.step].changes.shuffles.length ? RIFFLE_MS + 250 : 0, ...replay.frames[replay.step].changes.rolls.map((r) => (r.kind === 'spinner' ? ROLL_MS * 2 : ROLL_MS)))),
+      // (A shuffle or a roll's let finish: a spinner takes twice as long. Unless there are too many to.)
+      Math.min(replay.endBy ? Math.max(REPLAY_STEP_MS, (replay.endBy - Date.now()) / (replay.frames.length - replay.step)) : Infinity, REPLAY_PAUSE_MS +
+        (replay.step < 0 ? 0 : Math.max(SLIDE_MS, replay.frames[replay.step].changes.flights.length ? FLIGHT_MS + Math.min(replay.frames[replay.step].changes.flights.length, FLY_STAGGER_MAX) * FLY_STAGGER_MS : 0, replay.frames[replay.step].changes.shuffles.length ? RIFFLE_MS + 250 : 0, ...replay.frames[replay.step].changes.rolls.map((r) => (r.kind === 'spinner' ? ROLL_MS * 2 : ROLL_MS))))),
     );
     return () => timers.forEach(clearTimeout);
     // Once for each step.
@@ -5491,7 +5500,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       hidden: !!searching,
       // On an iPhone turned on its side, the tools open from beside the table's name.
       // Its button over the middle of where the panel comes to rest.
-      online: online && { code: online.code, players: playersInOrder(online, table).map((s) => ({ name: playerName(table, s), color: seatColor(s), away: !!online.here && s !== online.seat && !online.here.includes(s), turn: whoseTurn(online, table) === s })), live: online.status === 'online', replay: online.status === 'connecting' ? undefined : () => void replayOnline(id) },
+      online: online && { code: online.code, players: playersInOrder(online, table).map((s) => ({ name: playerName(table, s), color: seatColor(s), away: !!online.here && s !== online.seat && !online.here.includes(s), turn: whoseTurn(online, table) === s })), live: online.status === 'online', replay: online.status === 'connecting' ? undefined : () => void replayOnline(id), replayOne: online.status !== 'connecting' && playersAt(online).length > 2 ? () => { haptics.tick(); setMenu({ kind: 'replay' }); } : undefined },
       tools: sideways ? { open: toolsOpen, toggle: () => latestToggleTools.get()(), centerX: insets.left + TOOLS_W_SIDEWAYS / 2 } : undefined,
     });
     // (Not whenever anything about it online changes.)
@@ -6567,7 +6576,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       />
       {/* The table's menu, and choosing a deck to add. */}
       <ActionSheet
-        visible={!!sheet && (menu?.kind === 'table' || menu?.kind === 'settings' || menu?.kind === 'addDeck' || menu?.kind === 'color' || menu?.kind === 'dieKind' || menu?.kind === 'pieceColor' || menu?.kind === 'components' || menu?.kind === 'addDie' || menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'pieceShape' || menu?.kind === 'addShape' || menu?.kind === 'tokenShape' || menu?.kind === 'tokenThickness' || menu?.kind === 'zoneOpacity' ||menu?.kind === 'scorePlayers' || menu?.kind === 'scoreList' || menu?.kind === 'scoreEntry' || menu?.kind === 'number')}
+        visible={!!sheet && (menu?.kind === 'table' || menu?.kind === 'settings' || menu?.kind === 'replay' || menu?.kind === 'addDeck' || menu?.kind === 'color' || menu?.kind === 'dieKind' || menu?.kind === 'pieceColor' || menu?.kind === 'components' || menu?.kind === 'addDie' || menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'pieceShape' || menu?.kind === 'addShape' || menu?.kind === 'tokenShape' || menu?.kind === 'tokenThickness' || menu?.kind === 'zoneOpacity' ||menu?.kind === 'scorePlayers' || menu?.kind === 'scoreList' || menu?.kind === 'scoreEntry' || menu?.kind === 'number')}
         title={sheet?.title}
         banner={sheet && 'banner' in sheet ? sheet.banner : undefined}
         wideTile={sheet && 'wideTile' in sheet ? sheet.wideTile : undefined}
@@ -6580,7 +6589,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         // The table's settings (and its theme, chosen from them) dropped from the top, by its name, on iPad and iPhone.
         // Every other menu: on iPad a window where the finger was, on iPhone a sheet from the bottom.
         place={
-          menu?.kind === 'table' || menu?.kind === 'color' || menu?.kind === 'settings'
+          menu?.kind === 'table' || menu?.kind === 'color' || menu?.kind === 'settings' || menu?.kind === 'replay'
             ? { kind: 'drop' }
             : IS_PAD
               ? { kind: 'window', at: menuSpot?.at, from: menuSpot?.from, avoid: menuSpot?.from ? windowAvoids : undefined }
@@ -6665,6 +6674,9 @@ const GATHER_MS = 340;
 const SLIDE_MS = 650;
 /** The moment between one move and the next, as they're played back. */
 const REPLAY_PAUSE_MS = 500;
+/** A long replay's hurried, to be over in about this long (but each step's seen this long at least). */
+const REPLAY_MOST_MS = 20000;
+const REPLAY_STEP_MS = 150;
 /** The size of the mark left where something was taken off the table. */
 const GONE_SIZE = 70;
 

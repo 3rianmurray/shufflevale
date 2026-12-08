@@ -29,8 +29,8 @@ export interface TableControls {
    * the middle of where their panel comes to rest (`centerX`, on screen).
    */
   tools?: { open: boolean; toggle: () => void; centerX: number };
-  /** An online table's: the code to join it by, who's playing (and their colors), whether it's connected, and playing back others' last moves (if it can). */
-  online?: { code: string; players: { name: string; color: string; away: boolean; turn: boolean }[]; live: boolean; replay?: () => void };
+  /** An online table's: the code to join it by, who's playing (and their colors), whether it's connected, and playing back others' last moves (if it can; `replayOne` chooses whose, if there are several). */
+  online?: { code: string; players: { name: string; color: string; away: boolean; turn: boolean }[]; live: boolean; replay?: () => void; replayOne?: () => void };
 }
 
 /** Back to the screen before, or home if there isn't one (e.g. the app was reloaded straight onto the table). */
@@ -60,6 +60,7 @@ export function TableTopBar({ controls }: { controls: TableControls | null }) {
       icon={{ ios: 'arrow.counterclockwise', android: 'replay', web: 'replay' }}
       label="Replay the last moves"
       onPress={() => online.replay?.()}
+      onLongPress={online.replayOne}
       disabled={!online.replay || !!controls?.busy}
     />
   ) : null;
@@ -178,19 +179,23 @@ function RoundButton({
   icon,
   label,
   onPress,
+  onLongPress,
   disabled,
 }: {
   icon: SymbolViewProps['name'];
   label: string;
   onPress: () => void;
+  onLongPress?: () => void;
   disabled?: boolean;
 }) {
   return (
     <Pressable
       onPress={onPress}
+      onLongPress={onLongPress}
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityHint={onLongPress ? 'Hold to choose a player' : undefined}
       accessibilityState={{ disabled }}
       hitSlop={8}
       style={({ pressed }) => [styles.glass, styles.round, pressed && styles.pressed, disabled && styles.disabled]}>

@@ -2,13 +2,14 @@
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, Share, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Pressable, Share, StyleSheet, Switch, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { whileBusy } from '../lib/busy';
 import { useDecks } from '../lib/DecksContext';
 import * as haptics from '../lib/haptics';
 import { askName } from '../lib/names';
+import { clearNotifications, startNotifications, wantNotifications } from '../lib/online/notify';
 import {
   changeRules,
   closeToNew,
@@ -45,6 +46,17 @@ export function OnlineBridge() {
   useEffect(() => setOnlineDecks({ decks }), [decks]);
   // Once, as the app opens (after the decks are known, just above).
   useEffect(() => tidyOnline(), []);
+  useEffect(
+    () =>
+      startNotifications((id) => {
+        // (Once the app's ready, if it's only just been opened.)
+        setTimeout(() => {
+          if (router.canDismiss()) router.dismissAll();
+          router.push({ pathname: '/sandbox/[id]', params: { id } });
+        }, 600);
+      }),
+    [],
+  );
   return null;
 }
 
@@ -63,6 +75,18 @@ export function OnlineStatus({ id, replaying }: { id: string; replaying: boolean
   useEffect(() => {
     if (unnamed) changeUsername();
   }, [unnamed]);
+  // Taking turns, they're told when it's theirs, if they like.
+  const turns = !!online && online.status === 'online' && !online.closed && !replaying && !unnamed && !!table?.rules?.turns;
+  useEffect(() => {
+    if (turns) void wantNotifications();
+  }, [turns]);
+  // Looking at it, they needn't be.
+  useEffect(() => {
+    if (!room) return;
+    void clearNotifications(room);
+    const back = AppState.addEventListener('change', (s) => s === 'active' && void clearNotifications(room));
+    return () => back.remove();
+  }, [room]);
   if (!online) return null;
   const connecting = online.status === 'connecting';
   const text = online.closed ?? online.notice ?? (connecting ? 'Connecting…' : null);
@@ -178,7 +202,9 @@ export async function managePlayers(id: string, table: SandboxTable, mySeat: num
   }
 }
 
-const share = (code: string) => void Share.share({ message: `Join my Shufflevale Online table: ${code}` });
+/** An invite to a table: a link that opens the app there (see app/join), and its code. */
+const inviteTo = (code: string) => `Join my Shufflevale Online table: shufflevale-online://join/${code}\n\nTable code: ${code}`;
+const share = (code: string) => void Share.share({ message: inviteTo(code) });
 
 /** At the top of an online table's menu: its code, and sharing it. */
 function OnlineCode({ code }: { code: string }) {
@@ -216,6 +242,24 @@ export function OnlineHeader({ online, table }: { online: OnlineState; table: Sa
           </View>
         ))}
       </View>
+    </View>
+  );
+}
+
+/** Other players, to choose whose last moves to play back. */
+export function ReplayPlayers({ online, table, onPick }: { online: OnlineState; table: SandboxTable; onPick: (seat: number) => void }) {
+  return (
+    <View style={styles.settings}>
+      {playersInOrder(online, table)
+        .filter((seat) => seat !== online.seat)
+        .map((seat) => (
+          <Pressable key={seat} style={({ pressed }) => [styles.player, styles.tall, pressed && styles.pressed]} onPress={() => onPick(seat)} accessibilityRole="button">
+            <View style={[styles.playerDot, { backgroundColor: seatColor(seat) }]} />
+            <Text style={styles.settingText} numberOfLines={1}>
+              {playerName(table, seat)}
+            </Text>
+          </Pressable>
+        ))}
     </View>
   );
 }
@@ -359,19 +403,23 @@ export async function playOnline(table: SandboxTable) {
 /** Asks for a table's code, and joins it. */
 export function askToJoin() {
   if (!username()) return changeUsername(askToJoin);
-  askName('Table code', '', async (code) => {
-    try {
-      const got = await whileBusy('Joining')(() => joinOnline(code));
-      if (got === 'none') Alert.alert('No table with that code');
-      else if (got === 'full') Alert.alert('That table is full');
-      else if (got === 'removed') Alert.alert('You were removed from that table');
-      else if (got === 'closed') Alert.alert('That table isn’t taking new players');
-      else router.push({ pathname: '/sandbox/[id]', params: { id: got.id } });
-    } catch (e) {
-      console.warn('Could not join', e);
-      Alert.alert('Couldn’t join', 'Please try again in a moment.');
-    }
-  });
+  askName('Table code', '', (code) => void joinTable(code));
+}
+
+/** Joins a table by its code, and goes to it. */
+export async function joinTable(code: string) {
+  if (!username()) return changeUsername(() => void joinTable(code));
+  try {
+    const got = await whileBusy('Joining')(() => joinOnline(code));
+    if (got === 'none') Alert.alert('No table with that code');
+    else if (got === 'full') Alert.alert('That table is full');
+    else if (got === 'removed') Alert.alert('You were removed from that table');
+    else if (got === 'closed') Alert.alert('That table isn’t taking new players');
+    else router.push({ pathname: '/sandbox/[id]', params: { id: got.id } });
+  } catch (e) {
+    console.warn('Could not join', e);
+    Alert.alert('Couldn’t join', 'Please try again in a moment.');
+  }
 }
 
 const styles = StyleSheet.create({
@@ -384,6 +432,7 @@ const styles = StyleSheet.create({
   codeLabel: { color: colors.textMuted, fontSize: 12 },
   header: { gap: 10 },
   player: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 38 },
+  tall: { minHeight: 50 },
   away: { opacity: 0.45 },
   playerDot: { width: 14, height: 14, borderRadius: 7 },
   settingGroups: { gap: 14 },
