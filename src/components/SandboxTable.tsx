@@ -224,7 +224,7 @@ import { NumberSlider } from './NumberSlider';
 import { ScaleControl } from './ScaleControl';
 import { RotationControl } from './RotationControl';
 import { CountStepper } from './CountStepper';
-import { CardView, HALF_FLIP_MS, prefersReducedMotion, turnOver } from './CardView';
+import { CardView, prefersReducedMotion } from './CardView';
 import { CardZoom } from './CardZoom';
 import type { TableControls } from './TableTopBar';
 import { WoodRail } from './Tabletop';
@@ -6224,14 +6224,13 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                 },
                 heldStyle,
               ]}>
-              <PileEdges
-                count={chosen.reduce((n, id) => n + (table.stacks.find((s) => s.id === id)?.cards.length ?? 0), 0)}
-                deck={decksById.get(groupLeadTop.deckId)!}
-                card={cardOf(groupLeadTop)}
-                faceUp={groupLeadTop.faceUp}
-                size={cardSizeOf(groupLeadTop, size)}
-              />
               <CardView
+                edges={pileEdges(
+                  chosen.reduce((n, id) => n + (table.stacks.find((s) => s.id === id)?.cards.length ?? 0), 0),
+                  decksById.get(groupLeadTop.deckId)!,
+                  cardOf(groupLeadTop),
+                  groupLeadTop.faceUp,
+                )}
                 deck={decksById.get(groupLeadTop.deckId)!}
                 card={cardOf(groupLeadTop)}
                 faceUp={groupLeadTop.faceUp}
@@ -6272,8 +6271,14 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               pointerEvents="none"
               style={[styles.held, { width: heldSize.w, height: heldSize.h, left: -heldSize.w / 2, top: -heldSize.h / 2 }, heldStyle]}>
               {/* A pile keeps its depth while it's carried: the paper edges under its top card, as on the table. */}
-              <PileEdges count={held.cards.length} deck={heldDeck} card={cardOf(heldTop)} faceUp={heldTop.faceUp} size={heldSize} />
-              <CardView deck={heldDeck} card={cardOf(heldTop)} faceUp={heldTop.faceUp} width={heldSize.w} sharp />
+              <CardView
+                deck={heldDeck}
+                card={cardOf(heldTop)}
+                faceUp={heldTop.faceUp}
+                width={heldSize.w}
+                edges={pileEdges(held.cards.length, heldDeck, cardOf(heldTop), heldTop.faceUp)}
+                sharp
+              />
               {held.cards.length > 1 ? (
                 <View style={styles.badge}>
                   <Text style={styles.badgeText}>{held.cards.length}</Text>
@@ -6887,32 +6892,11 @@ function lassoRetrace(line: { x: number; y: number }[], to: { x: number; y: numb
 }
 
 /**
- * The paper edges under a pile's top card, as a stack on the table has (see StackView): none for one card, nor under a
- * see-through card (a die-cut shape), where they'd show round it.
+ * How many paper edges show under a pile's top card: none for one card, nor under a see-through card (a die-cut shape),
+ * where they'd show round it.
  */
-function PileEdges({
-  count,
-  deck,
-  card,
-  faceUp,
-  size,
-}: {
-  count: number;
-  deck: Deck;
-  card: Deck['cards'][number] | undefined;
-  faceUp: boolean;
-  size: { w: number; h: number };
-}) {
-  const showing = faceUp ? card?.image : (card?.back ?? deck.backImage);
-  const edges = isSeeThrough(showing) ? 0 : Math.min(2, count - 1);
-  const radius = cardRadius(deck, size.w);
-  return (
-    <>
-      {Array.from({ length: edges }, (_, i) => (
-        <View key={i} pointerEvents="none" style={[styles.edge, { left: (edges - i) * 2, top: (edges - i) * 2, width: size.w, height: size.h, borderRadius: radius }]} />
-      ))}
-    </>
-  );
+function pileEdges(count: number, deck: Deck, card: Deck['cards'][number] | undefined, faceUp: boolean): number {
+  return isSeeThrough(faceUp ? card?.image : (card?.back ?? deck.backImage)) ? 0 : Math.max(0, Math.min(2, count - 1));
 }
 
 /** A stack on the table: its top card (and edges below it, for more than one), turned as it lies. */
@@ -6943,31 +6927,12 @@ const StackView = memo(function StackView({
 }) {
   const gone = new Set(hidden ? hidden.split(',') : []);
   const shown = gone.size ? stack.cards.filter((c) => !gone.has(c.iid)) : stack.cards;
-  // Turned over, the whole stack turns: the paper edges under the top card turn edge-on and back with it (the card
-  // does its own turn), so it doesn't look as if only the top card flipped.
-  const faceUp = shown[shown.length - 1]?.faceUp;
-  const [edgeTurn] = useState(() => new RNAnimated.Value(0));
-  const [lastFaceUp, setLastFaceUp] = useState(faceUp);
-  const [flips, setFlips] = useState(0);
-  if (faceUp !== lastFaceUp) {
-    setLastFaceUp(faceUp);
-    if (faceUp !== undefined && lastFaceUp !== undefined) setFlips((n) => n + 1);
-  }
-  useEffect(() => {
-    if (!flips || prefersReducedMotion()) return;
-    const half = (toValue: number, easing: (t: number) => number) =>
-      RNAnimated.timing(edgeTurn, { toValue, duration: HALF_FLIP_MS, easing, useNativeDriver: true });
-    RNAnimated.sequence([half(1, Easing.in(Easing.quad)), half(0, Easing.out(Easing.quad))]).start();
-  }, [flips, edgeTurn]);
-  const [edgeTransform] = useState(() => turnOver(edgeTurn));
   if (!shown.length || !deck) return null;
   const top = shown[shown.length - 1];
   const topDeck = decks.get(top.deckId) ?? deck;
   const card = topDeck.cards.find((c) => c.id === top.cardId);
-  // No paper edges under a see-through card (a die-cut shape): they'd show round it.
   const showing = top.faceUp ? card?.image : (card?.back ?? topDeck.backImage);
-  const edges = isSeeThrough(showing) ? 0 : Math.min(2, shown.length - 1);
-  // The deck's corners (as rounded as in the deck editor), for the edges under it and its outline.
+  // The deck's corners (as rounded as in the deck editor), for its outline.
   const radius = cardRadius(topDeck, size.w);
   return (
     <View
@@ -6975,19 +6940,21 @@ const StackView = memo(function StackView({
         styles.stack,
         { left: stack.x - size.w / 2, top: stack.y - size.h / 2, width: size.w, height: size.h, transform: [{ rotate: `${stack.angle}deg` }] },
       ]}>
-      <RNAnimated.View style={[StyleSheet.absoluteFill, { transform: edgeTransform }]} pointerEvents="none">
-        {Array.from({ length: edges }, (_, i) => (
-          <View key={i} style={[styles.edge, { left: (edges - i) * 2, top: (edges - i) * 2, width: size.w, height: size.h, borderRadius: radius }]} />
-        ))}
-      </RNAnimated.View>
       {/*
-        Its shadow. A rounded card's is drawn as a box shadow (worked out once, not traced from the card's picture
+        Its edges and shadow turn over with it. A rounded card's shadow is drawn as a box (worked out once, not traced from the card's picture
         every frame as the table moves: with hundreds of cards, that made sliding and zooming slow). A die-cut card
         keeps the traced one, which follows its shape.
       */}
-      <View style={isSeeThrough(showing) ? styles.shadow : [styles.boxShadow, { width: size.w, height: size.h, borderRadius: radius }]}>
-        <CardView deck={topDeck} card={card} faceUp={top.faceUp} width={size.w} flipIn={flipIn} sharp />
-      </View>
+      <CardView
+        deck={topDeck}
+        card={card}
+        faceUp={top.faceUp}
+        width={size.w}
+        flipIn={flipIn}
+        edges={pileEdges(shown.length, topDeck, card, top.faceUp)}
+        casts={isSeeThrough(showing) ? 'shape' : 'box'}
+        sharp
+      />
       {shown.length > 1 && showCount ? (
         <View style={styles.badge}>
           <Text style={styles.badgeText}>{shown.length}</Text>
@@ -7035,10 +7002,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(8,18,26,0.9)',
   },
   replayText: { color: colors.text, fontSize: 15, fontWeight: '700' },
-  edge: { position: 'absolute', backgroundColor: '#d9d2c4', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(0,0,0,0.3)' },
-  shadow: { shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 4, shadowOffset: { width: 1, height: 3 } },
-  // The same shadow, as a box shadow (see StackView).
-  boxShadow: { boxShadow: '1px 3px 8px rgba(0, 0, 0, 0.45)' },
   target: { position: 'absolute', left: -5, top: -5, right: -5, bottom: -5, borderWidth: 3, borderColor: colors.accent },
   // A group picked out: one box round all of it, as a single thing's outline is drawn (but dashed: it's several).
   groupBox: { position: 'absolute', borderWidth: 3, borderColor: colors.accent, borderStyle: 'dashed', borderRadius: 12 },
