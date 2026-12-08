@@ -4659,7 +4659,19 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       // Playground, to try it).
       const faceTile = tile(piece.kind === 'coin' ? 'Art' : 'Faces', 'photo.on.rectangle', 'add_photo_alternate', pro || playgroundHere ? next({ kind: 'faces', id }) : () => setTimeout(openPro, 250));
       // For what usually sits in one place through a game: locked, it stays put (dragging it moves the table).
-      const lockRow: FocusRow = { kind: 'toggle', label: 'Lock', value: !!piece.locked, onChange: (on) => commit(setPiece(table, id, { locked: on || undefined })) };
+      // (One in a group stays put as its group's locked, so that's the lock turned here; unlocking, its own goes too.)
+      const isLocked = !!piece.locked || staysPut(table, piece);
+      const lockRow: FocusRow = {
+        kind: 'toggle',
+        label: 'Lock',
+        value: isLocked,
+        onChange: (on) =>
+          commit(
+            inLiveGroup(table, piece)
+              ? setPiece(lockGroups(table, [piece.group!], on), id, { locked: undefined })
+              : setPiece(table, id, { locked: on || undefined }),
+          ),
+      };
       const takeOffRow: FocusRow = { kind: 'action', label: 'Take off the table', destructive: true, onPress: () => commit(removePiece(table, id)) };
       // Custom art, a zone or a card spot among the cards (and each other), as a stack's Layer: under or over those
       // it overlaps.
@@ -4691,7 +4703,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         tiles: [...tiles, copyTile],
         // Whatever's locked can be unlocked here: anything picked out can be locked, dice and the like among them,
         // and once locked it can't be picked out again.
-        rows: piece.locked && !rows.includes(lockRow) ? [lockRow, ...rows] : rows,
+        rows: isLocked && !rows.includes(lockRow) ? [lockRow, ...rows] : rows,
         actions: [] as SheetAction[],
       });
       const named = (title: string, current: string) =>
