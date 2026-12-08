@@ -14,7 +14,9 @@ import type { Lean } from './viewpoint';
 import { Text } from './Text';
 
 /** Time for each half of a flip: turning edge-on, then turning back with the other face showing. */
-export const HALF_FLIP_MS = 120;
+const HALF_FLIP_MS = 120;
+/** How long a card waits edge-on, at most, for the picture on the side it's turning to. */
+const PICTURE_WAIT_MS = 200;
 
 let reduceMotion = false;
 AccessibilityInfo.isReduceMotionEnabled().then((on) => (reduceMotion = on));
@@ -41,9 +43,10 @@ export const turnOver = (turn: Animated.Value, lift = 1.06) => [
  * Which face (and which card) to draw, plus a 0→1 value for how far the card is turned toward edge-on.
  * When `faceUp` changes, the card turns edge-on, swaps faces out of sight, then turns back. If the card itself
  * changes in the same moment (a held stack turned over shows its bottom card), the old card is kept until the
- * swap, so the new one's face is never glimpsed on the way.
+ * swap, so the new one's face is never glimpsed on the way. If the side it's turning to is `pictured`, the swap waits
+ * for its picture (`pictureCame`), so it doesn't turn back gray.
  */
-function useFlip<C>(faceUp: boolean, flipIn: boolean, card: C) {
+function useFlip<C>(faceUp: boolean, flipIn: boolean, card: C, pictured: boolean) {
   const [shown, setShown] = useState(flipIn ? !faceUp : faceUp);
   const [turn] = useState(() => new Animated.Value(0));
   // The card last drawn while not mid-flip. Updated during render, React's pattern for state derived from props.
@@ -54,7 +57,25 @@ function useFlip<C>(faceUp: boolean, flipIn: boolean, card: C) {
   // Still turning back flat after the swap (the second half of the flip).
   const [settling, setSettling] = useState(false);
 
+  // Whether the picture on the side it's turning to is there yet, and what's waiting for it.
+  const [picture] = useState(() => {
+    const box = { came: false, then: null as (() => void) | null };
+    return {
+      came: () => {
+        box.came = true;
+        box.then?.();
+      },
+      wait: (then: () => void) => {
+        if (box.came) return then();
+        box.then = then;
+        setTimeout(then, PICTURE_WAIT_MS);
+      },
+      reset: () => Object.assign(box, { came: false, then: null }),
+    };
+  });
+
   useEffect(() => {
+    let stopped = false;
     const half = (toValue: number, easing: (t: number) => number) =>
       Animated.timing(turn, { toValue, duration: HALF_FLIP_MS, easing, useNativeDriver: true });
     // Faces match: either the swap just happened, or the card was flipped back mid-turn. Turn flat.
@@ -68,17 +89,27 @@ function useFlip<C>(faceUp: boolean, flipIn: boolean, card: C) {
       return () => clearTimeout(timer);
     }
     half(1, Easing.in(Easing.quad)).start(({ finished }) => {
-      if (!finished) return;
-      setSettling(true);
-      setShown(faceUp);
+      if (!finished || stopped) return;
+      const swap = () => {
+        if (stopped) return;
+        stopped = true;
+        picture.reset();
+        setSettling(true);
+        setShown(faceUp);
+      };
+      if (pictured) picture.wait(swap);
+      else swap();
     });
-  }, [faceUp, shown, turn]);
+    return () => {
+      stopped = true;
+    };
+  }, [faceUp, shown, turn, pictured, picture]);
 
   // Built once: rebuilt each render, a re-render mid-turn could draw it flat for a frame.
   const transform = useMemo(() => turnOver(turn), [turn]);
   // Mid-flip: from starting to turn until it's lying flat again.
   const turning = !settled || settling;
-  return { shown, shownCard, transform, turning };
+  return { shown, shownCard, transform, turning, pictureCame: picture.came };
 }
 
 interface Props {
@@ -107,6 +138,10 @@ interface Props {
    * it turns edge-on.
    */
   flat?: boolean;
+  /** The paper edges of the cards under it, for a stack's top card: they turn over with it. */
+  edges?: number;
+  /** A shadow, which turns over with it too: a box's, or (dearer to draw) one that follows a die-cut picture's shape. */
+  casts?: 'box' | 'shape';
   style?: StyleProp<ViewStyle>;
 }
 
@@ -126,11 +161,13 @@ export const CardView = memo(function CardView({
   onReady,
   sharp = false,
   flat = false,
+  edges = 0,
+  casts,
   style,
 }: Props) {
   const height = width / cardRatio(deck);
   const radius = cardRadius(deck, width);
-  const { shown, shownCard: card, transform, turning } = useFlip(faceUp, flipIn, cardProp);
+  const { shown, shownCard: card, transform, turning, pictureCame } = useFlip(faceUp, flipIn, cardProp, faceUp && cardProp ? !!cardProp.image : !!(cardProp?.back ?? deck.backImage));
   const showFace = shown && card;
   // While it turns, the face it's turning to is already there underneath, hidden, so its picture has loaded by
   // the time it shows at the halfway point (rather than a gray card while it loads). Each side keeps its own
@@ -140,7 +177,7 @@ export const CardView = memo(function CardView({
   const faceMounted = !!faceCard && (faceVisible || (turning && faceUp));
   const backMounted = !faceVisible || (turning && !faceUp);
   // A card with its own back (a two-sided card) shows that; others, the deck's.
-  const backImage = (card ?? cardProp)?.back ?? deck.backImage;
+  const backImage = ((shown ? cardProp : card) ?? cardProp)?.back ?? deck.backImage;
   const hasPicture = !!showFace || !!backImage;
   // A picture with see-through parts (a die-cut shape, say) is drawn on its own: no card under it, no sheen.
   const seeThrough = isSeeThrough(showFace ? card?.image : backImage);
@@ -165,6 +202,10 @@ export const CardView = memo(function CardView({
         ],
         style,
       ]}>
+      {Array.from({ length: edges }, (_, i) => (
+        <View key={i} pointerEvents="none" style={[styles.paper, { left: (edges - i) * 2, top: (edges - i) * 2, width, height, borderRadius: radius }]} />
+      ))}
+      <View style={casts === 'shape' ? styles.castShape : casts === 'box' && [styles.castBox, { width, height, borderRadius: radius }]}>
       <Pressable
         onPress={onPress}
         onLongPress={onLongPress}
@@ -189,7 +230,7 @@ export const CardView = memo(function CardView({
                 // Kept in memory as well as on disk: a card redrawn (picked up, put down, flipped) shows at once,
                 // not after a moment's gray while its picture is read from disk again.
                 cachePolicy="memory-disk"
-                onDisplay={faceVisible ? undefined : onReady}
+                onDisplay={faceVisible ? pictureCame : onReady}
                 allowDownscaling={!sharp}
               />
             ) : (
@@ -204,7 +245,7 @@ export const CardView = memo(function CardView({
               style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
               contentFit="cover"
               cachePolicy="memory-disk"
-              onDisplay={faceVisible ? onReady : undefined}
+              onDisplay={faceVisible ? onReady : pictureCame}
               allowDownscaling={!sharp}
             />
           </View>
@@ -212,6 +253,7 @@ export const CardView = memo(function CardView({
         {/* A faint sheen on the card's edge, where the light catches it. */}
         {tabletop && !seeThrough ? <View style={[StyleSheet.absoluteFill, styles.sheen, { borderRadius: radius }]} /> : null}
       </Pressable>
+      </View>
     </Animated.View>
     </View>
   );
@@ -360,6 +402,9 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 2 },
   },
+  paper: { position: 'absolute', backgroundColor: '#d9d2c4', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(0,0,0,0.3)' },
+  castShape: { shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 4, shadowOffset: { width: 1, height: 3 } },
+  castBox: { boxShadow: '1px 3px 8px rgba(0, 0, 0, 0.45)' },
   selected: { borderWidth: 2, borderColor: colors.accent },
   seeThrough: { backgroundColor: 'transparent' },
   // The side not showing, loaded and ready underneath while the card turns.
