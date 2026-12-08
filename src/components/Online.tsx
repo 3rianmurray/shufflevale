@@ -1,13 +1,13 @@
 // What online tables show (see lib/online): how the table's doing, and joining or sharing one.
 import { router } from 'expo-router';
 import { useEffect } from 'react';
-import { ActivityIndicator, Alert, Share, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { whileBusy } from '../lib/busy';
 import { useDecks } from '../lib/DecksContext';
 import { askName } from '../lib/names';
-import { joinOnline, openOnline, setOnlineDecks, startOnline, useOnline } from '../lib/online/room';
+import { endTurn, joinOnline, openOnline, setOnlineDecks, startOnline, useOnline } from '../lib/online/room';
 import type { SandboxTable } from '../lib/sandbox';
 import { colors } from '../theme';
 import { Text } from './Text';
@@ -30,10 +30,21 @@ export function OnlineStatus({ id }: { id: string }) {
   const text = online.notice ?? (connecting ? 'Connecting…' : online.status === 'offline' ? 'Reconnecting…' : `Online · ${online.code}`);
   return (
     // Till it's caught up, it takes every touch (but not the top bar's, which is over it).
-    <View style={[StyleSheet.absoluteFill, connecting && styles.wait]} pointerEvents={connecting ? 'auto' : 'none'}>
-      <View style={[styles.pill, { top: insets.top + 50 }]}>
-        {connecting && !online.notice ? <ActivityIndicator color={colors.accent} size="small" /> : null}
-        <Text style={styles.text}>{text}</Text>
+    <View style={[StyleSheet.absoluteFill, connecting && styles.wait]} pointerEvents={connecting ? 'auto' : 'box-none'}>
+      <View style={[styles.row, { top: insets.top + 50 }]} pointerEvents="box-none">
+        <View style={styles.pill} pointerEvents="none">
+          {connecting && !online.notice ? <ActivityIndicator color={colors.accent} size="small" /> : null}
+          <Text style={styles.text}>{text}</Text>
+        </View>
+        {connecting ? null : online.turn?.seat === online.seat ? (
+          <View style={styles.pill} pointerEvents="none">
+            <Text style={[styles.text, styles.faint]}>Turn ended</Text>
+          </View>
+        ) : (
+          <Pressable style={({ pressed }) => [styles.pill, styles.button, pressed && styles.pressed]} hitSlop={8} onPress={() => endTurn(id)} accessibilityRole="button">
+            <Text style={[styles.text, styles.buttonText]}>End turn</Text>
+          </Pressable>
+        )}
       </View>
     </View>
   );
@@ -73,9 +84,12 @@ export function askToJoin() {
 
 const styles = StyleSheet.create({
   wait: { backgroundColor: 'rgba(0,0,0,0.35)' },
+  row: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', gap: 8 },
+  button: { backgroundColor: colors.accent },
+  buttonText: { color: colors.accentText },
+  pressed: { opacity: 0.7 },
+  faint: { opacity: 0.6 },
   pill: {
-    position: 'absolute',
-    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,

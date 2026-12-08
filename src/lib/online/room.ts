@@ -12,8 +12,10 @@ import type { SandboxTable } from '../sandbox';
 import { createSandbox, sandboxes, updateSandbox } from '../sandboxStore';
 import { loadOnline, loadOnlineAuth, saveOnline, saveOnlineAuth } from '../storage';
 import type { Deck } from '../types';
+import { whatChanged } from './changes';
+import type { Changes } from './changes';
 import { SUPABASE_KEY, SUPABASE_URL } from './config';
-import { fromItems, isPicturePath, picturesIn, RoomSync, toItems } from './sync';
+import { diff, fromItems, isPicturePath, picturesIn, RoomSync, toItems } from './sync';
 import type { Change, Items, ServerItem } from './sync';
 
 /** A table that's online, kept on the phone: its room, the code others join it with, and which hand is this player's. */
@@ -31,6 +33,15 @@ export interface OnlineState extends OnlineRecord {
   notice: string | null;
   /** How many times others have changed it (what can be undone goes each time). */
   remote: number;
+  /** What the last of those changed, to show it, and whose it was (their seat). */
+  news?: Changes & { seat: number; stamp: number };
+  /** The last turn ended: whose (their seat), and when. */
+  turn?: Turn;
+}
+
+interface Turn {
+  seat: number;
+  n: number;
 }
 
 // ---- The server ----
@@ -212,11 +223,18 @@ const subscribe = (l: () => void) => {
 export const useOnline = (id: string) => useSyncExternalStore(subscribe, () => allStates().get(id));
 
 const NOTICE_MS = 2500;
-function say(id: string, notice: string) {
+const TURN_NOTICE_MS = 5000;
+function say(id: string, notice: string, ms = NOTICE_MS) {
   setState(id, { notice });
   setTimeout(() => {
     if (states.get(id)?.notice === notice) setState(id, { notice: null });
-  }, NOTICE_MS);
+  }, ms);
+}
+
+/** What a player's called: their hand's name, if it's been given one. */
+function playerName(t: SandboxTable, seat: number) {
+  const name = t.handNames[seat];
+  return !name || /^Hand \d$/.test(name) ? `Player ${seat + 1}` : name;
 }
 
 /** Puts a table online: its room made, and everything on it sent. Its code, for others to join with. */
@@ -300,11 +318,28 @@ export function openOnline(id: string): () => void {
         },
       },
       {
-        onRemote: () => {
+        onRemote: (turnedDown) => {
           const t = sandboxes().find((x) => x.id === id);
-          if (!t) return;
-          updateSandbox(fromItems(t, sync.view()));
-          setState(id, { remote: (states.get(id)?.remote ?? 0) + 1 });
+          const was = states.get(id);
+          if (!t || !was) return;
+          const items = sync.view();
+          const next = fromItems(t, items);
+          const turn = items.turn as Turn | undefined;
+          if (turn && turn.seat !== was.seat && turn.n !== was.turn?.n) {
+            haptics.success();
+            say(id, `${playerName(next, turn.seat)} ended their turn`, TURN_NOTICE_MS);
+          }
+          if (turn?.n !== was.turn?.n) setState(id, { turn });
+          if (!turnedDown && !diff(toItems(t), toItems(next)).length) return;
+          // Nothing's news on a table only just joined.
+          const empty = !t.stacks.length && !t.pieces?.length && t.hands.every((h) => !h.length);
+          const changes = turnedDown || empty ? null : whatChanged(t, next);
+          const by = items.by;
+          // (Whose it was isn't known for something of ours: someone else's, then.)
+          const seat = typeof by === 'number' && by !== was.seat ? by : was.seat === 0 ? 1 : 0;
+          // What to show first, then the table: it can reach the screen a moment before what's set after it.
+          setState(id, { remote: was.remote + 1, ...(changes?.changed.length ? { news: { ...changes, seat, stamp: Date.now() } } : {}) });
+          updateSandbox(next);
         },
         onConflict: () => {
           haptics.warn();
@@ -349,13 +384,23 @@ export function editOnline(base: SandboxTable, next: SandboxTable) {
   const sync = open.get(next.id);
   const view = sync?.view() ?? {};
   const decks = Object.fromEntries(Object.entries(view).filter(([k]) => k.startsWith('d:')));
-  const ok = !!sync && sync.edit({ ...toItems(base), ...decks }, { ...toItems(next), ...decks, ...deckItems(next, view) });
+  const ok = !!sync && sync.edit({ ...toItems(base), ...decks }, { ...toItems(next), ...decks, ...deckItems(next, view) }, { by: records()[next.id]?.seat ?? 0 });
   if (ok) return updateSandbox(fromItems(next, sync.view()));
   haptics.warn();
   say(next.id, sync?.ready ? 'Someone else moved that first' : 'Still connecting');
   // Where this phone's looking is its own, all the same.
   const now = sandboxes().find((t) => t.id === next.id);
   if (now) updateSandbox({ ...now, camera: next.camera });
+}
+
+/** Tells the others this player's turn is over. */
+export function endTurn(id: string) {
+  const seat = states.get(id)?.seat;
+  if (seat === undefined) return;
+  const turn: Turn = { seat, n: Date.now() };
+  if (!open.get(id)?.edit({}, { turn })) return say(id, 'Still connecting');
+  haptics.tick();
+  setState(id, { turn });
 }
 
 /** Others' moves wait while something's being carried on this phone. */

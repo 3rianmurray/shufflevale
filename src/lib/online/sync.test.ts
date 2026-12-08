@@ -243,6 +243,28 @@ test('many random moves by both: no card is ever lost or doubled, and both end u
   assert.deepEqual(diff(toItems(me.table), toItems(you.table)), []);
 });
 
+test('who moved goes with a move, but never by itself', async () => {
+  const { server, me, you } = await game();
+  const rev = server.rev;
+  assert.ok(me.sync.edit(toItems(me.table), toItems(me.table), { by: 0 }));
+  await settle();
+  assert.equal(server.rev, rev);
+  assert.ok(me.sync.edit(toItems(me.table), toItems(slide('b', 500)(me.table)), { by: 0 }));
+  await settle();
+  await you.sync.pull();
+  assert.equal(you.sync.view().by, 0);
+});
+
+test('a turn ended reaches the others, and changes nothing on the table', async () => {
+  const { me, you } = await game();
+  const before = toItems(you.table);
+  assert.ok(me.sync.edit({}, { turn: { seat: 0, n: 1 } }));
+  await settle();
+  await you.sync.pull();
+  assert.deepEqual(you.sync.view().turn, { seat: 0, n: 1 });
+  assert.deepEqual(diff(before, toItems(you.table)), []);
+});
+
 test('only saved pictures’ paths are taken for pictures', () => {
   assert.ok(isPicturePath('decks/abc123/x9.jpg'));
   for (const bad of ['decks/../settings.json', '../x.jpg', 'decks/a/../b.jpg', '/etc/x.png', 'decks/a/b']) assert.ok(!isPicturePath(bad), bad);

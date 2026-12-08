@@ -1,0 +1,137 @@
+// What someone else's move changed on an online table, to show it: what slides to where it's gone, and what's marked.
+// Pure logic here, so it can be tested.
+
+import type { SandboxStack, SandboxTable, TablePiece } from '../sandbox';
+import { canonical } from './sync.ts';
+
+export interface Spot {
+  x: number;
+  y: number;
+  angle: number;
+}
+
+/** Something that moved: `s:<id>` a stack or `p:<id>` a piece, and where it was. */
+export interface Slide {
+  key: string;
+  from: Spot;
+  /** A stack's cards that came from there (by iid; those on top). */
+  cards: string[];
+}
+
+/** Something that changed. */
+export interface Change {
+  key: string;
+  /** Where it was, if it moved. */
+  from?: Spot;
+  /** It's no longer on the table: it was at `from`. */
+  gone?: boolean;
+}
+
+export interface Changes {
+  slides: Slide[];
+  changed: Change[];
+}
+
+/** More than this at once (a whole table set up, say) isn't slid, or marked, one by one. */
+const MOST = 40;
+
+const spot = (o: { x: number; y: number; angle?: number }): Spot => ({ x: o.x, y: o.y, angle: o.angle ?? 0 });
+const apart = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.y - b.y) > 0.5 || Math.abs(a.angle - b.angle) > 0.5;
+
+/** What's seen of a stack or piece. (Not whether it's locked or grouped, nor what it's drawn over.) */
+const stackLook = (s: SandboxStack) => canonical([s.cards.map((c) => [c.iid, c.faceUp, c.scale ?? 1])]);
+const pieceLook = (p: TablePiece) => canonical({ ...p, x: 0, y: 0, angle: 0, locked: undefined, group: undefined, over: undefined, scroll: undefined });
+
+/** What changed, from a table as it was to as it is. */
+export function whatChanged(before: SandboxTable, after: SandboxTable): Changes {
+  const slides: Slide[] = [];
+  const changed: Change[] = [];
+
+  const stacksWere = new Map(before.stacks.map((s) => [s.id, s]));
+  /** Which stack each card was in. */
+  const wasIn = new Map(before.stacks.flatMap((s) => s.cards.map((c) => [c.iid, s] as const)));
+  const onTable = new Set(after.stacks.flatMap((s) => s.cards.map((c) => c.iid)));
+
+  for (const s of after.stacks) {
+    const was = stacksWere.get(s.id);
+    if (was === s) continue;
+    const key = `s:${s.id}`;
+    const now = spot(s);
+    const moved = !was || apart(spot(was), now);
+    if (!moved && stackLook(was) === stackLook(s)) continue;
+    const top = s.cards[s.cards.length - 1];
+    const origin = wasIn.get(top.iid);
+    if (origin && apart(spot(origin), now)) {
+      // The top cards that came from the same place, together.
+      let n = 0;
+      while (n < s.cards.length && wasIn.get(s.cards[s.cards.length - 1 - n].iid) === origin) n += 1;
+      const from = spot(origin);
+      slides.push({ key, from, cards: s.cards.slice(-n).map((c) => c.iid) });
+      changed.push({ key, from });
+      continue;
+    }
+    // Only lost cards, all to elsewhere on the table: what's marked is where they went.
+    if (was && !moved) {
+      const still = new Set(s.cards.map((c) => c.iid));
+      const left = { ...was, cards: was.cards.filter((c) => still.has(c.iid)) };
+      const lost = was.cards.filter((c) => !still.has(c.iid));
+      if (lost.length && lost.every((c) => onTable.has(c.iid)) && stackLook(left) === stackLook(s)) continue;
+    }
+    changed.push({ key });
+  }
+  const stacksAre = new Set(after.stacks.map((s) => s.id));
+  for (const s of before.stacks) {
+    // (Merged into another, it's that one that's marked.)
+    if (!stacksAre.has(s.id) && s.cards.some((c) => !onTable.has(c.iid))) changed.push({ key: `s:${s.id}`, from: spot(s), gone: true });
+  }
+
+  const piecesWere = new Map((before.pieces ?? []).map((p) => [p.id, p]));
+  for (const p of after.pieces ?? []) {
+    const was = piecesWere.get(p.id);
+    if (was === p) continue;
+    const key = `p:${p.id}`;
+    if (was && apart(spot(was), spot(p))) {
+      slides.push({ key, from: spot(was), cards: [] });
+      changed.push({ key, from: spot(was) });
+    } else if (!was || pieceLook(was) !== pieceLook(p)) changed.push({ key });
+  }
+  const piecesAre = new Set((after.pieces ?? []).map((p) => p.id));
+  for (const p of before.pieces ?? []) if (!piecesAre.has(p.id)) changed.push({ key: `p:${p.id}`, from: spot(p), gone: true });
+
+  return { slides: slides.length > MOST ? [] : slides, changed: changed.slice(0, MOST) };
+}
+
+/** Something changed, marked till it's been seen: by whom (their seat), and an id of its own (new if changed again). */
+export interface Mark extends Change {
+  id: string;
+  seat: number;
+}
+
+/** The marks, with new changes added. Something changed again is marked afresh, from where it first was. */
+export function addMarks(marks: Mark[], changed: Change[], seat: number, stamp: number): Mark[] {
+  const was = new Map(marks.map((m) => [m.key, m]));
+  const fresh = changed.map((c) => ({ ...c, from: was.get(c.key)?.from ?? c.from, seat, id: `${stamp}:${c.key}` }));
+  const keys = new Set(fresh.map((m) => m.key));
+  return [...marks.filter((m) => !keys.has(m.key)), ...fresh].slice(-MOST);
+}
+
+/** Something sliding, `t` (0 to 1) of the way from one spot to another, turning the short way round. */
+export function between(from: Spot, to: Spot, t: number): Spot {
+  const turn = ((((to.angle - from.angle + 180) % 360) + 360) % 360) - 180;
+  return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t, angle: to.angle - turn * (1 - t) };
+}
+
+/** The part of the screen the table's seen in. */
+export interface Space {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/** Which edge of the screen a point is off, or null if it's in view. */
+export function offEdge(at: { x: number; y: number }, space: Space): keyof Space | null {
+  const past: Record<keyof Space, number> = { left: space.left - at.x, right: at.x - space.right, top: space.top - at.y, bottom: at.y - space.bottom };
+  const edge = (Object.keys(past) as (keyof Space)[]).reduce((a, b) => (past[b] > past[a] ? b : a));
+  return past[edge] > 0 ? edge : null;
+}

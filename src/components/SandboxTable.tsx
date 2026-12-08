@@ -181,9 +181,13 @@ import { artPicture, faceArtColor, facePicture, loadUpright, tokenPicture } from
 import { thicknessOf, TOKEN_SHAPES, TOKEN_THICKNESSES, tokenOutline, tokenShapeOf } from '../lib/tokenShapes';
 import type { TokenShape } from '../lib/tokenShapes';
 import { isPlayground, isProPiece, usePro } from '../lib/pro';
+import { addMarks, between } from '../lib/online/changes';
+import type { Mark, Slide } from '../lib/online/changes';
 import { ONLINE } from '../lib/online/config';
 import { editOnline, leaveOnline, pauseOnline, useOnline } from '../lib/online/room';
 import { playOnline } from './Online';
+import { OnlineMarks, Trail } from './OnlineMarks';
+import type { MarkOn } from './OnlineMarks';
 import { updateSandbox as saveSandbox, useSandbox } from '../lib/sandboxStore';
 import { clipSize, setClip, useClip } from '../lib/tableClipboard';
 import { offerTipAfterUses, offerTipSoon, tipLearned } from '../lib/tips';
@@ -506,6 +510,30 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     setHistory([]);
     setFuture([]);
   }
+  /** What someone else just moved, sliding there (and how far along it is, 0 to 1); and what's changed, till it's seen. */
+  const [newsSeen, setNewsSeen] = useState(online?.news);
+  const [slides, setSlides] = useState<Slide[]>([]);
+  const [slideT, setSlideT] = useState(0);
+  const [marks, setMarks] = useState<Mark[]>([]);
+  if (online?.news && online.news !== newsSeen) {
+    const { changed, seat, stamp, slides: moved } = online.news;
+    setNewsSeen(online.news);
+    setSlides(prefersReducedMotion() ? [] : moved);
+    setSlideT(0);
+    setMarks((was) => addMarks(was, changed, seat, stamp));
+  }
+  useEffect(() => {
+    if (!slides.length) return;
+    let start = 0;
+    let frame = requestAnimationFrame(function step(now) {
+      start ||= now;
+      const t = (now - start) / SLIDE_MS;
+      if (t >= 1) return setSlides([]);
+      setSlideT(t * t * (3 - 2 * t));
+      frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [slides]);
   const [chosenHand, setHandIndex] = useState(0);
   // Online, each player has one hand, and sees only that.
   const handIndex = online ? online.seat : chosenHand;
@@ -5075,16 +5103,43 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       : groupMoving && groupShift?.turn && pickedPieces.includes(p.id) && !staysPut(table, p) && turnsFreely(p)
         ? (p.angle ?? 0) + groupShift.turn
         : undefined;
+  /** What another player moved, sliding there (not while something's being moved here). */
+  const sliding = new Map(handsFull ? [] : slides.map((s) => [s.key, s]));
+  const slidTo = (key: string, to: { x: number; y: number; angle?: number }) => {
+    const slide = sliding.get(key);
+    return slide && between(slide.from, { x: to.x, y: to.y, angle: to.angle ?? 0 }, slideT);
+  };
+  /** What others have changed and hasn't been seen yet, where it lies. */
+  const marksOn = (online ? marks : []).flatMap((mark): MarkOn[] => {
+    if (mark.gone) return mark.from ? [{ mark, ...mark.from, w: GONE_SIZE, h: GONE_SIZE }] : [];
+    const itemId = mark.key.slice(2);
+    if (mark.key.startsWith('s:')) {
+      const s = table.stacks.find((x) => x.id === itemId);
+      return s ? [{ mark, x: s.x, y: s.y, angle: s.angle, ...cardSizeOf(s.cards[s.cards.length - 1], size) }] : [];
+    }
+    const p = table.pieces?.find((x) => x.id === itemId);
+    return p ? [{ mark, x: p.x, y: p.y, angle: p.angle ?? 0, ...pieceSizeOf(p) }] : [];
+  });
+  /** The camera glides to put a point on the table in the middle of what's in view. */
+  const glideTo = (at: { x: number; y: number }) => {
+    const cam = readCamera();
+    const to = { x: area.w / 2, y: (insets.top + TOP_BAR_H + handTop) / 2 };
+    const glide = { duration: ARRIVE_MS, easing: ReEasing.inOut(ReEasing.cubic) };
+    camX.set(withTiming(to.x - (cam.a * at.x - cam.b * at.y), glide));
+    camY.set(withTiming(to.y - (cam.b * at.x + cam.a * at.y), glide));
+    setTimeout(() => latest.get().saveCamera(), ARRIVE_MS + 50);
+  };
   /** A piece as it's drawn on the table (always the same view, never drawn afresh as it moves). */
   const drawPiece = (p: TablePiece, layer?: number) => {
-    const turn = turnedTo(p);
+    const slid = slidTo(`p:${p.id}`, p);
+    const turn = turnedTo(p) ?? (slid && turnsFreely(p) ? slid.angle : undefined);
     // A score pad being made taller or shorter, or scrolled: as it is for now.
     const shown = zoneSize?.id === p.id ? { ...p, ...resized(p, zoneSize) } : scoreScroll?.id === p.id ? { ...p, scroll: scoreScroll.scroll } : p;
     return (
       <TablePieceView
         key={p.id}
         piece={shown}
-        at={movedTo(p)}
+        at={movedTo(p) ?? slid}
         turn={turn}
         rollKey={rolls[p.id]?.key}
         rollFrom={rolls[p.id]}
@@ -5158,12 +5213,17 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               just over it (see flatOrder).
             */}
             {artOver(null)}
+            {/* Where what others have moved came from. */}
+            {marksOn.map((on) => (
+              <Trail key={`trail:${on.mark.id}`} on={on} />
+            ))}
             {table.stacks.map((s) => (
               <Fragment key={s.id}>
               {groupMoving && chosenIds.has(s.id) && !staysPut(table, s) ? null : (
                 <StackView
                   key={s.id}
-                  stack={s}
+                  // (Slid by another player: all of it, or just the cards that came from elsewhere, drawn below.)
+                  stack={sliding.get(`s:${s.id}`)?.cards.length === s.cards.length ? { ...s, ...slidTo(`s:${s.id}`, s) } : s}
                   deck={decksById.get(s.cards[s.cards.length - 1].deckId)}
                   decks={decksById}
                   size={cardSizeOf(s.cards[s.cards.length - 1], size)}
@@ -5173,7 +5233,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                       ? s.cards.map((c) => c.iid).join(',')
                       : held
                         ? s.cards.filter((c) => heldIds.has(c.iid)).map((c) => c.iid).join(',')
-                        : ''
+                        : (sliding.get(`s:${s.id}`)?.cards.length ?? s.cards.length) < s.cards.length
+                          ? sliding.get(`s:${s.id}`)!.cards.join(',')
+                          : ''
                   }
                   target={target === s.id}
                   selected={chosenIds.has(s.id) && !boxed.has(s.id)}
@@ -5183,6 +5245,27 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               {artOver(s.id)}
               </Fragment>
             ))}
+            {/* Cards another player moved onto a stack, sliding there. */}
+            {table.stacks.map((s) => {
+              const slide = sliding.get(`s:${s.id}`);
+              if (!slide || slide.cards.length >= s.cards.length) return null;
+              const cards = s.cards.filter((c) => slide.cards.includes(c.iid));
+              if (!cards.length) return null;
+              const top = cards[cards.length - 1];
+              return (
+                <StackView
+                  key={`slide:${s.id}`}
+                  stack={{ ...s, ...slidTo(`s:${s.id}`, s), cards }}
+                  deck={decksById.get(top.deckId)}
+                  decks={decksById}
+                  size={cardSizeOf(top, size)}
+                  hidden=""
+                  target={false}
+                  selected={false}
+                  showCount={!table.hideCounts}
+                />
+              );
+            })}
             {/* Counters and dice, above every card (and custom art, while it's being moved). */}
             {/*
               In their own layer (so their layers order them only among themselves), in one fixed order, each at its
@@ -5800,6 +5883,17 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         </View>
       </GestureDetector>
 
+      {online ? (
+        <OnlineMarks
+          marks={marksOn}
+          camera={{ a: camA, b: camB, x: camX, y: camY }}
+          space={{ left: 0, right: area.w, top: barBottom, bottom: handTop - HAND_TAB_H }}
+          covered={!!menu || searchMounted || !!zoomed || online.status === 'connecting'}
+          onSeen={(ids) => setMarks((was) => was.filter((m) => !ids.includes(m.id)))}
+          onGo={glideTo}
+        />
+      ) : null}
+
       {/* A card or stack's menu: the card brought up close, its options under it. */}
       <CardFocus
         visible={!!sheet && (menu?.kind === 'stack' || menu?.kind === 'hand' || menu?.kind === 'selection' || menuIsPiece)}
@@ -6037,6 +6131,11 @@ function groupStackDeck(
 
 /** How long a gathered card takes to fly into its stack. */
 const GATHER_MS = 340;
+/** How long something another player moved takes to slide there. */
+const SLIDE_MS = 650;
+/** The size of the mark left where something was taken off the table. */
+const GONE_SIZE = 70;
+
 /** A pile's cards fly to a deck one after another: each this much after the one before, the last at most this many on. */
 const FLY_STAGGER_MS = 25;
 const FLY_STAGGER_MAX = 40;

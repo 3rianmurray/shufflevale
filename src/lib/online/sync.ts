@@ -12,10 +12,11 @@ export type Items = Record<string, unknown>;
 const SHARED = ['name', 'handNames', 'snapToGrid', 'background', 'showGrid', 'gridStep', 'lockedGroups', 'focus'] as const;
 
 /** Items anyone's change simply replaces: the drawing orders, the settings, and the decks. The rest are checked. */
-const isLoose = (key: string) => key === 'so' || key === 'po' || key.startsWith('m:') || key.startsWith('d:');
+// (And two that aren't the table's: `by`, the seat that moved last, and `turn`, the last turn ended.)
+const isLoose = (key: string) => ['so', 'po', 'by', 'turn'].includes(key) || key.startsWith('m:') || key.startsWith('d:');
 
 /** A value as text, the same whatever order its fields are in (the server doesn't keep it), and without empty ones. */
-function canonical(v: unknown): string {
+export function canonical(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
   if (v && typeof v === 'object') {
     const o = v as Record<string, unknown>;
@@ -123,8 +124,8 @@ export interface Transport {
 }
 
 export interface RoomEvents {
-  /** The table changed, by someone else (or a move of ours was turned down). */
-  onRemote(): void;
+  /** The table changed, by someone else (or, `turnedDown`, a move of ours was). */
+  onRemote(turnedDown?: boolean): void;
   /** A move of ours was turned down: someone else moved it first. */
   onConflict(): void;
   /** Whether the server can be reached. */
@@ -172,12 +173,13 @@ export class RoomSync {
 
   /**
    * A move made here, from the table as it was to as it is. False if it can't be: someone else has changed what it
-   * moves since (say, while a menu was open).
+   * moves since (say, while a menu was open). `stamp` goes with it, if it changes anything.
    */
-  edit(base: Items, next: Items): boolean {
+  edit(base: Items, next: Items, stamp: Items = {}): boolean {
     const changes = diff(base, next);
     if (!changes.length) return true;
     if (!this.ready) return false;
+    for (const [key, value] of Object.entries(stamp)) changes.push({ key, value });
     const now = this.view();
     if (changes.some(({ key }) => !isLoose(key) && !same(base[key], now[key]))) return false;
     // Added to a move still waiting to be sent, if there's one (a slider's many little changes go as one).
@@ -211,7 +213,7 @@ export class RoomSync {
         if (rev === null) {
           // Turned down: it, and whatever was done on top of it, undone.
           this.pending = [];
-          this.events.onRemote();
+          this.events.onRemote(true);
           this.events.onConflict();
           void this.pull();
           break;
