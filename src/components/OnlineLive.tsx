@@ -3,8 +3,10 @@
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Image, PanResponder, Pressable, StyleSheet, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import * as haptics from '../lib/haptics';
 import type { Space } from '../lib/online/changes';
@@ -232,11 +234,25 @@ interface Finger {
   onEnd: (x: number, y: number, lost: boolean) => void;
 }
 
-/** Touches on something that can be tapped, or dragged out of. */
+/** How far a finger goes before it's dragging. */
+const DRAG_SLOP = 10;
+
+/** Touches on something that can be tapped, or dragged out of. (By the table's own kind of gesture: with a PanResponder, dragging didn't work on an iPad.) */
 function useFinger(finger: Finger) {
   const [touch] = useState(() => {
-    const box = { finger, dragging: false };
+    const box = { finger, down: false, dragging: false, x: 0, y: 0 };
+    const down = (x: number, y: number) => {
+      Object.assign(box, { down: true, dragging: false, x, y });
+    };
+    const move = (x: number, y: number) => {
+      if (!box.down || (!box.dragging && Math.hypot(x - box.x, y - box.y) < DRAG_SLOP)) return;
+      if (!box.dragging) haptics.lift();
+      box.dragging = true;
+      box.finger.onMove(x, y);
+    };
     const end = (x: number, y: number, lost: boolean) => {
+      if (!box.down) return;
+      box.down = false;
       if (box.dragging) box.finger.onEnd(x, y, lost);
       else if (!lost) box.finger.onTap();
       box.dragging = false;
@@ -245,25 +261,29 @@ function useFinger(finger: Finger) {
       set: (f: Finger) => {
         box.finger = f;
       },
-      responder: PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onPanResponderTerminationRequest: () => false,
-        onPanResponderGrant: () => {
-          box.dragging = false;
-        },
-        onPanResponderMove: (e, g) => {
-          if (!box.dragging && Math.hypot(g.dx, g.dy) < 10) return;
-          if (!box.dragging) haptics.lift();
-          box.dragging = true;
-          box.finger.onMove(e.nativeEvent.pageX, e.nativeEvent.pageY);
-        },
-        onPanResponderRelease: (e) => end(e.nativeEvent.pageX, e.nativeEvent.pageY, false),
-        onPanResponderTerminate: (e) => end(e.nativeEvent.pageX, e.nativeEvent.pageY, true),
-      }),
+      gesture: Gesture.Manual()
+        .hitSlop(4)
+        .onTouchesDown((e, manager) => {
+          // (Just the first finger.)
+          if (e.allTouches.length > e.changedTouches.length) return;
+          manager.activate();
+          scheduleOnRN(down, e.changedTouches[0].absoluteX, e.changedTouches[0].absoluteY);
+        })
+        .onTouchesMove((e) => {
+          if (e.allTouches.length) scheduleOnRN(move, e.allTouches[0].absoluteX, e.allTouches[0].absoluteY);
+        })
+        .onTouchesUp((e, manager) => {
+          if (e.allTouches.length > e.changedTouches.length) return;
+          scheduleOnRN(end, e.changedTouches[0].absoluteX, e.changedTouches[0].absoluteY, false);
+          manager.end();
+        })
+        .onTouchesCancelled(() => {
+          scheduleOnRN(end, 0, 0, true);
+        }),
     };
   });
   touch.set(finger);
-  return touch.responder.panHandlers;
+  return touch.gesture;
 }
 
 const BUTTON = 44;
@@ -310,7 +330,7 @@ export function LiveButton({ id, right, top, toTable }: { id: string; right: num
       sent.end();
     };
   }, [sent]);
-  const handlers = useFinger({
+  const gesture = useFinger({
     onTap: () => {
       haptics.tick();
       setOpen(!open);
@@ -353,19 +373,23 @@ export function LiveButton({ id, right, top, toTable }: { id: string; right: num
           <ReactionArt kind={carried.kind} size={64} />
         </View>
       ) : null}
-      <View {...handlers} style={[styles.button, { right, top }]} hitSlop={8} accessible accessibilityRole="button" accessibilityLabel="Reactions" accessibilityHint="Drag from it to point at the table." onAccessibilityTap={() => setOpen(!open)}>
+      <GestureDetector gesture={gesture}>
+      <View collapsable={false} style={[styles.button, { right, top }]} accessible accessibilityRole="button" accessibilityLabel="Reactions" accessibilityHint="Drag from it to point at the table." onAccessibilityTap={() => setOpen(!open)}>
         <SymbolView name={open ? { ios: 'xmark', android: 'close', web: 'close' } : { ios: 'hand.point.up.left.fill', android: 'touch_app', web: 'touch_app' }} size={19} tintColor={colors.text} />
       </View>
+      </GestureDetector>
     </>
   );
 }
 
 function ReactionItem({ kind, onSend, onCarry, onPlace }: { kind: ReactionKind; onSend: () => void; onCarry: (x: number, y: number) => void; onPlace: (x: number, y: number, lost: boolean) => void }) {
-  const handlers = useFinger({ onTap: onSend, onMove: onCarry, onEnd: onPlace });
+  const gesture = useFinger({ onTap: onSend, onMove: onCarry, onEnd: onPlace });
   return (
-    <View {...handlers} style={styles.item} accessible accessibilityRole="button" accessibilityLabel={kind.name} onAccessibilityTap={onSend}>
+    <GestureDetector gesture={gesture}>
+    <View collapsable={false} style={styles.item} accessible accessibilityRole="button" accessibilityLabel={kind.name} onAccessibilityTap={onSend}>
       <ReactionArt kind={kind} size={34} />
     </View>
+    </GestureDetector>
   );
 }
 
