@@ -8,8 +8,10 @@ module.exports = ({ config }) => {
     ...config,
     name: 'Shufflevale Online',
     scheme: 'shufflevale-online',
-    version: '0.1.0',
-    runtimeVersion: 'online-1',
+    version: '0.2.0',
+    runtimeVersion: 'online-2',
+    // Being told it's your turn (see src/lib/online/notify.ts).
+    plugins: [...config.plugins, 'expo-notifications'],
     ios: {
       ...config.ios,
       bundleIdentifier: 'com.3rianmurray.shufflevale.online',
