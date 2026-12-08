@@ -1,7 +1,7 @@
 // Online tables on this phone: which tables are online, the one that's open kept in step with the server (see
 // sync.ts), and its pictures sent and fetched. The server side is supabase/online.sql.
 import { createClient } from '@supabase/supabase-js';
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import { Directory, File, Paths } from 'expo-file-system';
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
@@ -17,6 +17,9 @@ import { whatChanged } from './changes';
 import type { Changes } from './changes';
 import { SUPABASE_KEY, SUPABASE_URL } from './config';
 import { addGuestDeck, dropGuestDecks, dropPictures, guestDecksBut, picturesCame } from './guests';
+import { fromDrop, readLive } from './live';
+import type { Live } from './live';
+import { clearLive, showLive, takeDrag } from './liveStore';
 import { replayOf } from './replay';
 import type { Move, Replay } from './replay';
 import { withRules } from './rules';
@@ -37,17 +40,12 @@ export interface OnlineState extends OnlineRecord {
   remote: number;
   /** What the last of those changed, to show it, and whose it was (their seat). */
   news?: Changes & { seat: number; stamp: number };
-  /** The last turn ended: whose (their seat), and when. */
-  turn?: Turn;
+  /** The seats of the players who've the table open now (not known till it's connected). */
+  here?: number[];
   /** Others' moves to play back, one by one (new each time there's one to play). */
   replay?: Replay;
   /** Why it can't be played any more, if it can't. */
   closed?: string;
-}
-
-interface Turn {
-  seat: number;
-  n: number;
 }
 
 // ---- The server ----
@@ -522,21 +520,20 @@ export function openOnline(id: string): () => void {
           if (!t || !was) return;
           const items = sync.view();
           const next = fromItems(t, items);
-          const turn = items.turn as Turn | undefined;
-          if (turn && turn.seat !== was.seat && turn.n !== was.turn?.n) {
+          if (whoseTurn(was, next) === was.seat && whoseTurn(was, t) !== was.seat) {
             haptics.success();
-            say(id, `${playerName(next, turn.seat)} ended their turn`, TURN_NOTICE_MS);
+            say(id, 'It’s your turn', TURN_NOTICE_MS);
           }
-          if (turn?.n !== was.turn?.n) setState(id, { turn });
           if (!turnedDown && !diff(toItems(t), toItems(next)).length) return;
           // Nothing's news on a table only just joined.
           const empty = !t.stacks.length && !t.pieces?.length && t.hands.every((h) => !h.length);
           // Back after others' moves: they're played one by one, instead of all shown at once.
           const replay = empty || turnedDown ? null : replayOf(next, items, missed, was.seat);
-          const changes = turnedDown || empty || replay ? null : whatChanged(t, next);
           const by = items.by;
           // (Whose it was isn't known for something of ours: someone else's, then.)
           const seat = typeof by === 'number' && by !== was.seat ? by : was.seat === 0 ? 1 : 0;
+          const drag = turnedDown ? undefined : takeDrag(id, seat);
+          const changes = turnedDown || empty || replay ? null : fromDrop(whatChanged(t, next), drag, t);
           // What to show first, then the table: it can reach the screen a moment before what's set after it.
           setState(id, { remote: was.remote + 1, ...(replay ? { replay } : {}), ...(changes?.changed.length ? { news: { ...changes, seat, stamp: Date.now() } } : {}) });
           updateSandbox(next);
@@ -557,12 +554,20 @@ export function openOnline(id: string): () => void {
       },
     );
     open.set(id, sync);
-    const channel = server()
-      .channel(`online:${room}`, { config: { private: true } })
+    const channel: RealtimeChannel = server()
+      .channel(`online:${room}`, { config: { private: true, presence: { key: String(records()[id]?.seat ?? 0) } } })
+      .on('broadcast', { event: 'live' }, ({ payload }) => {
+        const heard = readLive(payload);
+        if (heard && heard.seat !== records()[id]?.seat) showLive(id, heard.seat, heard.live);
+      })
+      .on('presence', { event: 'sync' }, () => setState(id, { here: Object.keys(channel.presenceState()).map(Number) }))
       .on('broadcast', { event: 'changed' }, () => check())
       .subscribe((s) => {
-        if (s === 'SUBSCRIBED') check();
+        if (s !== 'SUBSCRIBED') return;
+        check();
+        void channel.track({});
       });
+    channels.set(id, channel);
     // (Not while the app's out of sight: what's done meanwhile is shown when it's back.)
     const check = () => {
       if (AppState.currentState !== 'active') return;
@@ -578,11 +583,13 @@ export function openOnline(id: string): () => void {
     const back = AppState.addEventListener('change', (s) => {
       if (s !== 'active') {
         leftAt ||= Date.now();
+        if (s === 'background') void channel.untrack();
         keepPlace();
         return void server().auth.stopAutoRefresh();
       }
       if (leftAt && Date.now() - leftAt > AWAY_MS) returning = true;
       leftAt = 0;
+      if (channel.state === 'joined') void channel.track({});
       void server().auth.startAutoRefresh();
       void sync.pull();
     });
@@ -592,8 +599,10 @@ export function openOnline(id: string): () => void {
       if (open.get(id) === sync) open.delete(id);
       clearInterval(timer);
       back.remove();
+      if (channels.get(id) === channel) channels.delete(id);
       void server().removeChannel(channel);
-      setState(id, { status: 'connecting' });
+      clearLive(id);
+      setState(id, { status: 'connecting', here: undefined });
     });
     void sync.pull();
   };
@@ -622,14 +631,35 @@ export function changeRules(id: string, change: OnlineRules) {
   if (t) editOnline(t, { ...t, rules: withRules(t.rules ?? {}, change) });
 }
 
-/** Tells the others this player's turn is over. */
+/** Whose turn it is (their seat), or null if the table's players don't take turns. */
+export function whoseTurn(online: OnlineRecord, t: SandboxTable): number | null {
+  if (!t.rules?.turns) return null;
+  const players = playersAt(online);
+  return players.find((s) => s >= (t.turnOf ?? 0)) ?? players[0];
+}
+
+/** It's the next player's turn. */
 export function endTurn(id: string) {
-  const seat = states.get(id)?.seat;
-  if (seat === undefined) return;
-  const turn: Turn = { seat, n: Date.now() };
-  if (!open.get(id)?.edit({}, { turn })) return say(id, 'Still connecting');
+  const state = states.get(id);
+  const t = sandboxes().find((x) => x.id === id);
+  const seat = state && t ? whoseTurn(state, t) : null;
+  if (!state || !t || seat === null) return;
+  const players = playersAt(state);
+  editOnline(t, { ...t, turnOf: players[(players.indexOf(seat) + 1) % players.length] });
   haptics.tick();
-  setState(id, { turn });
+}
+
+// ---- What's seen live (see live.ts) ----
+
+const channels = new Map<string, RealtimeChannel>();
+
+/** Shows the others what this player's doing (and this player too, if it's pointing or a reaction). */
+export function sendLive(id: string, live: Live) {
+  const seat = records()[id]?.seat;
+  const channel = channels.get(id);
+  if (seat === undefined) return;
+  if (live.k === 'point' || live.k === 'pointed' || live.k === 'react') showLive(id, seat, live);
+  if (channel?.state === 'joined') void channel.send({ type: 'broadcast', event: 'live', payload: { ...live, seat } });
 }
 
 /** Plays back the last moves others made. */

@@ -187,10 +187,15 @@ import { ONLINE } from '../lib/online/config';
 import { picturesNeeded, useGuestDecks } from '../lib/online/guests';
 import { whereOf } from '../lib/online/replay';
 import type { Replay } from '../lib/online/replay';
-import { editOnline, fetchPictures, isGuestTable, pauseOnline, playerName, playersAt, replayOnline, say, useOnline } from '../lib/online/room';
+import { editOnline, endTurn, fetchPictures, isGuestTable, pauseOnline, playerName, playersAt, replayOnline, say, sendLive, useOnline, whoseTurn } from '../lib/online/room';
+import { MOST_DRAGGED } from '../lib/online/live';
+import type { Drag, Dragged } from '../lib/online/live';
+import { useDraggedAway } from '../lib/online/liveStore';
 import { EDIT_LOCKED, notAllowed } from '../lib/online/rules';
+import { undoMove } from '../lib/online/undo';
 import type { OnlineRules } from '../lib/online/rules';
 import { OnlineHeader, OnlineSettings, changeUsername, confirmEnd, confirmLeave, managePlayers, playOnline } from './Online';
+import { LIVE_MS, LiveButton, LiveDrags, LiveOver, STILL_MS } from './OnlineLive';
 import { OnlineMarks, Trail, seatColor } from './OnlineMarks';
 import type { MarkOn } from './OnlineMarks';
 import { updateSandbox as saveSandbox, useSandbox } from '../lib/sandboxStore';
@@ -521,13 +526,6 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const isManager = !online || !isGuestTable(id) || !!rules.hosts?.includes(online.seat);
   const canClear = isManager || !!rules.clear;
   const handsOff = !!rules.handsOff;
-  // Someone else has changed it: what was done before can't be undone any more (it would undo theirs too).
-  const [remoteSeen, setRemoteSeen] = useState(online?.remote ?? 0);
-  if (online && online.remote !== remoteSeen) {
-    setRemoteSeen(online.remote);
-    setHistory([]);
-    setFuture([]);
-  }
   /**
    * Each die's latest roll here: how many so far (so it tumbles each time), where it set off from, and where it
    * lands (it tumbles only once it's there on the table: see drawPiece). Kept as the table itself is (see
@@ -585,6 +583,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const [newsSeen, setNewsSeen] = useState(online?.news);
   const [slides, setSlides] = useState<Slide[]>([]);
   const [slideT, setSlideT] = useState(0);
+  /** What others are dragging now, so it isn't drawn where it was. */
+  const draggedAway = useDraggedAway(id);
   /** Cards (and pieces) someone else moved that fly there on their own (see Flight); let go of soon, whatever happens. */
   const [flights, setFlights] = useState<TheirFlight[]>([]);
   useEffect(() => {
@@ -794,6 +794,14 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   /** A stack just brought onto the table, flying in to where the camera's taking it on screen. */
   const [arriving, setArriving] = useState<{ stackId: string; key: string; to: { x: number; y: number }; scale: number; angle: number } | null>(null);
   const [zoomed, setZoomed] = useState<SandboxCard | null>(null);
+  /** The stack whose face-down top card's being looked at, online: the others see that it is. */
+  const [peeking, setPeeking] = useState<string | null>(null);
+  if (peeking && !zoomed) setPeeking(null);
+  useEffect(() => {
+    if (!peeking) return;
+    sendLive(id, { k: 'peek', stack: peeking });
+    return () => sendLive(id, { k: 'peek', stack: null });
+  }, [id, peeking]);
   const [view, setView] = useState<{ w: number; h: number } | null>(null);
 
   // Cards of decks since deleted (or cards since removed from them) quietly leave the table.
@@ -900,6 +908,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       haptics.warn();
       return say(id, refused);
     }
+    madeInto.set(table, next);
     setHistory((h) => [...h.slice(-(UNDO_STEPS - 1)), table]);
     setFuture([]);
     updateSandbox(next);
@@ -960,12 +969,38 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const finishScale = () => {
     if (!scaleBase) return;
     if (table && table !== scaleBase) {
+      madeInto.set(scaleBase, table);
       setHistory((h) => [...h.slice(-(UNDO_STEPS - 1)), scaleBase]);
       setFuture([]);
     }
     setScaleBase(null);
   };
+  /**
+   * Online, the last of this player's own moves undone (or made again), whatever others have done elsewhere since: both
+   * lists are of the table as it was before each move (see madeInto).
+   */
+  const undoOnline = (again: boolean) => {
+    const left = [...(again ? future : history)];
+    const [setLeft, setOther] = again ? [setFuture, setHistory] : [setHistory, setFuture];
+    while (table && left.length) {
+      const before = left.pop()!;
+      const after = madeInto.get(before);
+      const next = after ? undoMove(table, again ? { before: after, after: before } : { before, after }) : table;
+      // (Nothing to undo: the one before it, then.)
+      if (next === table) continue;
+      setLeft(left);
+      if (!next) {
+        haptics.warn();
+        return say(id, 'Someone else has moved that since');
+      }
+      setOther((all) => [...all.slice(-(UNDO_STEPS - 1)), before]);
+      updateSandbox(next);
+      return haptics.tick();
+    }
+    setLeft([]);
+  };
   const undo = () => {
+    if (online) return undoOnline(false);
     const prev = history[history.length - 1];
     if (!prev || !table) return;
     setHistory(history.slice(0, -1));
@@ -974,6 +1009,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     haptics.tick();
   };
   const redo = () => {
+    if (online) return undoOnline(true);
     const next = future[future.length - 1];
     if (!next || !table) return;
     setFuture(future.slice(0, -1));
@@ -2042,6 +2078,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       trayW: number;
       hand: SandboxCard[];
       handIndex: number;
+      liveDrag: () => Drag | null;
       handHidden: (hand: number) => boolean;
       handCardAt: (x: number, y: number) => number;
       maxHandScroll: number;
@@ -2108,7 +2145,38 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     };
     return { set: (next: typeof box) => Object.assign(box, next), get: () => box };
   });
-  latest.set({ table, size, handTop, inTray, trayLeft, trayW, hand, handIndex, handHidden, handCardAt, handInsertAt, maxHandScroll, gridOn, gridStep, setGroupInHand, flyPile, groupToHand, groupHandScale, handScaleOf, selected: chosen, setSelected: selectStacks, setLassoPath, setGroupMoving, stackButton, moreButton, dropGroup, flipGroup, trashSelection, selectionButtonAt, shuffleSelection, searchPicked, gatherGroup, flipFromTap, cameraLocked: !!table?.lockCamera, toolsOpen, showTools, fitAll: () => table && fitView(table), setHandGap: changeGap, flipButton, commit, saveCamera, setHeld, setTarget, setFlyers, setMenu, searchFrom: searching, endSearch, setGroupShift, addPieceToTable, openAddAt: (at) => { setAddAt(at); setMenu({ kind: 'components' }); }, dropIntoBag, setZoneSize, dropZoneSize, setScoreScroll, dropScoreScroll, tapPiece, setPieceDrag, dropPieces, onGridButton, gridPicked, pickedDice, pickedRollables, pickedPieces, setPickedPieces, onRollButton, onDragRollButton, rollDice, openPro, zoomTo: (t) => zoomToTarget(t), viewMid: view ? { x: view.w / 2, y: (insets.top + TOP_BAR_H + handTop - HAND_TAB_H) / 2 } : null });
+  /** What's being dragged, for the others to see: none over the hand (or out of it, till it's over the table). */
+  const liveDrag = (): Drag | null => {
+    if (!table) return null;
+    const round = (key: string, s: { x: number; y: number; angle: number }): Dragged => ({ key, x: Math.round(s.x), y: Math.round(s.y), angle: Math.round(s.angle) });
+    if (held) {
+      const p = carriedPose();
+      if (!p || inTray(p.x, p.y)) return null;
+      const w = toTable(readCamera(), p.x, p.y);
+      // (Out of a hand no one else sees, its back.)
+      const secret = held.sources.some((s) => s.kind === 'hand') && !rules.handsVisible;
+      const cards = held.cards.slice(-2).map((c) => (secret ? { ...c, faceUp: false } : c));
+      return { things: [{ ...round('c', { ...w, angle: p.tableAngle }), cards }], hide: held.cards.map((c) => c.iid) };
+    }
+    if (pieceDrag) {
+      const things = (table.pieces ?? [])
+        .filter((p) => pieceDrag.ids.includes(p.id))
+        .map((p) => round(`p:${p.id}`, { x: p.x + pieceDrag.dx, y: p.y + pieceDrag.dy, angle: pieceDrag.lead === p.id ? (pieceDrag.turn ?? p.angle ?? 0) : (p.angle ?? 0) }));
+      return things.length ? { things: things.slice(0, MOST_DRAGGED), hide: [] } : null;
+    }
+    if (!groupMoving || groupInHand) return null;
+    const { groupFrom, groupAngle } = gestureState.get();
+    const by = { x: groupDX.get(), y: groupDY.get() };
+    const things = [
+      ...table.stacks.filter((s) => chosen.includes(s.id) && !staysPut(table, s)).map((s) => round(`s:${s.id}`, carriedTo(s, groupFrom, by, groupAngle))),
+      ...(table.pieces ?? []).filter((p) => pickedPieces.includes(p.id) && !staysPut(table, p)).map((p) => {
+        const to = carriedTo({ x: p.x, y: p.y, angle: p.angle ?? 0 }, groupFrom, by, groupAngle);
+        return round(`p:${p.id}`, turnsFreely(p) ? to : { ...to, angle: p.angle ?? 0 });
+      }),
+    ];
+    return things.length ? { things: things.slice(0, MOST_DRAGGED), hide: [] } : null;
+  };
+  latest.set({ liveDrag, table, size, handTop, inTray, trayLeft, trayW, hand, handIndex, handHidden, handCardAt, handInsertAt, maxHandScroll, gridOn, gridStep, setGroupInHand, flyPile, groupToHand, groupHandScale, handScaleOf, selected: chosen, setSelected: selectStacks, setLassoPath, setGroupMoving, stackButton, moreButton, dropGroup, flipGroup, trashSelection, selectionButtonAt, shuffleSelection, searchPicked, gatherGroup, flipFromTap, cameraLocked: !!table?.lockCamera, toolsOpen, showTools, fitAll: () => table && fitView(table), setHandGap: changeGap, flipButton, commit, saveCamera, setHeld, setTarget, setFlyers, setMenu, searchFrom: searching, endSearch, setGroupShift, addPieceToTable, openAddAt: (at) => { setAddAt(at); setMenu({ kind: 'components' }); }, dropIntoBag, setZoneSize, dropZoneSize, setScoreScroll, dropScoreScroll, tapPiece, setPieceDrag, dropPieces, onGridButton, gridPicked, pickedDice, pickedRollables, pickedPieces, setPickedPieces, onRollButton, onDragRollButton, rollDice, openPro, zoomTo: (t) => zoomToTarget(t), viewMid: view ? { x: view.w / 2, y: (insets.top + TOP_BAR_H + handTop - HAND_TAB_H) / 2 } : null });
 
   // The gesture in progress (never drawn from, so kept outside React state).
   const [gestureState] = useState(() => {
@@ -4202,6 +4270,20 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         // A single card can be kept from stacking: nothing goes onto it, and it goes onto nothing.
         ...(n === 1 ? [{ kind: 'toggle' as const, label: 'Never stack', value: !!top.solo, onChange: (on: boolean) => commit(setSolo(table, menuStack.id, on)) }] : []),
         ...(top.faceUp ? [{ kind: 'action' as const, label: 'Full size', keepsOpen: true, onPress: () => setZoomed(top) }] : []),
+        // Online, just this player sees it (but the others see them looking).
+        ...(online && !top.faceUp && (isManager || !rules.noPeek)
+          ? [
+              {
+                kind: 'action' as const,
+                label: 'Peek',
+                keepsOpen: true,
+                onPress: () => {
+                  setZoomed(top);
+                  setPeeking(menuStack.id);
+                },
+              },
+            ]
+          : []),
         { kind: 'action', label: 'Take off the table', destructive: true, onPress: () => commit(removeStacks(table, [menuStack.id])) },
       ];
       return {
@@ -4235,6 +4317,51 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         actions: [
           ...(clip ? [{ label: clipSize(clip) === 1 ? 'Paste' : `Paste ${clipSize(clip)} things`, onPress: () => pasteClip(true) }] : []),
           ...(online ? [{ label: 'Settings', groupStart: !clip, onPress: () => setTimeout(() => setMenu({ kind: 'settings' }), 250) }] : []),
+          ...(online && isManager && whoseTurn(online, table) !== null && whoseTurn(online, table) !== online.seat
+            ? [{ label: `Skip ${playerName(table, whoseTurn(online, table)!)}’s turn`, onPress: () => endTurn(id) }]
+            : []),
+          ...(online && !isGuestTable(id)
+            ? [
+                {
+                  label: 'Save this setup',
+                  opensModal: !!table.savePoint,
+                  onPress: () => {
+                    const save = () => {
+                      const { stacks, hands, pieces, trash, lockedGroups } = table;
+                      updateSandbox({ ...table, savePoint: { stacks, hands, pieces, trash, lockedGroups } });
+                      haptics.success();
+                      say(id, 'Saved');
+                    };
+                    if (!table.savePoint) return save();
+                    Alert.alert('Replace your saved setup?', undefined, [
+                      { text: 'Cancel', style: 'cancel' },
+                      { text: 'Replace', onPress: save },
+                    ]);
+                  },
+                },
+                ...(table.savePoint
+                  ? [
+                      {
+                        label: 'Go back to saved setup',
+                        opensModal: true,
+                        onPress: () =>
+                          Alert.alert('Go back to your saved setup?', undefined, [
+                            { text: 'Cancel', style: 'cancel' },
+                            {
+                              text: 'Go back',
+                              style: 'destructive',
+                              onPress: () => {
+                                // (The table as it is by now.)
+                                const now = latest.get();
+                                if (now.table?.savePoint) now.commit({ ...now.table, ...now.table.savePoint });
+                              },
+                            },
+                          ]),
+                      },
+                    ]
+                  : []),
+              ]
+            : []),
           { label: 'Table theme…', onPress: () => setTimeout(() => setMenu({ kind: 'color' }), 250) },
           {
             label: 'Reset the view',
@@ -5283,6 +5410,26 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   }, [replay]);
 
   // Online, the others' moves wait while something's being moved here.
+  const dragging = !!online && !replay && (!!held || groupMoving || !!pieceDrag);
+  useEffect(() => {
+    if (!dragging) return;
+    let last = '';
+    let at = 0;
+    const timer = setInterval(() => {
+      const drag = latest.get().liveDrag();
+      if (!drag) return;
+      const now = JSON.stringify(drag);
+      if (now === last && Date.now() - at < STILL_MS) return;
+      last = now;
+      at = Date.now();
+      sendLive(id, { k: 'drag', ...drag });
+    }, LIVE_MS);
+    return () => {
+      clearInterval(timer);
+      if (last) sendLive(id, { k: 'drop' });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, dragging]);
   const handsFull = !!held || !!pieceDrag || groupMoving || !!scaleBase || !!zoneSize || !!scoreScroll;
   useEffect(() => {
     pauseOnline(id, handsFull);
@@ -5301,12 +5448,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       hidden: !!searching,
       // On an iPhone turned on its side, the tools open from beside the table's name.
       // Its button over the middle of where the panel comes to rest.
-      online: online && { code: online.code, players: playersAt(online).map((s) => ({ name: playerName(table, s), color: seatColor(s) })), live: online.status === 'online', replay: online.status === 'connecting' ? undefined : () => void replayOnline(id) },
+      online: online && { code: online.code, players: playersAt(online).map((s) => ({ name: playerName(table, s), color: seatColor(s), away: !!online.here && s !== online.seat && !online.here.includes(s), turn: whoseTurn(online, table) === s })), live: online.status === 'online', replay: online.status === 'connecting' ? undefined : () => void replayOnline(id) },
       tools: sideways ? { open: toolsOpen, toggle: () => latestToggleTools.get()(), centerX: insets.left + TOOLS_W_SIDEWAYS / 2 } : undefined,
     });
     // (Not whenever anything about it online changes.)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, online?.code, online?.status, online?.seats, history.length, future.length, carrying, replay, onControls, table, latestUndo, latestRedo, searching, setMenu, sideways, toolsOpen, latestToggleTools, insets.left]);
+  }, [id, online?.code, online?.status, online?.seats, online?.here, history.length, future.length, carrying, replay, onControls, table, latestUndo, latestRedo, searching, setMenu, sideways, toolsOpen, latestToggleTools, insets.left]);
 
   if (!table) {
     return (
@@ -5354,7 +5501,33 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     return slide && between(slide.from, { x: to.x, y: to.y, angle: to.angle ?? 0 }, slideT);
   };
   /** Cards not where they've gone yet: they're on their way. */
-  const onWay = new Set(flights.flatMap((f) => f.hides));
+  const away = replay ? new Set<string>() : draggedAway;
+  const onWay = new Set([...flights.flatMap((f) => f.hides), ...away]);
+  /** How something another player's dragging looks (drawn at the table's corner: see LiveDrags). */
+  const drawDragged = (t: Dragged) => {
+    if (t.key.startsWith('p:')) {
+      const p = table.pieces?.find((x) => `p:${x.id}` === t.key);
+      return p ? { node: <TablePieceView piece={p} at={{ x: 0, y: 0 }} />, turn: p.angle ?? 0 } : null;
+    }
+    const cards = t.cards ?? table.stacks.find((s) => `s:${s.id}` === t.key)?.cards;
+    const top = cards?.[cards.length - 1];
+    if (!cards || !top) return null;
+    return {
+      node: (
+        <StackView
+          stack={{ id: t.key, x: 0, y: 0, angle: 0, cards }}
+          deck={decksById.get(top.deckId)}
+          decks={decksById}
+          size={cardSizeOf(top, size)}
+          hidden=""
+          target={false}
+          selected={false}
+          showCount={!t.cards && !table.hideCounts}
+        />
+      ),
+      turn: 0,
+    };
+  };
   /** Where an end of a flight is on the table: another player's hand is off the top of the screen, as what's added comes from. */
   const endAt = (end: End) => {
     if (end && 'x' in end) return end;
@@ -5387,7 +5560,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       <TablePieceView
         key={p.id}
         piece={shown}
-        at={movedTo(p) ?? slid}
+        // (Dragged by another player: out of sight here, but still the same view.)
+        at={away.has(`p:${p.id}`) ? FAR_AWAY : (movedTo(p) ?? slid)}
         turn={turn}
         rollKey={(mine?.key ?? 0) + (other?.key ?? 0)}
         rollFrom={other && other.after === (mine?.key ?? 0) ? other : mine}
@@ -5467,7 +5641,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             ))}
             {table.stacks.map((s) => (
               <Fragment key={s.id}>
-              {groupMoving && chosenIds.has(s.id) && !staysPut(table, s) ? null : (
+              {(groupMoving && chosenIds.has(s.id) && !staysPut(table, s)) || away.has(`s:${s.id}`) ? null : (
                 <StackView
                   key={s.id}
                   // (Slid by another player: all of it, or just the cards that came from elsewhere, drawn below.)
@@ -5525,6 +5699,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             <View style={styles.pieceLayer} pointerEvents="none">
               {(table.pieces ?? []).map((p) => (onCloth(p) || p.kind === 'art' ? null : drawPiece(p, pieceLayers.get(p.id))))}
             </View>
+            {/* What others are dragging. */}
+            {online && !replay ? <LiveDrags id={id} draw={drawDragged} /> : null}
             {/* Each group picked out: one box round all of it, over everything in it. */}
             {pickedGroups.map(({ group, box }) => (
               <View
@@ -6158,6 +6334,19 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           onGo={glideTo}
         />
       ) : null}
+      {/* What others are doing (and this player, pointing or reacting), and the button for that. */}
+      {online ? (
+        <LiveOver id={id} camera={{ a: camA, b: camB, x: camX, y: camY }} space={seenSpace} name={(seat) => playerName(table, seat)} spotOf={(stack) => table.stacks.find((s) => s.id === stack)} />
+      ) : null}
+      {online && !replay && !searchMounted && !toolsOpen && online.status !== 'connecting' ? (
+        <LiveButton
+          id={id}
+          // (Clear of the tools' tab, if it's on this side.)
+          right={insets.right + (toolsSpot.side === 'right' && !sideways ? TOOLS_TAB_W + 10 : 12)}
+          top={seenSpace.bottom - 56}
+          toTable={(x, y) => toTable(readCamera(), x, y)}
+        />
+      ) : null}
       {/* While others' moves are played back, the table's only watched. */}
       {replay ? (
         <View style={StyleSheet.absoluteFill}>
@@ -6467,6 +6656,12 @@ function GatherFlyer({ flyer, deck, size, onLanded }: { flyer: Flyer; deck: Deck
     </RNAnimated.View>
   );
 }
+
+/** Where a piece is drawn while another player's dragging it (it's drawn with them instead). */
+const FAR_AWAY = { x: -100000, y: -100000 };
+
+/** Each move made on an online table: the table as it was before it, and as it was after. */
+const madeInto = new WeakMap<SandboxTable, SandboxTable>();
 
 /** Something another player moved that flies there on its own (see Flight). */
 type TheirFlight = Flight & { key: string; delay: number };

@@ -9,7 +9,7 @@ import type { SandboxCard, SandboxStack, SandboxTable, TablePiece } from '../san
 export type Items = Record<string, unknown>;
 
 /** The table's own settings that are shared. (The camera, the theme, hiding the hands and the like are each phone's own.) */
-const SHARED = ['name', 'handNames', 'snapToGrid', 'showGrid', 'gridStep', 'lockedGroups', 'focus', 'rules'] as const;
+const SHARED = ['name', 'handNames', 'snapToGrid', 'showGrid', 'gridStep', 'lockedGroups', 'focus', 'rules', 'turnOf'] as const;
 
 /** Items anyone's change simply replaces: the drawing orders, the settings, and the decks. The rest are checked. */
 // (And two that aren't the table's: `by`, the seat that moved last, and `turn`, the last turn ended.)

@@ -23,6 +23,10 @@ export interface OnlineRules {
   noEditLocked?: boolean;
   /** Guests can clear the table, and gather its decks. */
   clear?: boolean;
+  /** Guests can't look at face-down cards (see Live's peek). */
+  noPeek?: boolean;
+  /** Players take turns. */
+  turns?: boolean;
   /** Nobody new can join. */
   closed?: boolean;
   /** The seats of the guests who can do all the host can (but end the table, remove players, or let others do this). */

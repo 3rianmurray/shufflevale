@@ -13,6 +13,7 @@ import {
   changeRules,
   closeToNew,
   endOnline,
+  endTurn,
   isGuestTable,
   joinOnline,
   leaveOnline,
@@ -28,9 +29,11 @@ import {
   tidyOnline,
   useOnline,
   username,
+  whoseTurn,
 } from '../lib/online/room';
 import type { OnlineState } from '../lib/online/room';
 import type { SandboxTable } from '../lib/sandbox';
+import { useSandbox } from '../lib/sandboxStore';
 import { colors } from '../theme';
 import { seatColor } from './OnlineMarks';
 import { Text } from './Text';
@@ -47,6 +50,7 @@ export function OnlineBridge() {
 /** Over an online table: something to say, or why it can't be played (yet). Keeps it in step while it's shown. */
 export function OnlineStatus({ id }: { id: string }) {
   const online = useOnline(id);
+  const table = useSandbox(id);
   const insets = useSafeAreaInsets();
   const room = online?.room;
   useEffect(() => (room ? openOnline(id) : undefined), [id, room]);
@@ -58,15 +62,18 @@ export function OnlineStatus({ id }: { id: string }) {
   if (!online) return null;
   const connecting = online.status === 'connecting';
   const text = online.closed ?? online.notice ?? (connecting ? 'Connecting…' : null);
-  if (!text) return null;
+  const myTurn = !connecting && !online.closed && !!table && whoseTurn(online, table) === online.seat;
+  if (!text && !myTurn) return null;
   return (
     // Till it's caught up, it takes every touch (but not the top bar's, which is over it).
     <View style={[StyleSheet.absoluteFill, connecting && styles.wait]} pointerEvents={connecting ? 'auto' : 'box-none'}>
       <View style={[styles.row, { top: insets.top + 50 }]} pointerEvents="box-none">
-        <View style={styles.pill} pointerEvents="none">
-          {connecting && !online.notice && !online.closed ? <ActivityIndicator color={colors.accent} size="small" /> : null}
-          <Text style={styles.text}>{text}</Text>
-        </View>
+        {text ? (
+          <View style={styles.pill} pointerEvents="none">
+            {connecting && !online.notice && !online.closed ? <ActivityIndicator color={colors.accent} size="small" /> : null}
+            <Text style={styles.text}>{text}</Text>
+          </View>
+        ) : null}
         {online.closed ? (
           <Pressable
             style={({ pressed }) => [styles.pill, styles.button, pressed && styles.pressed]}
@@ -76,7 +83,11 @@ export function OnlineStatus({ id }: { id: string }) {
             <Text style={[styles.text, styles.buttonText]}>{isGuestTable(id) ? 'Remove table' : 'Done'}</Text>
           </Pressable>
         ) : null}
-        {/* (No End turn button till it notifies the others: see endTurn.) */}
+        {myTurn ? (
+          <Pressable style={({ pressed }) => [styles.pill, styles.button, pressed && styles.pressed]} hitSlop={8} onPress={() => endTurn(id)} accessibilityRole="button">
+            <Text style={[styles.text, styles.buttonText]}>End turn</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
@@ -181,12 +192,16 @@ export function OnlineHeader({ online, table }: { online: OnlineState; table: Sa
       <OnlineCode code={online.code} />
       <View style={styles.settings}>
         {playersAt(online).map((seat) => (
-          <View key={seat} style={styles.player}>
+          <View key={seat} style={[styles.player, online.here && seat !== online.seat && !online.here.includes(seat) && styles.away]}>
             <View style={[styles.playerDot, { backgroundColor: seatColor(seat) }]} />
             <Text style={styles.settingText} numberOfLines={1}>
               {playerName(table, seat)}
             </Text>
-            <Text style={styles.codeLabel}>{[...(seat === online.seat ? ['You'] : []), ...(seat === 0 ? ['Host'] : [])].join(' · ')}</Text>
+            <Text style={styles.codeLabel}>{[
+                ...(seat === online.seat ? ['You'] : online.here && !online.here.includes(seat) ? ['Away'] : []),
+                ...(seat === 0 ? ['Host'] : []),
+                ...(whoseTurn(online, table) === seat ? ['Taking a turn'] : []),
+              ].join(' · ')}</Text>
           </View>
         ))}
       </View>
@@ -257,11 +272,13 @@ export function OnlineSettings({ id, table, seat, canChange }: { id: string; tab
       {group('Guests can', [
         row('Search decks', !rules.noSearch, (on) => onChange({ noSearch: !on })),
         row('Add and remove items', !rules.noAdd, (on) => onChange({ noAdd: !on })),
+        row('Peek at cards', !rules.noPeek, (on) => onChange({ noPeek: !on })),
         row('Unlock items', !rules.noUnlock, (on) => onChange({ noUnlock: !on })),
         row('Edit locked items', !rules.noEditLocked, (on) => onChange({ noEditLocked: !on })),
         row('Clear the table', !!rules.clear, (on) => onChange({ clear: on })),
       ])}
       {group('Players', [
+        row('Take turns', !!rules.turns, (on) => onChange({ turns: on })),
         row('Let new players join', !rules.closed, (on) => setClosed(!on)),
         ...guests.map((s) =>
           row(`Give ${playerName(table, s)} host controls`, !!rules.hosts?.includes(s), (on) =>
@@ -319,6 +336,7 @@ const styles = StyleSheet.create({
   codeLabel: { color: colors.textMuted, fontSize: 12 },
   header: { gap: 10 },
   player: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 38 },
+  away: { opacity: 0.45 },
   playerDot: { width: 14, height: 14, borderRadius: 7 },
   settingGroups: { gap: 14 },
   settingTitle: { color: colors.textMuted, fontSize: 13, fontWeight: '600', marginLeft: 4, marginBottom: 6 },

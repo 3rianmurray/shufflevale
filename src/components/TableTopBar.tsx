@@ -28,7 +28,7 @@ export interface TableControls {
    */
   tools?: { open: boolean; toggle: () => void; centerX: number };
   /** An online table's: the code to join it by, who's playing (and their colors), whether it's connected, and playing back others' last moves (if it can). */
-  online?: { code: string; players: { name: string; color: string }[]; live: boolean; replay?: () => void };
+  online?: { code: string; players: { name: string; color: string; away: boolean; turn: boolean }[]; live: boolean; replay?: () => void };
 }
 
 /** Back to the screen before, or home if there isn't one (e.g. the app was reloaded straight onto the table). */
@@ -121,9 +121,9 @@ export function TableTopBar({ controls }: { controls: TableControls | null }) {
                 {online && online.live && online.players.length > 1 ? (
                   <View style={[styles.onlineRow, styles.players]} accessible accessibilityLabel={`Playing: ${online.players.map((p) => p.name).join(', ')}`}>
                     {online.players.map((p, i) => (
-                      <View key={i} style={styles.player}>
-                        <View style={[styles.playerDot, { backgroundColor: p.color }]} />
-                        <Text style={styles.code} numberOfLines={1}>
+                      <View key={i} style={[styles.player, p.away && styles.away, p.turn && [styles.turn, { backgroundColor: p.color }]]}>
+                        {p.turn ? null : <View style={[styles.playerDot, { backgroundColor: p.color }]} />}
+                        <Text style={[styles.code, p.turn && styles.turnText]} numberOfLines={1}>
                           {online.players.length > 2 ? [...p.name].slice(0, 4).join('') : p.name}
                         </Text>
                       </View>
@@ -234,6 +234,10 @@ const styles = StyleSheet.create({
   onlineRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
   players: { gap: 8 },
   player: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  // Not here just now; and whose turn it is.
+  away: { opacity: 0.4 },
+  turn: { borderRadius: 7, paddingHorizontal: 6 },
+  turnText: { color: '#0c151c', fontWeight: '800' },
   playerDot: { width: 8, height: 8, borderRadius: 4 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#5fd08a' },
   dotOff: { backgroundColor: colors.accent },

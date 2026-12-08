@@ -266,6 +266,10 @@ export interface SandboxTable {
   focus?: Area;
   /** Online, what its guests can do (see online/rules). */
   rules?: OnlineRules;
+  /** Online, taking turns: whose it is (their seat; the next player's, if they've gone). */
+  turnOf?: number;
+  /** Online, the host's save point: everything on it as it was then, to go back to. Only on their phone. */
+  savePoint?: Pick<SandboxTable, 'stacks' | 'hands' | 'pieces' | 'trash' | 'lockedGroups'>;
   /** The table it is (from a file): that table's own id where it was made, as a deck's `origin`. */
   origin?: string;
   createdAt: number;
