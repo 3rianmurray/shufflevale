@@ -32,6 +32,42 @@ export interface LiveCamera {
   y: SharedValue<number>;
 }
 
+/** This many or more things changed by one move (laid out in a grid, say) get one box round them all. */
+const GROUP_MIN = 4;
+
+/** The move a mark's from (its id is `<stamp>:<key>`). */
+const moveOf = (on: MarkOn) => `${on.mark.seat}:${on.mark.id.slice(0, on.mark.id.indexOf(':'))}`;
+
+/** The moves that changed so many things that they're boxed together. */
+export function groupedMoves(marks: MarkOn[]): Set<string> {
+  const counts = new Map<string, number>();
+  for (const on of marks) if (!on.mark.gone) counts.set(moveOf(on), (counts.get(moveOf(on)) ?? 0) + 1);
+  return new Set([...counts].filter(([, n]) => n >= GROUP_MIN).map(([move]) => move));
+}
+export const isGrouped = (on: MarkOn, groups: Set<string>) => !on.mark.gone && groups.has(moveOf(on));
+
+/** The rings to draw: one for each thing, except a box round each move's many things. */
+function rings(marks: MarkOn[]): MarkOn[] {
+  const groups = groupedMoves(marks);
+  const boxes = new Map<string, { on: MarkOn; l: number; r: number; t: number; b: number }>();
+  const out: MarkOn[] = [];
+  for (const on of marks) {
+    if (!isGrouped(on, groups)) {
+      out.push(on);
+      continue;
+    }
+    // Its corners, turned as it is.
+    const rad = (on.angle * Math.PI) / 180;
+    const hw = (Math.abs(Math.cos(rad)) * on.w + Math.abs(Math.sin(rad)) * on.h) / 2;
+    const hh = (Math.abs(Math.sin(rad)) * on.w + Math.abs(Math.cos(rad)) * on.h) / 2;
+    const box = boxes.get(moveOf(on));
+    if (!box) boxes.set(moveOf(on), { on, l: on.x - hw, r: on.x + hw, t: on.y - hh, b: on.y + hh });
+    else Object.assign(box, { l: Math.min(box.l, on.x - hw), r: Math.max(box.r, on.x + hw), t: Math.min(box.t, on.y - hh), b: Math.max(box.b, on.y + hh) });
+  }
+  for (const { on, l, r, t, b } of boxes.values()) out.push({ mark: on.mark, x: (l + r) / 2, y: (t + b) / 2, w: r - l, h: b - t, angle: 0 });
+  return out;
+}
+
 /** In view this long, something's been seen. */
 const SEEN_MS = 2000;
 const CHECK_MS = 250;
@@ -130,8 +166,8 @@ export function OnlineMarks(props: Props) {
   if (!any || covered) return null;
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-      {marks.map((on) => (
-        <Ring key={on.mark.id} on={on} camera={camera} space={space} />
+      {rings(marks).map((on) => (
+        <Ring key={`${on.mark.id}:${Math.round(on.w)}:${Math.round(on.h)}`} on={on} camera={camera} space={space} />
       ))}
       {arrows.map((arrow) => (
         <Pressable

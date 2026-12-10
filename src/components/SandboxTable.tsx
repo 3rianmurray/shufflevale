@@ -201,7 +201,7 @@ import type { LivePad } from './OnlineLive';
 import { ChatButton } from './OnlineChat';
 import { OnlineTimeline } from './OnlineTimeline';
 import { ago, describe } from '../lib/online/history';
-import { OnlineMarks, Trail, seatColor } from './OnlineMarks';
+import { OnlineMarks, Trail, groupedMoves, isGrouped, seatColor } from './OnlineMarks';
 import type { MarkOn } from './OnlineMarks';
 import { updateSandbox as saveSandbox, useSandbox } from '../lib/sandboxStore';
 import { clipSize, setClip, useClip } from '../lib/tableClipboard';
@@ -5755,6 +5755,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const p = table.pieces?.find((x) => x.id === itemId);
     return p ? [{ mark, x: p.x, y: p.y, angle: p.angle ?? 0, ...pieceSizeOf(p) }] : [];
   });
+  const markGroups = groupedMoves(marksOn);
   /** A piece as it's drawn on the table (always the same view, never drawn afresh as it moves). */
   const drawPiece = (p: TablePiece, layer?: number) => {
     const slid = slidTo(`p:${p.id}`, p);
@@ -5844,7 +5845,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             */}
             {artOver(null)}
             {/* Where what others have moved came from. */}
-            {marksOn.map((on) => (
+            {/* (Not for many moved at once: they're boxed together.) */}
+            {marksOn.filter((on) => !isGrouped(on, markGroups)).map((on) => (
               <Trail key={`trail:${on.mark.id}`} on={on} />
             ))}
             {table.stacks.map((s) => (
