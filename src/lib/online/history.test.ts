@@ -6,7 +6,8 @@ import type { SandboxTable } from '../sandbox.ts';
 import { ago, historyOf } from './history.ts';
 import { timelineOf } from './replay.ts';
 import type { Move } from './replay.ts';
-import { diff, toItems } from './sync.ts';
+import { addMarks } from './changes.ts';
+import { diff, griddedIn, toItems } from './sync.ts';
 
 const ME = 0;
 const YOU = 1;
@@ -67,6 +68,13 @@ test('the slider has everyone’s moves, and opens before what’s new', () => {
   assert.equal(timelineOf(p.table, p.now, p.moves, YOU, 0)?.scrub?.step, 2);
   assert.equal(timelineOf(p.table, p.now, p.moves, 2, 0)?.scrub?.step, -1);
   assert.equal(timelineOf(p.table, p.now, p.moves, ME, 0, 2)?.scrub?.step, 1);
+});
+
+test('things laid out in a grid are marked together; others aren’t', () => {
+  const marks = addMarks([], [{ key: 'p:a' }, { key: 'p:b' }, { key: 's:c' }], YOU, 7, ['p:a', 'p:b']);
+  assert.deepEqual(marks.map((m) => m.box), [`${YOU}:7`, `${YOU}:7`, undefined]);
+  assert.deepEqual(griddedIn({ seat: 1, at: 5, keys: ['p:a', 3] }), { seat: 1, at: 5, keys: ['p:a'] });
+  assert.equal(griddedIn({ seat: 1 }), null);
 });
 
 test('how long ago', () => {

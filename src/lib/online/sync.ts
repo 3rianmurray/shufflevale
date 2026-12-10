@@ -13,8 +13,19 @@ const SHARED = ['name', 'handNames', 'snapToGrid', 'showGrid', 'gridStep', 'lock
 
 /** Items anyone's change simply replaces: the drawing orders, the settings, and the decks. The rest are checked. */
 // (And three that aren't the table's: `by`, the seat that moved last, `turn`, the last turn ended, and `u`, the last
-// move undone or made again.)
-const isLoose = (key: string) => ['so', 'po', 'by', 'turn', 'u'].includes(key) || key.startsWith('m:') || key.startsWith('d:') || key.startsWith('c:');
+// move undone or made again, and `g`, the last things laid out in a grid.)
+const isLoose = (key: string) => ['so', 'po', 'by', 'turn', 'u', 'g'].includes(key) || key.startsWith('m:') || key.startsWith('d:') || key.startsWith('c:');
+
+/** Things laid out in a grid (their keys): by whom, and when, to tell it from the last. Sent with it, as `g`. */
+export interface Gridded {
+  seat: number;
+  at: number;
+  keys: string[];
+}
+export function griddedIn(value: unknown): Gridded | null {
+  const g = value as Partial<Gridded> | null | undefined;
+  return g && typeof g.seat === 'number' && typeof g.at === 'number' && Array.isArray(g.keys) ? { seat: g.seat, at: g.at, keys: g.keys.filter((k) => typeof k === 'string') } : null;
+}
 
 /** A move undone (or made again, `redo`): whose, and when, to tell it from the last. Sent with it, as `u`. */
 export interface Undone {

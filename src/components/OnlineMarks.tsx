@@ -32,19 +32,16 @@ export interface LiveCamera {
   y: SharedValue<number>;
 }
 
-/** This many or more things changed by one move (laid out in a grid, say) get one box round them all. */
-const GROUP_MIN = 4;
+/** Things laid out in a grid together (two or more still marked) get one box round them all. */
+const moveOf = (on: MarkOn) => on.mark.box ?? '';
 
-/** The move a mark's from (its id is `<stamp>:<key>`). */
-const moveOf = (on: MarkOn) => `${on.mark.seat}:${on.mark.id.slice(0, on.mark.id.indexOf(':'))}`;
-
-/** The moves that changed so many things that they're boxed together. */
+/** The grids that are boxed. */
 export function groupedMoves(marks: MarkOn[]): Set<string> {
   const counts = new Map<string, number>();
-  for (const on of marks) if (!on.mark.gone) counts.set(moveOf(on), (counts.get(moveOf(on)) ?? 0) + 1);
-  return new Set([...counts].filter(([, n]) => n >= GROUP_MIN).map(([move]) => move));
+  for (const on of marks) if (on.mark.box && !on.mark.gone) counts.set(on.mark.box, (counts.get(on.mark.box) ?? 0) + 1);
+  return new Set([...counts].filter(([, n]) => n >= 2).map(([box]) => box));
 }
-export const isGrouped = (on: MarkOn, groups: Set<string>) => !on.mark.gone && groups.has(moveOf(on));
+export const isGrouped = (on: MarkOn, groups: Set<string>) => !!on.mark.box && !on.mark.gone && groups.has(on.mark.box);
 
 /** The rings to draw: one for each thing, except a box round each move's many things. */
 function rings(marks: MarkOn[]): MarkOn[] {

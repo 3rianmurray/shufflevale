@@ -228,12 +228,14 @@ export function whatChanged(before: SandboxTable, after: SandboxTable): Changes 
 export interface Mark extends Change {
   id: string;
   seat: number;
+  /** It was laid out in a grid with others: those with the same `box` are marked together, by one box round them all. */
+  box?: string;
 }
 
-/** The marks, with new changes added. Something changed again is marked afresh, from where it first was. */
-export function addMarks(marks: Mark[], changed: Change[], seat: number, stamp: number): Mark[] {
+/** The marks, with new changes added (those laid out in a grid together, if `gridded`). Something changed again is marked afresh, from where it first was. */
+export function addMarks(marks: Mark[], changed: Change[], seat: number, stamp: number, gridded?: string[]): Mark[] {
   const was = new Map(marks.map((m) => [m.key, m]));
-  const fresh = changed.map((c) => ({ ...c, from: was.get(c.key)?.from ?? c.from, seat, id: `${stamp}:${c.key}` }));
+  const fresh = changed.map((c) => ({ ...c, from: was.get(c.key)?.from ?? c.from, seat, id: `${stamp}:${c.key}`, ...(gridded?.includes(c.key) ? { box: `${seat}:${stamp}` } : {}) }));
   const keys = new Set(fresh.map((m) => m.key));
   return [...marks.filter((m) => !keys.has(m.key)), ...fresh].slice(-MOST);
 }

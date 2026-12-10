@@ -611,10 +611,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   if (replay && !online) setReplay(null);
   const stored = replay && saved ? (replay.frames[replay.step]?.table ?? replay.start) : saved;
   if (online?.news && online.news !== newsSeen) {
-    const { changed, seat, by, stamp } = online.news;
+    const { changed, seat, by, stamp, gridded } = online.news;
     setNewsSeen(online.news);
     if (!replay) showTheirs(online.news);
-    setMarks((was) => changed.reduce((marks, c) => addMarks(marks, [c], by[c.key] ?? seat, stamp), was));
+    setMarks((was) => changed.reduce((marks, c) => addMarks(marks, [c], by[c.key] ?? seat, stamp, gridded), was));
   }
   useEffect(() => {
     if (!slides.length) return;
@@ -815,7 +815,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   // Cards of decks since deleted (or cards since removed from them) quietly leave the table.
   const table = useMemo(() => (stored ? prune(stored, decks) : undefined), [stored, decks]);
   /** Saves the table, changed (and, online, sends what changed). */
-  const updateSandbox = (next: SandboxTable, undone?: 'undo' | 'redo') => {
+  const updateSandbox = (next: SandboxTable, undone?: 'undo' | 'redo' | 'grid') => {
     // While moves are played back, the table shown isn't as it is: only where the camera is can change.
     if (replay) {
       if (saved) saveSandbox({ ...saved, camera: next.camera });
@@ -906,7 +906,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   // ---- Changes ----
   /** A change to the table, which can be undone. */
   /** (`anyway`: something a guest's been let do, though the rules would stop each part of it.) */
-  const commit = (changed: SandboxTable, anyway = false) => {
+  const commit = (changed: SandboxTable, anyway = false, grid = false) => {
     // (Nor while moves are played back: what's shown then isn't the table as it is, so it can't be undone to.)
     if (!table || changed === table || replay) return;
     // A card put onto a stack of another size takes the stack's size; a card spot, its cards'.
@@ -919,7 +919,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     madeInto.set(table, next);
     setHistory((h) => [...h.slice(-(UNDO_STEPS - 1)), table]);
     setFuture([]);
-    updateSandbox(next);
+    updateSandbox(next, grid ? 'grid' : undefined);
   };
   // ---- Scaling: the chosen things change size as the slider moves, and it's all one undo once it's put away ----
   /** The table as it was when scaling began. */
@@ -1759,7 +1759,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   /** Whatever's picked out laid out in an even grid, none on another (dice alone lined up tight: see gridItems). */
   const gridPicked = () => {
     if (!table || chosen.length + pickedPieces.length < 2) return;
-    commit(gridItems(table, chosen, pickedPieces, size));
+    commit(gridItems(table, chosen, pickedPieces, size), false, true);
     haptics.drop();
   };
   // ---- Pro: making what's drawn with the player's own pictures (custom art, custom tokens, dice and coins' faces; see
@@ -5551,7 +5551,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         setSlides([]);
         setFlights([]);
       }
-      setMarks(frame ? addMarks([], frame.changes.changed, frame.seat, Date.now()) : []);
+      setMarks(frame ? addMarks([], frame.changes.changed, frame.seat, Date.now(), frame.gridded) : []);
       setReplay({ ...replay, step, playing: false, opening: false });
     }
     // Once the finger's off it, the camera goes to where it happened, if that's out of view.
@@ -5592,7 +5592,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           setReplay({ ...replay, step: replay.step + 1, opening: false, endBy: replay.scrub ? undefined : (replay.endBy ?? Date.now() + REPLAY_MOST_MS) });
           showTheirs(next.changes);
           if (next.undone) say(id, undoneText(playerName(next.table, next.seat), next.undone === 'redo'));
-          setMarks((was) => addMarks(replay.scrub ? [] : was, next.changes.changed, next.seat, Date.now()));
+          setMarks((was) => addMarks(replay.scrub ? [] : was, next.changes.changed, next.seat, Date.now(), next.gridded));
         };
         const at = whereOf(next);
         const there = at && toScreen(readCamera(), at.x, at.y);
@@ -6625,7 +6625,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             onPress={() => {
               // What's left of it is marked instead.
               const left = replay.frames.slice(replay.step + 1);
-              setMarks((was) => left.reduce((all, f, i) => addMarks(all, f.changes.changed, f.seat, Date.now() + i), was));
+              setMarks((was) => left.reduce((all, f, i) => addMarks(all, f.changes.changed, f.seat, Date.now() + i, f.gridded), was));
               closeReplay();
             }}
             accessibilityRole="button"

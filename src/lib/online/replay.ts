@@ -4,7 +4,7 @@
 import type { SandboxTable } from '../sandbox';
 import { whatChanged } from './changes.ts';
 import type { Changes } from './changes.ts';
-import { fromItems, undoneIn } from './sync.ts';
+import { fromItems, griddedIn, undoneIn } from './sync.ts';
 import type { Items } from './sync.ts';
 
 /** A move the server kept: whose (their seat), and what it changed. */
@@ -41,6 +41,8 @@ export interface Frame {
   at?: number;
   /** It's a move undone, or made again. */
   undone?: 'undo' | 'redo';
+  /** The things it laid out in a grid. */
+  gridded?: string[];
 }
 
 /** Rolled again within this long, it's all one shake of the dice. */
@@ -118,6 +120,8 @@ export function replayOf(local: SandboxTable, now: Items, moves: Move[], seat: n
     lastAt = moves[i].at;
     const undone = undoneIn(moves[i].changes.find((c) => c.key === 'u')?.now);
     if (undone) frame.undone = undone.redo ? 'redo' : 'undo';
+    const gridded = griddedIn(moves[i].changes.find((c) => c.key === 'g')?.now);
+    if (gridded) frame.gridded = gridded.keys;
     // Something in place changed again and again (a counter counted up): one step.
     const last = frames[frames.length - 1];
     const keys = (c: Changes) => c.changed.map((x) => x.key).join();
