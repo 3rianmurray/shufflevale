@@ -195,11 +195,10 @@ import { EDIT_LOCKED, notAllowed } from '../lib/online/rules';
 import { undoneText } from '../lib/online/sync';
 import { undoMove } from '../lib/online/undo';
 import type { OnlineRules } from '../lib/online/rules';
-import { OnlineHeader, OnlineSettings, ReplayPlayers, changeUsername, confirmEnd, confirmLeave, managePlayers, playOnline } from './Online';
+import { OnlineHeader, OnlineSettings, changeUsername, confirmEnd, confirmLeave, managePlayers, playOnline } from './Online';
 import { LIVE_MS, LiveButton, LiveDrags, LiveOver, STILL_MS, makeLiveTouch, onLivePad } from './OnlineLive';
 import type { LivePad } from './OnlineLive';
 import { ChatButton } from './OnlineChat';
-import { OnlineHistory } from './OnlineHistory';
 import { OnlineTimeline } from './OnlineTimeline';
 import { ago, describe } from '../lib/online/history';
 import { OnlineMarks, Trail, seatColor } from './OnlineMarks';
@@ -403,8 +402,6 @@ type Menu =
   | { kind: 'table' }
   /** An online table's rules. */
   | { kind: 'settings' }
-  /** The history, online (and whose last moves to play back). */
-  | { kind: 'replay' }
   | { kind: 'addDeck' }
   | { kind: 'color' }
   | { kind: 'selection' }
@@ -4512,26 +4509,6 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         actions: [],
       };
     }
-    if (menu.kind === 'replay' && online) {
-      const play = (seat: number) => {
-        setMenu(null);
-        void replayOnline(id, seat);
-      };
-      return {
-        title: 'History',
-        tiles: [],
-        banner: (
-          <View style={{ gap: 10 }}>
-            {playersAt(online).length > 2 ? <ReplayPlayers online={online} table={table} onPick={play} /> : null}
-            <OnlineHistory id={id} table={table} seat={online.seat} cardName={(c) => cardOf(c)?.name.trim() || undefined} onPick={({ to }) => {
-              setMenu(null);
-              void timelineOnline(id, to);
-            }} />
-          </View>
-        ),
-        actions: [],
-      };
-    }
     if (menu.kind === 'color') {
       const pick = (background: string) => {
         updateSandbox({ ...table, background });
@@ -6636,11 +6613,6 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                 const over = !replay.playing && replay.step >= replay.frames.length - 1;
                 setReplay({ ...replay, playing: !replay.playing, opening: false, ...(over ? { step: -1 } : {}) });
               }}
-              onList={() => {
-                closeReplay();
-                setMarks([]);
-                setMenu({ kind: 'replay' });
-              }}
               onClose={() => {
                 closeReplay();
                 setMarks([]);
@@ -6813,7 +6785,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       />
       {/* The table's menu, and choosing a deck to add. */}
       <ActionSheet
-        visible={!!sheet && (menu?.kind === 'table' || menu?.kind === 'settings' || menu?.kind === 'replay' || menu?.kind === 'addDeck' || menu?.kind === 'color' || menu?.kind === 'dieKind' || menu?.kind === 'pieceColor' || menu?.kind === 'components' || menu?.kind === 'addDie' || menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'pieceShape' || menu?.kind === 'addShape' || menu?.kind === 'tokenShape' || menu?.kind === 'tokenThickness' || menu?.kind === 'zoneOpacity' ||menu?.kind === 'scorePlayers' || menu?.kind === 'scoreList' || menu?.kind === 'scoreEntry' || menu?.kind === 'number')}
+        visible={!!sheet && (menu?.kind === 'table' || menu?.kind === 'settings' || menu?.kind === 'addDeck' || menu?.kind === 'color' || menu?.kind === 'dieKind' || menu?.kind === 'pieceColor' || menu?.kind === 'components' || menu?.kind === 'addDie' || menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'pieceShape' || menu?.kind === 'addShape' || menu?.kind === 'tokenShape' || menu?.kind === 'tokenThickness' || menu?.kind === 'zoneOpacity' ||menu?.kind === 'scorePlayers' || menu?.kind === 'scoreList' || menu?.kind === 'scoreEntry' || menu?.kind === 'number')}
         title={sheet?.title}
         banner={sheet && 'banner' in sheet ? sheet.banner : undefined}
         wideTile={sheet && 'wideTile' in sheet ? sheet.wideTile : undefined}
@@ -6826,8 +6798,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         // The table's settings (and its theme, chosen from them) dropped from the top, by its name, on iPad and iPhone.
         // Every other menu: on iPad a window where the finger was, on iPhone a sheet from the bottom.
         place={
-          menu?.kind === 'table' || menu?.kind === 'color' || menu?.kind === 'settings' || menu?.kind === 'replay'
-            ? { kind: 'drop' }
+          menu?.kind === 'table' || menu?.kind === 'color' || menu?.kind === 'settings'            ? { kind: 'drop' }
             : IS_PAD
               ? { kind: 'window', at: menuSpot?.at, from: menuSpot?.from, avoid: menuSpot?.from ? windowAvoids : undefined }
               : undefined

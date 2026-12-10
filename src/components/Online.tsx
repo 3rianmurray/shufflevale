@@ -246,23 +246,6 @@ export function OnlineHeader({ online, table }: { online: OnlineState; table: Sa
   );
 }
 
-/** Other players, to choose whose last moves to play back. */
-export function ReplayPlayers({ online, table, onPick }: { online: OnlineState; table: SandboxTable; onPick: (seat: number) => void }) {
-  return (
-    <View style={styles.settings}>
-      {playersInOrder(online, table)
-        .filter((seat) => seat !== online.seat)
-        .map((seat) => (
-          <Pressable key={seat} style={({ pressed }) => [styles.player, styles.tall, pressed && styles.pressed]} onPress={() => onPick(seat)} accessibilityRole="button">
-            <View style={[styles.playerDot, { backgroundColor: seatColor(seat) }]} />
-            <Text style={styles.settingText} numberOfLines={1}>
-              {playerName(table, seat)}
-            </Text>
-          </Pressable>
-        ))}
-    </View>
-  );
-}
 
 /**
  * An online table's settings (see OnlineRules), as switches. Guests see them, but only the host (and those the host

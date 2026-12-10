@@ -25,7 +25,6 @@ export function OnlineTimeline({
   playing,
   onSeek,
   onPlay,
-  onList,
   onClose,
 }: {
   /** How far up from the bottom of the screen. */
@@ -41,7 +40,6 @@ export function OnlineTimeline({
   /** Gone to a move: `settled` once the finger's off the slider. */
   onSeek: (step: number, settled: boolean) => void;
   onPlay: () => void;
-  onList: () => void;
   onClose: () => void;
 }) {
   const [width, setWidth] = useState(0);
@@ -118,7 +116,6 @@ export function OnlineTimeline({
         </GestureDetector>
 
         <View style={styles.buttons}>
-          <Round icon={{ ios: 'list.bullet', android: 'list', web: 'list' }} label="List of moves" onPress={onList} />
           <Round icon={{ ios: 'backward.end.fill', android: 'skip_previous', web: 'skip_previous' }} label="Back one move" onPress={() => by(-1)} disabled={step < 0} />
           <Round
             icon={playing ? { ios: 'pause.fill', android: 'pause', web: 'pause' } : { ios: 'play.fill', android: 'play_arrow', web: 'play_arrow' }}
