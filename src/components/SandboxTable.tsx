@@ -187,7 +187,7 @@ import { ONLINE } from '../lib/online/config';
 import { picturesNeeded, useGuestDecks } from '../lib/online/guests';
 import { whereOf } from '../lib/online/replay';
 import type { Replay } from '../lib/online/replay';
-import { editOnline, endTurn, fetchPictures, isGuestTable, pauseOnline, playerName, playersAt, playersInOrder, replayOnline, say, sendLive, useOnline, whoseTurn } from '../lib/online/room';
+import { editOnline, endTurn, fetchPictures, isGuestTable, pauseOnline, playerName, playersAt, playersInOrder, replayOnline, say, sendLive, timelineOnline, useOnline, whoseTurn } from '../lib/online/room';
 import { MOST_DRAGGED } from '../lib/online/live';
 import type { Drag, Dragged } from '../lib/online/live';
 import { useDraggedAway } from '../lib/online/liveStore';
@@ -200,6 +200,8 @@ import { LIVE_MS, LiveButton, LiveDrags, LiveOver, STILL_MS, makeLiveTouch, onLi
 import type { LivePad } from './OnlineLive';
 import { ChatButton } from './OnlineChat';
 import { OnlineHistory } from './OnlineHistory';
+import { OnlineTimeline } from './OnlineTimeline';
+import { ago, describe } from '../lib/online/history';
 import { OnlineMarks, Trail, seatColor } from './OnlineMarks';
 import type { MarkOn } from './OnlineMarks';
 import { updateSandbox as saveSandbox, useSandbox } from '../lib/sandboxStore';
@@ -601,10 +603,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const [marks, setMarks] = useState<Mark[]>([]);
   /** Others' moves being played back, and the step it's at (-1 before the first). Till it's over, the table's as it was then. */
   const [replaySeen, setReplaySeen] = useState(online?.replay);
-  const [replay, setReplay] = useState<(Replay & { step: number; endBy?: number }) | null>(null);
+  const [replay, setReplay] = useState<(Replay & { step: number; endBy?: number; playing?: boolean; opening?: boolean }) | null>(null);
   if (online?.replay && online.replay !== replaySeen) {
     setReplaySeen(online.replay);
-    setReplay({ ...online.replay, step: -1 });
+    setReplay({ ...online.replay, step: online.replay.scrub?.step ?? -1, opening: !!online.replay.scrub });
     setSlides([]);
     setFlights([]);
     setMarks([]);
@@ -4511,9 +4513,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       };
     }
     if (menu.kind === 'replay' && online) {
-      const play = (which: number | { from: number; to: number }) => {
+      const play = (seat: number) => {
         setMenu(null);
-        void replayOnline(id, which);
+        void replayOnline(id, seat);
       };
       return {
         title: 'History',
@@ -4521,7 +4523,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         banner: (
           <View style={{ gap: 10 }}>
             {playersAt(online).length > 2 ? <ReplayPlayers online={online} table={table} onPick={play} /> : null}
-            <OnlineHistory id={id} table={table} seat={online.seat} cardName={(c) => cardOf(c)?.name.trim() || undefined} onPick={({ from, to }) => play({ from, to })} />
+            <OnlineHistory id={id} table={table} seat={online.seat} cardName={(c) => cardOf(c)?.name.trim() || undefined} onPick={({ to }) => {
+              setMenu(null);
+              void timelineOnline(id, to);
+            }} />
           </View>
         ),
         actions: [],
@@ -5558,6 +5563,30 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         }),
     };
   });
+  /** With the slider: the table as it was after one of the moves (-1, before them all), what it changed marked. */
+  const seek = (step: number, settled: boolean) => {
+    if (!replay) return;
+    const frame = replay.frames[step];
+    if (step !== replay.step || replay.playing) {
+      // (One on from where it was, it's seen being made.)
+      if (frame && step === replay.step + 1) showTheirs(frame.changes);
+      else {
+        setSlides([]);
+        setFlights([]);
+      }
+      setMarks(frame ? addMarks([], frame.changes.changed, frame.seat, Date.now()) : []);
+      setReplay({ ...replay, step, playing: false, opening: false });
+    }
+    // Once the finger's off it, the camera goes to where it happened, if that's out of view.
+    const at = settled && frame ? whereOf(frame) : null;
+    const there = at && toScreen(readCamera(), at.x, at.y);
+    if (at && there && offEdge(there, seenSpace)) glideTo(at);
+  };
+  const closeReplay = () => {
+    setSlides([]);
+    setFlights([]);
+    setReplay(null);
+  };
   // Playing back others' moves: each slides there, then a moment, then the next (the camera going to it first, if it's
   // out of view).
   useEffect(() => {
@@ -5565,7 +5594,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const timers: ReturnType<typeof setTimeout>[] = [];
     const later = (fn: () => void, ms: number) => timers.push(setTimeout(fn, ms));
     // Whatever's open is put away at once.
-    if (replay.step < 0) {
+    if (replay.scrub ? replay.opening : replay.step < 0) {
       looking.reset();
       later(() => {
         setMenu(null);
@@ -5576,15 +5605,17 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         setAddingCards(false);
       }, 0);
     }
+    // (With the slider, it only goes on by itself while it's playing.)
+    if (replay.scrub && !replay.playing) return () => timers.forEach(clearTimeout);
     later(
       () => {
         const next = replay.frames[replay.step + 1];
-        if (!next) return setReplay(null);
+        if (!next) return setReplay(replay.scrub ? { ...replay, playing: false } : null);
         const show = () => {
-          setReplay({ ...replay, step: replay.step + 1, endBy: replay.endBy ?? Date.now() + REPLAY_MOST_MS });
+          setReplay({ ...replay, step: replay.step + 1, opening: false, endBy: replay.scrub ? undefined : (replay.endBy ?? Date.now() + REPLAY_MOST_MS) });
           showTheirs(next.changes);
           if (next.undone) say(id, undoneText(playerName(next.table, next.seat), next.undone === 'redo'));
-          setMarks((was) => addMarks(was, next.changes.changed, next.seat, Date.now()));
+          setMarks((was) => addMarks(replay.scrub ? [] : was, next.changes.changed, next.seat, Date.now()));
         };
         const at = whereOf(next);
         const there = at && toScreen(readCamera(), at.x, at.y);
@@ -5648,7 +5679,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       hidden: !!searching,
       // On an iPhone turned on its side, the tools open from beside the table's name.
       // Its button over the middle of where the panel comes to rest.
-      online: online && { code: online.code, players: playersInOrder(online, table).map((s) => ({ name: playerName(table, s), color: seatColor(s), away: !!online.here && s !== online.seat && !online.here.includes(s), turn: whoseTurn(online, table) === s })), live: online.status === 'online', replay: online.status === 'connecting' ? undefined : () => void replayOnline(id), replayOne: online.status !== 'connecting' ?() => { haptics.tick(); setMenu({ kind: 'replay' }); } : undefined },
+      online: online && { code: online.code, players: playersInOrder(online, table).map((s) => ({ name: playerName(table, s), color: seatColor(s), away: !!online.here && s !== online.seat && !online.here.includes(s), turn: whoseTurn(online, table) === s })), live: online.status === 'online', replay: online.status === 'connecting' ? undefined : () => void replayOnline(id), replayOne: online.status !== 'connecting' ? () => { haptics.tick(); void timelineOnline(id); } : undefined },
       tools: sideways ? { open: toolsOpen, toggle: () => latestToggleTools.get()(), centerX: insets.left + TOOLS_W_SIDEWAYS / 2 } : undefined,
     });
     // (Not whenever anything about it online changes.)
@@ -6578,14 +6609,50 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           <GestureDetector gesture={looking.gesture}>
             <View style={StyleSheet.absoluteFill} collapsable={false} />
           </GestureDetector>
+          {replay.scrub ? (
+            <OnlineTimeline
+              bottom={(area.h || screenH) - seenSpace.bottom + 8}
+              step={replay.step}
+              count={replay.frames.length}
+              seat={replay.frames[replay.step]?.seat}
+              who={online && replay.frames[replay.step] ? (replay.frames[replay.step].seat === online.seat ? 'You' : playerName(replay.frames[replay.step].table, replay.frames[replay.step].seat)) : ''}
+              what={(() => {
+                const frame = replay.frames[replay.step];
+                if (!frame || !online) return 'Before these moves';
+                if (frame.undone) return frame.undone === 'redo' ? 'redid a move' : 'undid a move';
+                const was = replay.frames[replay.step - 1]?.table ?? replay.start;
+                const said = describe(was, frame.table, frame.seat, { me: online.seat, name: (s) => playerName(frame.table, s), cardName: (c) => cardOf(c)?.name.trim() || undefined });
+                return said?.text ?? 'changed the table';
+              })()}
+              when={ago(replay.frames[replay.step]?.at, replay.scrub.opened)}
+              playing={!!replay.playing}
+              onSeek={(step, settled) => {
+                looking.reset();
+                seek(step, settled);
+              }}
+              onPlay={() => {
+                looking.reset();
+                // (From the start again, if it's at the end.)
+                const over = !replay.playing && replay.step >= replay.frames.length - 1;
+                setReplay({ ...replay, playing: !replay.playing, opening: false, ...(over ? { step: -1 } : {}) });
+              }}
+              onList={() => {
+                closeReplay();
+                setMarks([]);
+                setMenu({ kind: 'replay' });
+              }}
+              onClose={() => {
+                closeReplay();
+                setMarks([]);
+              }}
+            />
+          ) : (
           <Pressable
             onPress={() => {
               // What's left of it is marked instead.
               const left = replay.frames.slice(replay.step + 1);
               setMarks((was) => left.reduce((all, f, i) => addMarks(all, f.changes.changed, f.seat, Date.now() + i), was));
-              setSlides([]);
-              setFlights([]);
-              setReplay(null);
+              closeReplay();
             }}
             accessibilityRole="button"
             accessibilityLabel="Skip the replay"
@@ -6596,6 +6663,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             </Text>
             <Text style={[styles.replayText, { color: colors.accent }]}>Skip</Text>
           </Pressable>
+          )}
         </View>
       ) : null}
 

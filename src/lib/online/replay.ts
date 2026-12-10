@@ -18,10 +18,10 @@ export interface Move {
 
 /**
  * Which moves to play, if not all of them: the `latest` (those in the last few seconds up to the last one made), one
- * player's last `run` (those with no long pause between them), or those `moves` (by revision, chosen from the history:
- * whoever's they are).
+ * player's last `run` (those with no long pause between them), or `all` of everyone's, one's own too (to go through them
+ * with the slider).
  */
-export type Pick = { kind: 'latest' } | { kind: 'run'; seat: number } | { kind: 'moves'; from: number; to: number };
+export type Pick = { kind: 'latest' } | { kind: 'run'; seat: number } | { kind: 'all' };
 
 /** How long that is, for both. */
 const PICK_MS = 10000;
@@ -36,6 +36,9 @@ export interface Frame {
    * tumble short as it was where it was done, and counted with that step as one.
    */
   again?: number;
+  /** The move's revision, and when it was made. */
+  rev: number;
+  at?: number;
   /** It's a move undone, or made again. */
   undone?: 'undo' | 'redo';
 }
@@ -54,10 +57,13 @@ export interface Replay {
   /** The table as it was before any of it. */
   start: SandboxTable;
   frames: Frame[];
+  /** It's gone through with the slider: the step it opens at (-1 before the first), and when it was opened. */
+  scrub?: { step: number; opened: number };
 }
 
-/** More steps than this aren't played: just the latest. */
+/** More steps than this aren't played: just the latest. (With the slider, more.) */
 const MOST_STEPS = 60;
+const MOST_SCRUBBED = 500;
 
 export function put(items: Items, moves: Move['changes'], side: 'was' | 'now'): Items {
   const next = { ...items };
@@ -92,11 +98,10 @@ export function replayOf(local: SandboxTable, now: Items, moves: Move[], seat: n
   const shown = moves.map((_, i) => whatChanged(tableOf(before[i]), tableOf(after(i))));
 
   // The steps: others' moves there's something to see of.
-  const wanted = (m: Move) =>
-    pick?.kind === 'moves' ? m.rev >= pick.from && m.rev <= pick.to : m.seat !== seat && (pick?.kind !== 'run' || m.seat === pick.seat);
+  const wanted = (m: Move) => pick?.kind === 'all' || (m.seat !== seat && (pick?.kind !== 'run' || m.seat === pick.seat));
   let steps = moves.flatMap((m, i) => (shown[i].changed.length && wanted(m) ? [i] : []));
   const at = (i: number) => moves[i].at ?? 0;
-  if (pick && pick.kind !== 'moves' && steps.length) {
+  if (pick && pick.kind !== 'all' && steps.length) {
     let from = steps.length - 1;
     const last = at(steps[from]);
     while (from > 0 && (pick.kind === 'latest' ? last : at(steps[from])) - at(steps[from - 1]) <= PICK_MS) from -= 1;
@@ -108,7 +113,7 @@ export function replayOf(local: SandboxTable, now: Items, moves: Move[], seat: n
   /** When the last step's move was made. */
   let lastAt: number | undefined;
   for (const i of steps) {
-    const frame: Frame = { table: tableOf(after(i)), changes: shown[i], seat: moves[i].seat };
+    const frame: Frame = { table: tableOf(after(i)), changes: shown[i], seat: moves[i].seat, rev: moves[i].rev, at: moves[i].at };
     const gap = lastAt === undefined || moves[i].at === undefined ? undefined : moves[i].at! - lastAt;
     lastAt = moves[i].at;
     const undone = undoneIn(moves[i].changes.find((c) => c.key === 'u')?.now);
@@ -125,8 +130,25 @@ export function replayOf(local: SandboxTable, now: Items, moves: Move[], seat: n
     }
   }
   if (!frames.length) return null;
-  const skipped = Math.max(0, frames.length - MOST_STEPS);
+  const skipped = Math.max(0, frames.length - (pick?.kind === 'all' ? MOST_SCRUBBED : MOST_STEPS));
   return { start: skipped ? frames[skipped - 1].table : tableOf(before[first]), frames: frames.slice(skipped) };
+}
+
+/**
+ * Everyone's moves, to go through with the slider (a shake of the dice as one step). It opens at the step the list had,
+ * if `rev` is one of its moves; or else just before what others have done since this player's last move.
+ */
+export function timelineOf(local: SandboxTable, now: Items, moves: Move[], seat: number, opened: number, rev?: number): Replay | null {
+  const all = replayOf(local, now, moves, seat, { kind: 'all' });
+  if (!all) return null;
+  const frames = all.frames.filter((_, i) => all.frames[i + 1]?.again === undefined).map((f) => ({ ...f, again: undefined }));
+  let step: number;
+  if (rev !== undefined) step = frames.filter((f) => f.rev <= rev).length - 1;
+  else {
+    // (-1, before them all, if this player's made none. At the end, if the last was theirs.)
+    step = frames.map((f) => f.seat).lastIndexOf(seat);
+  }
+  return { start: all.start, frames, scrub: { step, opened } };
 }
 
 /** Where a step happened, to look there. */

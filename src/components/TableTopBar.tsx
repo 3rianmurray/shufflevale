@@ -29,7 +29,7 @@ export interface TableControls {
    * the middle of where their panel comes to rest (`centerX`, on screen).
    */
   tools?: { open: boolean; toggle: () => void; centerX: number };
-  /** An online table's: the code to join it by, who's playing (and their colors), whether it's connected, and playing back others' last moves (if it can; `replayOne`, the button held, opens the history). */
+  /** An online table's: the code to join it by, who's playing (and their colors), whether it's connected, and playing back others' last moves (if it can; `replayOne`, the button held, opens the slider through all the moves). */
   online?: { code: string; players: { name: string; color: string; away: boolean; turn: boolean }[]; live: boolean; replay?: () => void; replayOne?: () => void };
 }
 

@@ -23,7 +23,7 @@ import { addGuestDeck, dropGuestDecks, dropPictures, guestDecksBut, picturesCame
 import { fromDrop, readLive } from './live';
 import type { Live } from './live';
 import { clearLive, holdLive, showLive, takeDrags } from './liveStore';
-import { replayOf } from './replay';
+import { replayOf, timelineOf } from './replay';
 import type { Move, Replay } from './replay';
 import { inTurnOrder, turnAmong, withRules } from './rules';
 import type { OnlineRules } from './rules';
@@ -816,27 +816,34 @@ export async function historyOnline(id: string) {
   return { table, now: sync.view(), moves };
 }
 
+/** Opens the slider through everyone's moves: at the move `rev`, if one's been chosen. */
+export async function timelineOnline(id: string, rev?: number) {
+  try {
+    const found = await historyOnline(id);
+    const state = states.get(id);
+    if (!found || !state || open.get(id)?.isPaused) return;
+    const replay = timelineOf(found.table, found.now, found.moves, state.seat, Date.now(), rev);
+    if (replay) setState(id, { replay });
+    else say(id, 'No moves yet');
+  } catch (e) {
+    console.warn('Could not load the history', e);
+    say(id, 'Couldn’t load the history');
+  }
+}
+
 /**
  * Plays back the last moves others made: all those made while this player was away, or else those of the last few
- * seconds; or just the last of one player's (`which` is their seat); or the ones chosen from the history.
+ * seconds; or just the last of one player's.
  */
-export async function replayOnline(id: string, which?: number | { from: number; to: number }) {
+export async function replayOnline(id: string, seat?: number) {
   const sync = open.get(id);
   const state = states.get(id);
   const t = sandboxes().find((x) => x.id === id);
   if (!sync?.ready || !state || !t) return;
   try {
-    const from = which === undefined ? records()[id]?.replayFrom : undefined;
+    const from = seat === undefined ? records()[id]?.replayFrom : undefined;
     const moves = await call<Move[]>('online_history', { room_id: state.room, since: from ?? 0 });
-    const pick =
-      typeof which === 'number'
-        ? ({ kind: 'run', seat: which } as const)
-        : which
-          ? ({ kind: 'moves', ...which } as const)
-          : from === undefined
-            ? ({ kind: 'latest' } as const)
-            : undefined;
-    const replay = replayOf(t, sync.view(), moves, state.seat, pick);
+    const replay = replayOf(t, sync.view(), moves, state.seat, seat !== undefined ? { kind: 'run', seat } : from === undefined ? { kind: 'latest' } : undefined);
     // (Not if they've picked something up meanwhile.)
     if (sync.isPaused) return;
     if (replay) setState(id, { replay });

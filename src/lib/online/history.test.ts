@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { newPiece, newSandbox } from '../sandbox.ts';
 import type { SandboxTable } from '../sandbox.ts';
 import { ago, historyOf } from './history.ts';
-import { replayOf } from './replay.ts';
+import { timelineOf } from './replay.ts';
 import type { Move } from './replay.ts';
 import { diff, toItems } from './sync.ts';
 
@@ -58,11 +58,15 @@ test('a card drawn is never named', () => {
   assert.deepEqual(lines(p), [[YOU, 'gave you a card']]);
 });
 
-test('one line’s moves can be played back, one’s own too', () => {
-  const p = played([ME, 0, count(1)], [YOU, 20, count(2)], [ME, 40, count(3)]);
-  const r = replayOf(p.table, p.now, p.moves, ME, { kind: 'moves', from: 3, to: 3 });
-  assert.equal(r?.frames.length, 1);
-  assert.equal(r?.start.pieces?.find((x) => x.id === 'c')?.value, 2);
+test('the slider has everyone’s moves, and opens before what’s new', () => {
+  const p = played([ME, 0, count(1)], [YOU, 20, draw(YOU)], [YOU, 40, roll(2, 1)], [YOU, 41, roll(6, 2)]);
+  const r = timelineOf(p.table, p.now, p.moves, ME, 0);
+  // (The die shaken is one step.)
+  assert.deepEqual(r?.frames.map((f) => f.rev), [1, 2, 4]);
+  assert.equal(r?.scrub?.step, 0);
+  assert.equal(timelineOf(p.table, p.now, p.moves, YOU, 0)?.scrub?.step, 2);
+  assert.equal(timelineOf(p.table, p.now, p.moves, 2, 0)?.scrub?.step, -1);
+  assert.equal(timelineOf(p.table, p.now, p.moves, ME, 0, 2)?.scrub?.step, 1);
 });
 
 test('how long ago', () => {

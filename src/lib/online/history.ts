@@ -39,7 +39,7 @@ function noun(p: TablePiece): string {
 }
 
 /** What was done between two tables, and what it was done to (the same again is joined to it). Null: nothing to say. */
-function describe(before: SandboxTable, after: SandboxTable, seat: number, who: Who): { text: string; to: string } | null {
+export function describe(before: SandboxTable, after: SandboxTable, seat: number, who: Who): { text: string; to: string } | null {
   const changes = whatChanged(before, after);
   const piecesWere = new Map((before.pieces ?? []).map((p) => [p.id, p]));
   const pieces = after.pieces ?? [];
