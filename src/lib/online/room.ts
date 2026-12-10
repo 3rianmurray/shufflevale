@@ -37,6 +37,8 @@ export type OnlineRecord = SavedOnline;
 export interface OnlineState extends OnlineRecord {
   /** The chat’s messages (not known till it’s connected). */
   chat?: ChatMessage[];
+  /** The last message to come from someone else while the table's been open. */
+  heard?: ChatMessage;
   /** `connecting`: not caught up yet, so it can't be played; `offline`: it can, and catches up when it's back. */
   status: 'connecting' | 'online' | 'offline';
   /** Something to say for a moment. */
@@ -588,12 +590,10 @@ export function openOnline(id: string): () => void {
           const chat = chatIn(items);
           const said = chat[chat.length - 1];
           if (said?.key !== was.chat?.[was.chat.length - 1]?.key || chat.length !== was.chat?.length) {
-            setState(id, { chat });
-            // (Not for what was there already, on opening the table.)
-            if (was.chat && said && said.seat !== was.seat) {
-              haptics.tick();
-              say(id, `${playerName(next, said.seat)}: ${said.text}`, TURN_NOTICE_MS);
-            }
+            // (Someone else's, just said, pops up by the chat button; not what was there already, on opening the table.)
+            const heard = was.chat && said && said.seat !== was.seat && !was.chat.some((m) => m.key === said.key) ? said : undefined;
+            setState(id, { chat, ...(heard ? { heard } : {}) });
+            if (heard) haptics.tick();
           }
           const undone = undoneIn(items.u);
           const newUndo = undone && undoHeard !== null && undone.at !== undoHeard && undone.seat !== was.seat ? undone : null;

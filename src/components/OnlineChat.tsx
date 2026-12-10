@@ -4,6 +4,7 @@ import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { FadeOut, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import * as haptics from '../lib/haptics';
@@ -18,6 +19,8 @@ const BUTTON = 44;
 const IS_PAD = Platform.OS === 'ios' && Platform.isPad;
 const WINDOW_W = 320;
 const WINDOW_H = 380;
+/** How long a new message stays popped up. */
+const BUBBLE_MS = 7000;
 
 /** The iPad's window: whether it's open, and where it's been dragged to. Kept as the table's left and come back to. */
 const kept = { open: false, spot: null as { x: number; y: number } | null };
@@ -44,6 +47,7 @@ export function ChatButton({
   areaW,
   areaH,
   messages,
+  heard,
   read,
   seat,
   name,
@@ -57,6 +61,8 @@ export function ChatButton({
   areaW: number;
   areaH: number;
   messages: ChatMessage[];
+  /** The last message to come from someone else: popped up for a bit, unless the chat's open. */
+  heard?: ChatMessage;
   /** The last message seen here. */
   read?: string;
   seat: number;
@@ -74,9 +80,18 @@ export function ChatButton({
   useEffect(() => {
     if (showing && last) readChat(id, last.key);
   }, [showing, last, id]);
+  /** The message that's been popped up and put away (one from before this was on screen isn't popped up again). */
+  const [popped, setPopped] = useState(heard?.key);
+  const bubble = heard && heard.key !== popped && !showing ? heard : null;
+  useEffect(() => {
+    if (!heard) return;
+    const timer = setTimeout(() => setPopped(heard.key), BUBBLE_MS);
+    return () => clearTimeout(timer);
+  }, [heard]);
   const show = (on: boolean) => {
     if (IS_PAD) keep({ open: on });
     if (!on) Keyboard.dismiss();
+    else setPopped(heard?.key);
     setOpen(on);
   };
   const send = () => {
@@ -175,6 +190,28 @@ export function ChatButton({
           {unread ? <View style={styles.dot} /> : null}
         </Pressable>
       ) : null}
+      {bubble ? (
+        // Over the buttons, in their corner: the new message, big enough not to be missed. A tap opens the chat.
+        <Animated.View
+          key={bubble.key}
+          entering={ZoomIn.springify().damping(14)}
+          exiting={FadeOut}
+          style={[styles.bubbleAt, { right: Math.max(8, areaW - (left + 98)), bottom: tall - top + 10 }]}>
+          <Pressable
+            onPress={() => {
+              haptics.tick();
+              show(true);
+            }}
+            style={[styles.bubble, { borderColor: seatColor(bubble.seat) }]}
+            accessibilityRole="button"
+            accessibilityLabel={`${name(bubble.seat)} says ${bubble.text}`}>
+            <Text style={[styles.bubbleWho, { color: seatColor(bubble.seat) }]}>{name(bubble.seat)}</Text>
+            <Text style={styles.bubbleSaid} numberOfLines={4}>
+              {bubble.text}
+            </Text>
+          </Pressable>
+        </Animated.View>
+      ) : null}
       {IS_PAD ? (
         open ? (
           <View style={[styles.window, { left: place.x, top: place.y, height: high }]}>
@@ -212,6 +249,21 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.22)',
   },
   dot: { position: 'absolute', right: 5, top: 5, width: 11, height: 11, borderRadius: 6, backgroundColor: '#ff5a52' },
+  bubbleAt: { position: 'absolute', alignItems: 'flex-end', maxWidth: IS_PAD ? 360 : 280 },
+  bubble: {
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 3,
+    borderRadius: 20,
+    borderBottomRightRadius: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    shadowColor: '#000',
+    shadowOpacity: 0.5,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+  },
+  bubbleWho: { fontSize: IS_PAD ? 16 : 14, fontWeight: '800', marginBottom: 2 },
+  bubbleSaid: { color: colors.text, fontSize: IS_PAD ? 22 : 18, fontWeight: '600' },
   screen: { flex: 1, justifyContent: 'flex-end', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.35)' },
   panel: { width: '100%', maxWidth: 460, maxHeight: '75%', backgroundColor: colors.surfaceRaised, borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingHorizontal: 12, paddingTop: 12 },
   window: {

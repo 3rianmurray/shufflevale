@@ -6552,6 +6552,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           areaW={area.w || screenW}
           areaH={area.h}
           messages={online.chat ?? []}
+          heard={online.heard}
           read={online.chatRead}
           seat={online.seat}
           name={(seat) => playerName(table, seat)}
