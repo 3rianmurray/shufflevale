@@ -199,6 +199,7 @@ import { OnlineHeader, OnlineSettings, ReplayPlayers, changeUsername, confirmEnd
 import { LIVE_MS, LiveButton, LiveDrags, LiveOver, STILL_MS, makeLiveTouch, onLivePad } from './OnlineLive';
 import type { LivePad } from './OnlineLive';
 import { ChatButton } from './OnlineChat';
+import { OnlineHistory } from './OnlineHistory';
 import { OnlineMarks, Trail, seatColor } from './OnlineMarks';
 import type { MarkOn } from './OnlineMarks';
 import { updateSandbox as saveSandbox, useSandbox } from '../lib/sandboxStore';
@@ -400,7 +401,7 @@ type Menu =
   | { kind: 'table' }
   /** An online table's rules. */
   | { kind: 'settings' }
-  /** Whose last moves to play back, online. */
+  /** The history, online (and whose last moves to play back). */
   | { kind: 'replay' }
   | { kind: 'addDeck' }
   | { kind: 'color' }
@@ -4510,11 +4511,21 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       };
     }
     if (menu.kind === 'replay' && online) {
-      const pick = (seat: number) => {
+      const play = (which: number | { from: number; to: number }) => {
         setMenu(null);
-        void replayOnline(id, seat);
+        void replayOnline(id, which);
       };
-      return { title: 'Replay', tiles: [], banner: <ReplayPlayers online={online} table={table} onPick={pick} />, actions: [] };
+      return {
+        title: 'History',
+        tiles: [],
+        banner: (
+          <View style={{ gap: 10 }}>
+            {playersAt(online).length > 2 ? <ReplayPlayers online={online} table={table} onPick={play} /> : null}
+            <OnlineHistory id={id} table={table} seat={online.seat} cardName={(c) => cardOf(c)?.name.trim() || undefined} onPick={({ from, to }) => play({ from, to })} />
+          </View>
+        ),
+        actions: [],
+      };
     }
     if (menu.kind === 'color') {
       const pick = (background: string) => {
@@ -5637,7 +5648,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       hidden: !!searching,
       // On an iPhone turned on its side, the tools open from beside the table's name.
       // Its button over the middle of where the panel comes to rest.
-      online: online && { code: online.code, players: playersInOrder(online, table).map((s) => ({ name: playerName(table, s), color: seatColor(s), away: !!online.here && s !== online.seat && !online.here.includes(s), turn: whoseTurn(online, table) === s })), live: online.status === 'online', replay: online.status === 'connecting' ? undefined : () => void replayOnline(id), replayOne: online.status !== 'connecting' && playersAt(online).length > 2 ? () => { haptics.tick(); setMenu({ kind: 'replay' }); } : undefined },
+      online: online && { code: online.code, players: playersInOrder(online, table).map((s) => ({ name: playerName(table, s), color: seatColor(s), away: !!online.here && s !== online.seat && !online.here.includes(s), turn: whoseTurn(online, table) === s })), live: online.status === 'online', replay: online.status === 'connecting' ? undefined : () => void replayOnline(id), replayOne: online.status !== 'connecting' ?() => { haptics.tick(); setMenu({ kind: 'replay' }); } : undefined },
       tools: sideways ? { open: toolsOpen, toggle: () => latestToggleTools.get()(), centerX: insets.left + TOOLS_W_SIDEWAYS / 2 } : undefined,
     });
     // (Not whenever anything about it online changes.)

@@ -17,10 +17,11 @@ export interface Move {
 }
 
 /**
- * Which moves to play, if not all of them: the `latest` (those in the last few seconds up to the last one made), or one
- * player's last `run` (those with no long pause between them).
+ * Which moves to play, if not all of them: the `latest` (those in the last few seconds up to the last one made), one
+ * player's last `run` (those with no long pause between them), or those `moves` (by revision, chosen from the history:
+ * whoever's they are).
  */
-export type Pick = { kind: 'latest' } | { kind: 'run'; seat: number };
+export type Pick = { kind: 'latest' } | { kind: 'run'; seat: number } | { kind: 'moves'; from: number; to: number };
 
 /** How long that is, for both. */
 const PICK_MS = 10000;
@@ -58,7 +59,7 @@ export interface Replay {
 /** More steps than this aren't played: just the latest. */
 const MOST_STEPS = 60;
 
-function put(items: Items, moves: Move['changes'], side: 'was' | 'now'): Items {
+export function put(items: Items, moves: Move['changes'], side: 'was' | 'now'): Items {
   const next = { ...items };
   for (const c of moves) {
     if (c[side] === null || c[side] === undefined) delete next[c.key];
@@ -91,9 +92,11 @@ export function replayOf(local: SandboxTable, now: Items, moves: Move[], seat: n
   const shown = moves.map((_, i) => whatChanged(tableOf(before[i]), tableOf(after(i))));
 
   // The steps: others' moves there's something to see of.
-  let steps = moves.flatMap((m, i) => (shown[i].changed.length && m.seat !== seat && (pick?.kind !== 'run' || m.seat === pick.seat) ? [i] : []));
+  const wanted = (m: Move) =>
+    pick?.kind === 'moves' ? m.rev >= pick.from && m.rev <= pick.to : m.seat !== seat && (pick?.kind !== 'run' || m.seat === pick.seat);
+  let steps = moves.flatMap((m, i) => (shown[i].changed.length && wanted(m) ? [i] : []));
   const at = (i: number) => moves[i].at ?? 0;
-  if (pick && steps.length) {
+  if (pick && pick.kind !== 'moves' && steps.length) {
     let from = steps.length - 1;
     const last = at(steps[from]);
     while (from > 0 && (pick.kind === 'latest' ? last : at(steps[from])) - at(steps[from - 1]) <= PICK_MS) from -= 1;

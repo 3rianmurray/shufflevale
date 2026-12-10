@@ -806,19 +806,37 @@ export function sendLive(id: string, live: Live) {
   if (channel?.state === 'joined') void channel.send({ type: 'broadcast', event: 'live', payload: { ...live, seat } });
 }
 
+/** The moves the server's kept, oldest first, and the table as it is now: for its history. Null if not connected. */
+export async function historyOnline(id: string) {
+  const sync = open.get(id);
+  const state = states.get(id);
+  const table = sandboxes().find((x) => x.id === id);
+  if (!sync?.ready || !state || !table) return null;
+  const moves = await call<Move[]>('online_history', { room_id: state.room, since: 0 });
+  return { table, now: sync.view(), moves };
+}
+
 /**
  * Plays back the last moves others made: all those made while this player was away, or else those of the last few
- * seconds; or just the last of one player's.
+ * seconds; or just the last of one player's (`which` is their seat); or the ones chosen from the history.
  */
-export async function replayOnline(id: string, seat?: number) {
+export async function replayOnline(id: string, which?: number | { from: number; to: number }) {
   const sync = open.get(id);
   const state = states.get(id);
   const t = sandboxes().find((x) => x.id === id);
   if (!sync?.ready || !state || !t) return;
   try {
-    const from = seat === undefined ? records()[id]?.replayFrom : undefined;
+    const from = which === undefined ? records()[id]?.replayFrom : undefined;
     const moves = await call<Move[]>('online_history', { room_id: state.room, since: from ?? 0 });
-    const replay = replayOf(t, sync.view(), moves, state.seat, seat !== undefined ? { kind: 'run', seat } : from === undefined ? { kind: 'latest' } : undefined);
+    const pick =
+      typeof which === 'number'
+        ? ({ kind: 'run', seat: which } as const)
+        : which
+          ? ({ kind: 'moves', ...which } as const)
+          : from === undefined
+            ? ({ kind: 'latest' } as const)
+            : undefined;
+    const replay = replayOf(t, sync.view(), moves, state.seat, pick);
     // (Not if they've picked something up meanwhile.)
     if (sync.isPaused) return;
     if (replay) setState(id, { replay });
