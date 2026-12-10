@@ -6543,11 +6543,14 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           toTable={(x, y) => toTable(readCamera(), x, y)}
         />
       ) : null}
-      {online && !replay && !searchMounted && !toolsOpen && online.status !== 'connecting' ? (
+      {online ? (
         <ChatButton
           id={id}
+          shown={!replay && !searchMounted && !toolsOpen && online.status !== 'connecting'}
           left={(area.w || screenW) - insets.right - (toolsSpot.side === 'right' && !sideways ? TOOLS_TAB_W + 10 : 12) - 98}
           top={seenSpace.bottom - 56}
+          areaW={area.w || screenW}
+          areaH={area.h}
           messages={online.chat ?? []}
           read={online.chatRead}
           seat={online.seat}
