@@ -101,16 +101,19 @@ export function ChatButton({
     setText('');
   };
 
-  // The window's place: where it was dragged to, or else above the buttons; never off the table's view, nor (while
-  // typing) under the keyboard.
+  // The window's place: where it was dragged to, or else above the buttons but high enough that the keyboard comes up
+  // under it, so nothing in it moves as it's typed in. Its height is the same with the keyboard or without (changed,
+  // the messages would scroll). Only one dragged down where the keyboard goes is lifted clear while typing.
   const tall = areaH || screenH;
-  const high = Math.min(WINDOW_H, tall - insets.top - 16 - keys);
+  /** About how much the keyboard will cover, wider than tall or not. */
+  const room = areaW > tall ? 500 : 430;
+  const high = Math.max(260, Math.min(WINDOW_H, tall - room - insets.top - 16));
   const within = (p: { x: number; y: number }) => ({
     x: Math.max(8, Math.min(p.x, areaW - WINDOW_W - 8)),
     y: Math.max(insets.top + 8, Math.min(p.y, tall - high - 8)),
   });
   const [spot, setSpot] = useState(kept.spot);
-  const at = within(spot ?? { x: left + 98 - WINDOW_W, y: top - high - 64 });
+  const at = within(spot ?? { x: left + 98 - WINDOW_W, y: Math.min(top - high - 64, tall - room - high) });
   const place = { x: at.x, y: keys ? Math.max(insets.top + 8, Math.min(at.y, tall - keys - high - 8)) : at.y };
   /** Where the window was as a drag of it began. */
   const [drag] = useState(() => {
