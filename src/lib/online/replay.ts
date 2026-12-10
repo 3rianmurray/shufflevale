@@ -59,8 +59,11 @@ export interface Replay {
   /** The table as it was before any of it. */
   start: SandboxTable;
   frames: Frame[];
-  /** It's gone through with the slider: the step it opens at (-1 before the first), and when it was opened. */
-  scrub?: { step: number; opened: number };
+  /**
+   * It's gone through with the slider: the step it opens at (-1 before the first), and when it was opened. If `play`,
+   * it plays on from there by itself (and, if `close`, closes at the end, unless it's been touched).
+   */
+  scrub?: { step: number; opened: number; play?: { close: boolean } };
 }
 
 /** More steps than this aren't played: just the latest. (With the slider, more.) */
@@ -142,17 +145,27 @@ export function replayOf(local: SandboxTable, now: Items, moves: Move[], seat: n
  * Everyone's moves, to go through with the slider (a shake of the dice as one step). It opens at the step the list had,
  * if `rev` is one of its moves; or else just before what others have done since this player's last move.
  */
-export function timelineOf(local: SandboxTable, now: Items, moves: Move[], seat: number, opened: number, rev?: number): Replay | null {
+export function timelineOf(local: SandboxTable, now: Items, moves: Move[], seat: number, opened: number, rev?: number, play?: { close: boolean }): Replay | null {
   const all = replayOf(local, now, moves, seat, { kind: 'all' });
   if (!all) return null;
-  const frames = all.frames.filter((_, i) => all.frames[i + 1]?.again === undefined).map((f) => ({ ...f, again: undefined }));
+  const frames = oneShake(all.frames);
   let step: number;
   if (rev !== undefined) step = frames.filter((f) => f.rev <= rev).length - 1;
   else {
     // (-1, before them all, if this player's made none. At the end, if the last was theirs.)
     step = frames.map((f) => f.seat).lastIndexOf(seat);
   }
-  return { start: all.start, frames, scrub: { step, opened } };
+  return { start: all.start, frames, scrub: { step, opened, ...(play ? { play } : {}) } };
+}
+
+/** A shake of the dice as one step. */
+function oneShake(frames: Frame[]): Frame[] {
+  return frames.filter((_, i) => frames[i + 1]?.again === undefined).map((f) => ({ ...f, again: undefined }));
+}
+
+/** Others' moves played back with the slider, from before the first: it closes at the end, unless it's been touched. */
+export function withSlider(replay: Replay, opened: number): Replay {
+  return { start: replay.start, frames: oneShake(replay.frames), scrub: { step: -1, opened, play: { close: true } } };
 }
 
 /** Where a step happened, to look there. */

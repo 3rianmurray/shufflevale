@@ -187,7 +187,7 @@ import { ONLINE } from '../lib/online/config';
 import { picturesNeeded, useGuestDecks } from '../lib/online/guests';
 import { whereOf } from '../lib/online/replay';
 import type { Replay } from '../lib/online/replay';
-import { editOnline, endTurn, fetchPictures, isGuestTable, pauseOnline, playerName, playersAt, playersInOrder, replayOnline, say, sendLive, timelineOnline, useOnline, whoseTurn } from '../lib/online/room';
+import { editOnline, endTurn, fetchPictures, isGuestTable, pauseOnline, playerName, playersAt, playersInOrder, replayOnline, say, sendLive, useOnline, whoseTurn } from '../lib/online/room';
 import { MOST_DRAGGED } from '../lib/online/live';
 import type { Drag, Dragged } from '../lib/online/live';
 import { useDraggedAway } from '../lib/online/liveStore';
@@ -600,10 +600,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const [marks, setMarks] = useState<Mark[]>([]);
   /** Others' moves being played back, and the step it's at (-1 before the first). Till it's over, the table's as it was then. */
   const [replaySeen, setReplaySeen] = useState(online?.replay);
-  const [replay, setReplay] = useState<(Replay & { step: number; endBy?: number; playing?: boolean; opening?: boolean }) | null>(null);
+  /** (`auto`: playing by itself, untouched since it opened; at the end, it closes, or stays.) */
+  const [replay, setReplay] = useState<(Replay & { step: number; endBy?: number; playing?: boolean; opening?: boolean; auto?: 'close' | 'stay' }) | null>(null);
   if (online?.replay && online.replay !== replaySeen) {
     setReplaySeen(online.replay);
-    setReplay({ ...online.replay, step: online.replay.scrub?.step ?? -1, opening: !!online.replay.scrub });
+    const play = online.replay.scrub?.play;
+    setReplay({ ...online.replay, step: online.replay.scrub?.step ?? -1, opening: true, playing: !!play, auto: play ? (play.close ? 'close' : 'stay') : undefined });
     setSlides([]);
     setFlights([]);
     setMarks([]);
@@ -5552,7 +5554,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         setFlights([]);
       }
       setMarks(frame ? addMarks([], frame.changes.changed, frame.seat, Date.now(), frame.gridded) : []);
-      setReplay({ ...replay, step, playing: false, opening: false });
+      setReplay({ ...replay, step, playing: false, opening: false, auto: undefined, endBy: undefined });
     }
     // Once the finger's off it, the camera goes to where it happened, if that's out of view.
     const at = settled && frame ? whereOf(frame) : null;
@@ -5571,7 +5573,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const timers: ReturnType<typeof setTimeout>[] = [];
     const later = (fn: () => void, ms: number) => timers.push(setTimeout(fn, ms));
     // Whatever's open is put away at once.
-    if (replay.scrub ? replay.opening : replay.step < 0) {
+    if (replay.opening) {
       looking.reset();
       later(() => {
         setMenu(null);
@@ -5582,17 +5584,18 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         setAddingCards(false);
       }, 0);
     }
-    // (With the slider, it only goes on by itself while it's playing.)
-    if (replay.scrub && !replay.playing) return () => timers.forEach(clearTimeout);
+    // (It only goes on by itself while it's playing.)
+    if (!replay.playing) return () => timers.forEach(clearTimeout);
     later(
       () => {
         const next = replay.frames[replay.step + 1];
-        if (!next) return setReplay(replay.scrub ? { ...replay, playing: false } : null);
+        if (!next) return setReplay(replay.auto === 'close' ? null : { ...replay, playing: false, auto: undefined, endBy: undefined });
         const show = () => {
-          setReplay({ ...replay, step: replay.step + 1, opening: false, endBy: replay.scrub ? undefined : (replay.endBy ?? Date.now() + REPLAY_MOST_MS) });
+          // (Played by itself, it's sped up if there's a lot; and what each changed stays marked.)
+          setReplay({ ...replay, step: replay.step + 1, opening: false, endBy: replay.auto ? (replay.endBy ?? Date.now() + REPLAY_MOST_MS) : undefined });
           showTheirs(next.changes);
           if (next.undone) say(id, undoneText(playerName(next.table, next.seat), next.undone === 'redo'));
-          setMarks((was) => addMarks(replay.scrub ? [] : was, next.changes.changed, next.seat, Date.now(), next.gridded));
+          setMarks((was) => addMarks(replay.auto ? was : [], next.changes.changed, next.seat, Date.now(), next.gridded));
         };
         const at = whereOf(next);
         const there = at && toScreen(readCamera(), at.x, at.y);
@@ -5656,7 +5659,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       hidden: !!searching,
       // On an iPhone turned on its side, the tools open from beside the table's name.
       // Its button over the middle of where the panel comes to rest.
-      online: online && { code: online.code, players: playersInOrder(online, table).map((s) => ({ name: playerName(table, s), color: seatColor(s), away: !!online.here && s !== online.seat && !online.here.includes(s), turn: whoseTurn(online, table) === s })), live: online.status === 'online', replay: online.status === 'connecting' ? undefined : () => void replayOnline(id), replayOne: online.status !== 'connecting' ? () => { haptics.tick(); void timelineOnline(id); } : undefined },
+      online: online && { code: online.code, players: playersInOrder(online, table).map((s) => ({ name: playerName(table, s), color: seatColor(s), away: !!online.here && s !== online.seat && !online.here.includes(s), turn: whoseTurn(online, table) === s })), live: online.status === 'online', replay: online.status === 'connecting' ? undefined : () => void replayOnline(id) },
       tools: sideways ? { open: toolsOpen, toggle: () => latestToggleTools.get()(), centerX: insets.left + TOOLS_W_SIDEWAYS / 2 } : undefined,
     });
     // (Not whenever anything about it online changes.)
@@ -6588,8 +6591,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           <GestureDetector gesture={looking.gesture}>
             <View style={StyleSheet.absoluteFill} collapsable={false} />
           </GestureDetector>
-          {replay.scrub ? (
-            <OnlineTimeline
+          <OnlineTimeline
               bottom={(area.h || screenH) - seenSpace.bottom + 8}
               step={replay.step}
               count={replay.frames.length}
@@ -6603,7 +6605,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                 const said = describe(was, frame.table, frame.seat, { me: online.seat, name: (s) => playerName(frame.table, s), cardName: (c) => cardOf(c)?.name.trim() || undefined });
                 return said?.text ?? 'changed the table';
               })()}
-              when={ago(replay.frames[replay.step]?.at, replay.scrub.opened)}
+              when={ago(replay.frames[replay.step]?.at, replay.scrub?.opened ?? replay.frames[replay.frames.length - 1]?.at ?? 0)}
               playing={!!replay.playing}
               onSeek={(step, settled) => {
                 looking.reset();
@@ -6613,31 +6615,15 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                 looking.reset();
                 // (From the start again, if it's at the end.)
                 const over = !replay.playing && replay.step >= replay.frames.length - 1;
-                setReplay({ ...replay, playing: !replay.playing, opening: false, ...(over ? { step: -1 } : {}) });
+                setReplay({ ...replay, playing: !replay.playing, opening: false, auto: undefined, endBy: undefined, ...(over ? { step: -1 } : {}) });
               }}
               onClose={() => {
+                // Closed while it was playing by itself: what's left of it is marked instead.
+                const left = replay.auto ? replay.frames.slice(replay.step + 1) : [];
+                setMarks((was) => left.reduce((all, f, i) => addMarks(all, f.changes.changed, f.seat, Date.now() + i, f.gridded), replay.auto ? was : []));
                 closeReplay();
-                setMarks([]);
               }}
             />
-          ) : (
-          <Pressable
-            onPress={() => {
-              // What's left of it is marked instead.
-              const left = replay.frames.slice(replay.step + 1);
-              setMarks((was) => left.reduce((all, f, i) => addMarks(all, f.changes.changed, f.seat, Date.now() + i, f.gridded), was));
-              closeReplay();
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Skip the replay"
-            style={({ pressed }) => [styles.replaySkip, { top: seenSpace.bottom - 56 }, pressed && { opacity: 0.7 }]}>
-            <Text style={styles.replayText}>
-              {/* (A shake of the dice is one.) */}
-              {Math.max(1, replay.frames.slice(0, replay.step + 1).filter((f) => f.again === undefined).length)} of {replay.frames.filter((f) => f.again === undefined).length || 1}
-            </Text>
-            <Text style={[styles.replayText, { color: colors.accent }]}>Skip</Text>
-          </Pressable>
-          )}
         </View>
       ) : null}
 
@@ -7259,17 +7245,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#3b2414',
   },
   stack: { position: 'absolute' },
-  replaySkip: {
-    position: 'absolute',
-    alignSelf: 'center',
-    flexDirection: 'row',
-    gap: 14,
-    paddingHorizontal: 18,
-    paddingVertical: 11,
-    borderRadius: 22,
-    backgroundColor: 'rgba(8,18,26,0.9)',
-  },
-  replayText: { color: colors.text, fontSize: 15, fontWeight: '700' },
   target: { position: 'absolute', left: -5, top: -5, right: -5, bottom: -5, borderWidth: 3, borderColor: colors.accent },
   // A group picked out: one box round all of it, as a single thing's outline is drawn (but dashed: it's several).
   groupBox: { position: 'absolute', borderWidth: 3, borderColor: colors.accent, borderStyle: 'dashed', borderRadius: 12 },
