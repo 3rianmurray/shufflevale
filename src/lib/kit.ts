@@ -61,14 +61,15 @@ export function toggleSelect(page: DiceTool, id: string): DiceTool {
   return { ...page, dice: page.dice.map((d) => (d.id === id ? { ...d, selected: !d.selected } : d)) };
 }
 
-/** The dice a roll throws: those picked out, or all of them when none are. */
-export function rollTargets(page: DiceTool): KitDie[] {
+/** The dice a roll throws: just `only`, if one's named; else those picked out, or all of them when none are. */
+export function rollTargets(page: DiceTool, only?: string): KitDie[] {
+  if (only) return page.dice.filter((d) => d.id === only);
   const picked = page.dice.filter((d) => d.selected);
   return picked.length ? picked : page.dice;
 }
 
-export function rollKit(page: DiceTool, random: () => number = Math.random): DiceTool {
-  const thrown = new Set(rollTargets(page).map((d) => d.id));
+export function rollKit(page: DiceTool, random: () => number = Math.random, only?: string): DiceTool {
+  const thrown = new Set(rollTargets(page, only).map((d) => d.id));
   return {
     ...page,
     dice: page.dice.map((d) => (thrown.has(d.id) ? { ...d, value: rollDie(d.sides, random), angle: Math.round(random() * 360) % 360 } : d)),

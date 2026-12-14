@@ -75,6 +75,8 @@ test('picked dice are the ones rolled, or removed; none picked rolls them all', 
   assert.deepEqual(rolled.dice.map((d) => d.value), [6, 1]);
   assert.equal(diceTotal(rolled), 7);
   assert.deepEqual(removeSelected(picked).dice.map((d) => d.sides), [6]);
+  // One die named (double-tapped) is rolled alone, whatever's picked.
+  assert.deepEqual(rollKit(picked, () => 0, page.dice[0].id).dice.map((d) => d.value), [1, 20]);
 });
 
 test('thrown dice come to rest inside the area, clear of each other', () => {
