@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import type { GestureResponderEvent } from 'react-native';
 
 import * as haptics from '../../lib/haptics';
 import { newId } from '../../lib/id';
@@ -86,7 +86,51 @@ export function DicePage({ tool, change, set, onTouching }: ToolProps<'dice'>) {
 
   const toggleGrid = () => {
     haptics.tick();
-    change({ ...tool, grid: !tool.grid });
+    if (!tool.grid || !size) return change({ ...tool, grid: !tool.grid });
+    // Let out of the grid, they stay where they are till rolled or dragged.
+    change({ ...tool, grid: false, dice: tool.dice.map((d, i) => ({ ...d, ...share(at[i]) })) });
+  };
+
+  // A finger on a die, followed with the same touch handling cards are dragged with: a tap picks it, a drag moves it.
+  const finger = useRef({ x: 0, y: 0, moved: false });
+  const moveBy = (e: GestureResponderEvent) => ({ dx: e.nativeEvent.pageX - finger.current.x, dy: e.nativeEvent.pageY - finger.current.y });
+  const letGo = () => {
+    setDrag(null);
+    onTouching(false);
+  };
+  const touches = (i: number) => {
+    const d = tool.dice[i];
+    return {
+      onStartShouldSetResponder: () => true,
+      // Kept once taken (in a grid, where nothing's dragged, a swipe across a die may turn the page).
+      onResponderTerminationRequest: () => !!tool.grid,
+      onResponderGrant: (e: GestureResponderEvent) => {
+        finger.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, moved: false };
+        if (!tool.grid) onTouching(true);
+      },
+      onResponderMove: (e: GestureResponderEvent) => {
+        const { dx, dy } = moveBy(e);
+        if (!finger.current.moved) {
+          if (Math.hypot(dx, dy) < DRAG_SLOP) return;
+          finger.current.moved = true;
+          if (!tool.grid) haptics.lift();
+        }
+        if (!tool.grid) setDrag({ id: d.id, dx, dy });
+      },
+      onResponderRelease: (e: GestureResponderEvent) => {
+        letGo();
+        if (!finger.current.moved) {
+          haptics.tick();
+          return set(toggleSelect(tool, d.id));
+        }
+        if (tool.grid) return;
+        const { dx, dy } = moveBy(e);
+        haptics.drop();
+        const spot = { x: inside(at[i].x + dx, area.width), y: inside(at[i].y + dy, area.height) };
+        change({ ...tool, dice: tool.dice.map((x) => (x.id === d.id ? { ...x, ...share(spot) } : x)) });
+      },
+      onResponderTerminate: letGo,
+    };
   };
 
   const picked = tool.dice.filter((d) => d.selected).length;
@@ -125,51 +169,20 @@ export function DicePage({ tool, change, set, onTouching }: ToolProps<'dice'>) {
             );
           })}
         </Dice3DContext.Provider>
-        {tool.dice.map((d, i) => {
-          if (!size) return null;
-          const tap = Gesture.Tap()
-            .runOnJS(true)
-            .onEnd((_, ok) => {
-              if (!ok) return;
-              haptics.tick();
-              set(toggleSelect(tool, d.id));
-            });
-          const pan = Gesture.Pan()
-            .runOnJS(true)
-            // In a grid they stay put (and a swipe across them turns the page).
-            .enabled(!tool.grid)
-            .minDistance(DRAG_SLOP)
-            .onStart(() => {
-              haptics.lift();
-              setDrag({ id: d.id, dx: 0, dy: 0 });
-            })
-            .onUpdate((e) => setDrag({ id: d.id, dx: e.translationX, dy: e.translationY }))
-            .onEnd((e, ok) => {
-              if (!ok) return;
-              haptics.drop();
-              const spot = { x: inside(at[i].x + e.translationX, area.width), y: inside(at[i].y + e.translationY, area.height) };
-              change({ ...tool, dice: tool.dice.map((x) => (x.id === d.id ? { ...x, ...share(spot) } : x)) });
-            })
-            .onFinalize(() => setDrag(null));
-          return (
-            <GestureDetector key={d.id} gesture={Gesture.Race(pan, tap)}>
-              <View
-                // Said as the finger lands, so the page doesn't turn under a die being dragged.
-                onTouchStart={() => {
-                  if (!tool.grid) onTouching(true);
-                }}
-                onTouchEnd={() => onTouching(false)}
-                onTouchCancel={() => onTouching(false)}
-                accessible
-                accessibilityRole="button"
-                accessibilityLabel={`d${d.sides} showing ${d.value}${d.selected ? ', picked' : ''}`}
-                accessibilityActions={[{ name: 'activate' }]}
-                onAccessibilityAction={() => set(toggleSelect(tool, d.id))}
-                style={{ position: 'absolute', left: at[i].x - size / 2, top: at[i].y - size / 2, width: size, height: size }}
-              />
-            </GestureDetector>
-          );
-        })}
+        {tool.dice.map((d, i) =>
+          size ? (
+            <View
+              key={d.id}
+              {...touches(i)}
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel={`d${d.sides} showing ${d.value}${d.selected ? ', picked' : ''}`}
+              accessibilityActions={[{ name: 'activate' }]}
+              onAccessibilityAction={() => set(toggleSelect(tool, d.id))}
+              style={{ position: 'absolute', left: at[i].x - size / 2, top: at[i].y - size / 2, width: size, height: size }}
+            />
+          ) : null,
+        )}
       </View>
 
       <Text style={parts.hint}>{picked ? `${picked} picked` : 'Tap dice to pick them'}</Text>

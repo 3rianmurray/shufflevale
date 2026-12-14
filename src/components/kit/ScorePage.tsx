@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { addPlayer, addRound, MAX_PLAYERS, removePlayer, removeRound, scoreTotals, setScore } from '../../lib/kit';
@@ -10,6 +11,8 @@ import type { ToolProps } from './ToolPage';
 
 /** A score sheet: a column a player, a row a round, totals underneath. Tap a name or a score to change it. */
 export function ScorePage({ tool, change }: ToolProps<'score'>) {
+  const rounds = useRef<ScrollView>(null);
+  const added = useRef(false);
   const enter = (round: number, player: number) => {
     const done = (text?: string) => {
       const value = Number.parseInt((text ?? '').trim().replace('−', '-'), 10);
@@ -41,7 +44,14 @@ export function ScorePage({ tool, change }: ToolProps<'score'>) {
             </Pressable>
           ))}
         </View>
-        <ScrollView style={styles.rounds}>
+        <ScrollView
+          ref={rounds}
+          style={styles.rounds}
+          // A round just added is shown, however far down it is.
+          onContentSizeChange={() => {
+            if (added.current) rounds.current?.scrollToEnd({ animated: true });
+            added.current = false;
+          }}>
           {tool.rounds.map((scores, r) => (
             <View key={r} style={styles.line}>
               <Text style={styles.corner}>{r + 1}</Text>
@@ -61,7 +71,7 @@ export function ScorePage({ tool, change }: ToolProps<'score'>) {
           ))}
         </ScrollView>
         <View style={[styles.line, styles.totals]}>
-          <Text style={styles.corner}>Σ</Text>
+          <Text style={styles.corner}> </Text>
           {scoreTotals(tool).map((total, p) => (
             <Text key={p} style={[styles.cell, styles.total]} numberOfLines={1} adjustsFontSizeToFit>
               {total}
@@ -77,7 +87,10 @@ export function ScorePage({ tool, change }: ToolProps<'score'>) {
         </View>
         <View style={parts.row}>
           <Button label="− Round" style={parts.grow} disabled={tool.rounds.length <= 1} onPress={() => change(removeRound(tool))} />
-          <Button label="+ Round" variant="primary" style={parts.grow} onPress={() => change(addRound(tool))} />
+          <Button label="+ Round" variant="primary" style={parts.grow} onPress={() => {
+              added.current = true;
+              change(addRound(tool));
+            }} />
         </View>
       </View>
     </>
