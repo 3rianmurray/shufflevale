@@ -101,8 +101,8 @@ interface DecksApi {
   setTable: (deckId: string, sessionId: string | undefined, table: TableState) => void;
   sessions: Session[];
   getSession: (id: string) => Session | undefined;
-  createSession: (name: string, deckIds: string[]) => Session;
-  updateSession: (id: string, changes: Pick<Session, 'name' | 'deckIds'>) => void;
+  createSession: (name: string, deckIds: string[], dicePages?: Session['dicePages']) => Session;
+  updateSession: (id: string, changes: Partial<Pick<Session, 'name' | 'deckIds' | 'dicePages'>>) => void;
   deleteSession: (id: string) => void;
   /** Moves a session to another place in the list: `to` is its index once moved. */
   moveSession: (id: string, to: number) => void;
@@ -566,9 +566,9 @@ export function DecksProvider({ children }: { children: ReactNode }) {
       },
       sessions,
       getSession: (id) => sessions.find((s) => s.id === id),
-      createSession(name, deckIds) {
+      createSession(name, deckIds, dicePages) {
         const now = Date.now();
-        const session: Session = { id: newId(), name, deckIds, createdAt: now, updatedAt: now };
+        const session: Session = { id: newId(), name, deckIds, ...(dicePages?.length ? { dicePages } : {}), createdAt: now, updatedAt: now };
         setSessions((all) => [session, ...all]);
         return session;
       },

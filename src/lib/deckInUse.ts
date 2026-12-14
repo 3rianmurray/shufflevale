@@ -31,7 +31,7 @@ export function deleteDeckWarning(deckId: string, sessions: Session[], tables: S
   const onTables = tables.filter((t) => decksOnTable(t).has(deckId)).map((t) => `"${t.name}"`);
   const notes: string[] = [];
   if (inSessions.length) {
-    const where = inSessions.length === 1 ? 'the session' : 'the sessions';
+    const where = inSessions.length === 1 ? 'the kit' : 'the kits';
     notes.push(`It's in use in ${where} ${listOf(inSessions)}, and will be taken out along with its cards on the table there.`);
   }
   if (onTables.length) {

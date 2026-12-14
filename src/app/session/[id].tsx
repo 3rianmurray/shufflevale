@@ -5,6 +5,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { DicePage } from '../../components/DicePage';
 import { DeckTable } from '../../components/PlayTable';
 import { TableTopBar } from '../../components/TableTopBar';
 import type { TableControls } from '../../components/TableTopBar';
@@ -18,12 +19,13 @@ import { colors } from '../../theme';
 import { MAX_TEXT_SCALE, Text } from '../../components/Text';
 
 /**
- * Plays several decks at once: tap a deck's tab, or swipe sideways, to move to another. A swipe that starts on a card
- * is the card's (dragging it to the discard pile, say), never the deck's; and swiping never leaves for the home screen.
+ * A kit: its decks and dice, one to a page. Tap a page's tab, or swipe sideways, to move to another. A swipe that
+ * starts on a card is the card's (dragging it to the discard pile, say), never the pager's; and swiping never leaves
+ * for the home screen.
  */
 export default function SessionScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { getSession, getDeck } = useDecks();
+  const { getSession, getDeck, updateSession } = useDecks();
   const { width, fontScale } = useWindowDimensions();
   // The tabs' height: their text's line at the phone's text size (up to the most it grows), with space round it.
   const tabHeight = Math.ceil(TAB_LINE * Math.min(fontScale, MAX_TEXT_SCALE)) + TAB_PAD;
@@ -93,7 +95,13 @@ export default function SessionScreen() {
   const session = getSession(id);
   const theme = themeOf(usePlayTheme(playThemeKey('', id)));
   const decks = (session?.deckIds ?? []).flatMap((deckId) => getDeck(deckId) ?? []);
-  const current = Math.max(0, Math.min(index, decks.length - 1));
+  const dicePages = session?.dicePages ?? [];
+  /** The tabs' names, a page each: the decks, then the dice. */
+  const names = [...decks.map((d) => ({ id: d.id, name: d.name })), ...dicePages.map((p, i) => ({ id: p.id, name: dicePages.length > 1 ? `Dice ${i + 1}` : 'Dice' }))];
+  const current = Math.max(0, Math.min(index, names.length - 1));
+  const edit = () => {
+    if (session) router.push({ pathname: '/session/edit', params: { id: session.id } });
+  };
 
 
   // Keep the current deck's tab centerd, so swiping to a deck far along the row doesn't leave its tab off screen.
@@ -108,15 +116,15 @@ export default function SessionScreen() {
     pager.scrollTo(swipeTo.get().at * width, false);
   }, [width, pager, swipeTo]);
 
-  if (!session || decks.length === 0) {
+  if (!session || names.length === 0) {
     return (
       <View style={styles.felt}>
         <TableTopBar controls={null} />
         <View style={[styles.felt, styles.center]}>
-        <Text style={styles.muted}>{session ? 'This session has no decks left.' : 'This session no longer exists.'}</Text>
+        <Text style={styles.muted}>{session ? 'This kit is empty.' : 'This kit no longer exists.'}</Text>
         {session ? (
-          <Pressable onPress={() => router.push({ pathname: '/session/edit', params: { id: session.id } })} hitSlop={12} accessibilityRole="button">
-            <Text style={styles.link}>Choose decks</Text>
+          <Pressable onPress={edit} hitSlop={12} accessibilityRole="button">
+            <Text style={styles.link}>Edit kit</Text>
           </Pressable>
         ) : null}
         </View>
@@ -133,7 +141,7 @@ export default function SessionScreen() {
     setIndex(i);
     pager.scrollTo(i * width);
   };
-  swipeTo.set({ at: current, count: decks.length, width });
+  swipeTo.set({ at: current, count: names.length, width });
 
   return (
     <View style={styles.felt}>
@@ -152,7 +160,7 @@ export default function SessionScreen() {
           alwaysBounceVertical={false}
           style={{ height: tabHeight + TABS_BOTTOM }}
           contentContainerStyle={styles.tabs}>
-          {decks.map((d, i) => (
+          {names.map((d, i) => (
             <Pressable
               key={d.id}
               onLayout={(e) => {
@@ -171,10 +179,10 @@ export default function SessionScreen() {
             </Pressable>
           ))}
           <Pressable
-            onPress={() => router.push({ pathname: '/session/edit', params: { id: session.id } })}
+            onPress={edit}
             disabled={!!controls?.busy}
             accessibilityRole="button"
-            accessibilityLabel="Edit session"
+            accessibilityLabel="Edit kit"
             style={[styles.tab, { height: tabHeight }]}>
             <Text style={styles.tabText}>Edit</Text>
           </Pressable>
@@ -197,6 +205,17 @@ export default function SessionScreen() {
               active={i === current}
               onControls={setControls}
               onTouchingCard={onTouchingCard}
+            />
+          </View>
+        ))}
+        {dicePages.map((page, i) => (
+          <View key={page.id} style={{ width }}>
+            <DicePage
+              page={page}
+              onChange={(next) => updateSession(session.id, { dicePages: dicePages.map((p) => (p.id === next.id ? next : p)) })}
+              active={decks.length + i === current}
+              onControls={setControls}
+              onOpenMenu={edit}
             />
           </View>
         ))}

@@ -201,12 +201,34 @@ export interface Deck {
   updatedAt: number;
 }
 
-/** A set of decks played together, e.g. a game's spawn, item and event decks. Swipe between them while playing. */
+/** One die on a kit's dice page. */
+export interface KitDie {
+  id: string;
+  /** Its number of faces. */
+  sides: number;
+  /** The face it last landed on, and how it lies (degrees clockwise). */
+  value: number;
+  angle: number;
+  /** Held: rolling leaves it as it is. */
+  held?: boolean;
+}
+
+/** A page of dice in a kit. */
+export interface DicePage {
+  id: string;
+  dice: KitDie[];
+}
+
+/**
+ * A kit (called a session in the code): the things a game needs, one to a page, swiped between while playing.
+ * Its decks come first, then its dice pages.
+ */
 export interface Session {
   id: string;
   name: string;
   /** In the order they appear when swiping. */
   deckIds: string[];
+  dicePages?: DicePage[];
   createdAt: number;
   updatedAt: number;
 }

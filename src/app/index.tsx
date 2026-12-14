@@ -555,7 +555,7 @@ export default function HomeScreen() {
   const renderSession = (id: string, lifted: boolean) => {
     const s = sessions.find((x) => x.id === id);
     if (!s) return null;
-    const names = s.deckIds.flatMap((d) => getDeck(d)?.name ?? []);
+    const names = [...s.deckIds.flatMap((d) => getDeck(d)?.name ?? []), ...(s.dicePages ?? []).map(() => 'Dice')];
     const sessionRow = (
             <Pressable
               style={({ pressed }) => [styles.row, lifted && styles.liftedRow, pressed && styles.rowPressed]}
@@ -564,13 +564,13 @@ export default function HomeScreen() {
               onLongPress={() => {}}
               delayLongPress={LIFT_HOLD_MS}
               accessibilityRole="button"
-              accessibilityLabel={`${s.name}, session: ${names.length ? names.join(', ') : 'no decks'}`}
-              accessibilityHint="Opens the session to choose its decks."
+              accessibilityLabel={`${s.name}, kit: ${names.length ? names.join(', ') : 'empty'}`}
+              accessibilityHint="Opens the kit to choose what's in it."
               {...rowActions([
                 ...(names.length
                   ? [{ name: 'play', label: 'Play', run: () => router.push({ pathname: '/session/[id]', params: { id: s.id } }) }]
                   : []),
-                { name: 'duplicate', label: 'Duplicate', run: () => createSession(`${s.name} Copy`, s.deckIds) },
+                { name: 'duplicate', label: 'Duplicate', run: () => createSession(`${s.name} Copy`, s.deckIds, s.dicePages) },
                 { name: 'delete', label: 'Delete', run: () => confirmDeleteSession(s.id, s.name) },
               ])}>
               <View style={{ flex: 1 }}>
@@ -578,7 +578,7 @@ export default function HomeScreen() {
                   {s.name}
                 </Text>
                 <Text style={styles.meta} numberOfLines={1}>
-                  {names.length ? names.join(' · ') : 'No decks'}
+                  {names.length ? names.join(' · ') : 'Empty'}
                 </Text>
               </View>
               <Button
@@ -595,7 +595,7 @@ export default function HomeScreen() {
       <SwipeRow
         {...swipe(`session:${s.id}`, () => confirmDeleteSession(s.id, s.name), () => {
           closeRows();
-          createSession(`${s.name} Copy`, s.deckIds);
+          createSession(`${s.name} Copy`, s.deckIds, s.dicePages);
           haptics.success();
         })}>
         {sessionRow}
@@ -681,7 +681,7 @@ export default function HomeScreen() {
       </View>
     ) : (
       <View style={[styles.sectionRow, showTables && styles.laterSection]}>
-        <Text style={styles.section}>Sessions</Text>
+        <Text style={styles.section}>Kits</Text>
       </View>
     );
 
@@ -748,12 +748,12 @@ export default function HomeScreen() {
         }
       />
       <View style={[styles.footer, { paddingBottom: insets.bottom + 4 }]}>
-        {/* The three things to make: a deck (the cards), a session (decks to flip through), a table (to lay out). */}
+        {/* The three things to make: a deck (the cards), a kit (decks and dice to swipe between), a table (to lay out). */}
         <View style={styles.footerButtons}>
           <TourSpot id="home.newDeck" style={{ flex: 1 }}>
             <Button label="+ Deck" variant="primary" onPress={newDeck} />
           </TourSpot>
-          <Button label="+ Session" onPress={() => router.push('/session/edit')} disabled={decks.length === 0} style={{ flex: 1 }} />
+          <Button label="+ Kit" onPress={() => router.push('/session/edit')} style={{ flex: 1 }} />
           <Button label="+ Table" onPress={() => router.push('/sandbox/new')} style={{ flex: 1 }} />
         </View>
       </View>

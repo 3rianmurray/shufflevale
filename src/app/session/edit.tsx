@@ -6,26 +6,36 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '../../components/Button';
 import { DeckPicker, pickerStyles as styles } from '../../components/DeckPicker';
 import { useDecks } from '../../lib/DecksContext';
+import { newId } from '../../lib/id';
+import { newDicePage } from '../../lib/kit';
 import { MAX_NAME_LENGTH } from '../../lib/names';
+import type { DicePage } from '../../lib/types';
 import { colors } from '../../theme';
 import { MAX_TEXT_SCALE, Text } from '../../components/Text';
 
-/** Create a session (no `id`) or edit one: a name plus the decks to swipe between, in the order they were picked. */
+/**
+ * Create a kit (no `id`) or edit one: a name, the decks to swipe between, in the order they were picked, and any
+ * dice pages, which come after them.
+ */
 export default function EditSessionScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { getSession, createSession, updateSession, deleteSession, sessions } = useDecks();
   const insets = useSafeAreaInsets();
   const existing = id ? getSession(id) : undefined;
-  const [name, setName] = useState(existing?.name ?? `Session ${sessions.length + 1}`);
+  const [name, setName] = useState(existing?.name ?? `Kit ${sessions.length + 1}`);
   const [picked, setPicked] = useState<string[]>(existing?.deckIds ?? []);
+  const [dicePages, setDicePages] = useState<DicePage[]>(existing?.dicePages ?? []);
+  const pages = picked.length + dicePages.length;
 
   const save = () => {
-    const trimmed = name.trim() || 'Session';
+    const trimmed = name.trim() || 'Kit';
     if (existing) {
-      updateSession(existing.id, { name: trimmed, deckIds: picked });
+      // (Pages kept here keep their dice as they are now.)
+      const now = existing.dicePages ?? [];
+      updateSession(existing.id, { name: trimmed, deckIds: picked, dicePages: dicePages.map((p) => now.find((q) => q.id === p.id) ?? p) });
       router.back();
     } else {
-      const session = createSession(trimmed, picked);
+      const session = createSession(trimmed, picked, dicePages);
       router.replace({ pathname: '/session/[id]', params: { id: session.id } });
     }
   };
@@ -47,13 +57,13 @@ export default function EditSessionScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <Stack.Screen options={{ title: existing ? 'Edit Session' : 'New Session' }} />
+      <Stack.Screen options={{ title: existing ? 'Edit Kit' : 'New Kit' }} />
       <DeckPicker
         picked={picked}
         onChange={setPicked}
         header={
           <View style={{ gap: 8, marginBottom: 6 }}>
-            <Text style={styles.label}>Session name</Text>
+            <Text style={styles.label}>Kit name</Text>
             <TextInput
               maxFontSizeMultiplier={MAX_TEXT_SCALE}
               value={name}
@@ -64,6 +74,15 @@ export default function EditSessionScreen() {
               placeholderTextColor={colors.textMuted}
               returnKeyType="done"
             />
+            <Text style={[styles.label, { marginTop: 12 }]}>Dice</Text>
+            {dicePages.map((p, i) => (
+              <Button
+                key={p.id}
+                label={`Remove ${dicePages.length > 1 ? `Dice ${i + 1}` : 'dice page'}`}
+                onPress={() => setDicePages((all) => all.filter((q) => q.id !== p.id))}
+              />
+            ))}
+            <Button label="Add a dice page" onPress={() => setDicePages((all) => [...all, newDicePage(newId)])} />
             <Text style={[styles.label, { marginTop: 12 }]}>Decks</Text>
             <Text style={styles.help}>
               Tap decks in the order you want to swipe through them, or tick a group to add all its decks.
@@ -78,16 +97,16 @@ export default function EditSessionScreen() {
         footer={
           existing ? (
             <View style={{ marginTop: 24 }}>
-              <Button label="Delete session" variant="danger" onPress={confirmDelete} />
+              <Button label="Delete kit" variant="danger" onPress={confirmDelete} />
             </View>
           ) : null
         }
       />
       <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
         <Button
-          label={picked.length === 0 ? 'Pick at least one deck' : existing ? 'Save' : `Start session · ${picked.length} ${picked.length === 1 ? 'deck' : 'decks'}`}
+          label={pages === 0 ? 'Add a deck or dice' : existing ? 'Save' : `Start kit · ${pages} ${pages === 1 ? 'page' : 'pages'}`}
           variant="primary"
-          disabled={picked.length === 0}
+          disabled={pages === 0}
           onPress={save}
         />
       </View>

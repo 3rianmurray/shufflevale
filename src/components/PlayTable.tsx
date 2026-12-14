@@ -409,11 +409,11 @@ export const DeckTable = memo(function DeckTable({
         setTable={setTable}
         setHandFolded={(folded) => decks.setHandFolded(deck.id, folded)}
         themeKey={playThemeKey(deck.id, sessionId)}
-        renameLabel={sessionId ? 'Rename session' : 'Rename deck'}
+        renameLabel={sessionId ? 'Rename kit' : 'Rename deck'}
         // What the top bar names: the session (renamed here as on its edit screen), or the deck played alone.
         rename={() => {
           const session = sessionId ? decks.getSession(sessionId) : undefined;
-          if (session) askName('Rename session', session.name, (name) => decks.updateSession(session.id, { name, deckIds: session.deckIds }));
+          if (session) askName('Rename kit', session.name, (name) => decks.updateSession(session.id, { name }));
           else askName('Rename deck', deck.name, (name) => decks.renameDeck(deck.id, name));
         }}
         active={active}
