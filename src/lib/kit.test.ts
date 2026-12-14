@@ -62,19 +62,19 @@ test('a page moves to another place', () => {
   assert.deepEqual(movePage(['a', 'b', 'c'], 0, 3), ['a', 'b', 'c']);
 });
 
-test('a new dice page has two six-sided dice', () => {
+test('a new dice page has one six-sided die', () => {
   const page = newDicePage();
-  assert.deepEqual(page.dice.map((d) => d.sides), [6, 6]);
+  assert.deepEqual(page.dice.map((d) => d.sides), [6]);
 });
 
 test('picked dice are the ones rolled, or removed; none picked rolls them all', () => {
   const page = addDie(newDicePage(), 'big', 20);
-  assert.deepEqual(rollKit(page, () => 0).dice.map((d) => d.value), [1, 1, 1]);
+  assert.deepEqual(rollKit(page, () => 0).dice.map((d) => d.value), [1, 1]);
   const picked = toggleSelect(page, 'big');
   const rolled = rollKit(picked, () => 0);
-  assert.deepEqual(rolled.dice.map((d) => d.value), [6, 6, 1]);
-  assert.equal(diceTotal(rolled), 13);
-  assert.deepEqual(removeSelected(picked).dice.map((d) => d.sides), [6, 6]);
+  assert.deepEqual(rolled.dice.map((d) => d.value), [6, 1]);
+  assert.equal(diceTotal(rolled), 7);
+  assert.deepEqual(removeSelected(picked).dice.map((d) => d.sides), [6]);
 });
 
 test('thrown dice come to rest inside the area, clear of each other', () => {

@@ -10,7 +10,7 @@ export function newTool(kind: KitToolKind, newId: () => string): KitTool {
   const id = newId();
   switch (kind) {
     case 'dice':
-      return { id, kind, dice: [newDie(newId(), 6), newDie(newId(), 6)] };
+      return { id, kind, dice: [newDie(newId(), 6)] };
     case 'coin':
       return { id, kind, value: 1 };
     case 'counters':
