@@ -14,10 +14,10 @@ import { parts } from './parts';
 import type { ToolProps } from './ToolPage';
 
 /** How long a toss takes (it lands as its sound does), and how many times the coin turns over in it. */
-const TOSS_MS = 700;
+const TOSS_MS = 600;
 const TURNS = 3;
 /** How long it rocks on its rim after landing, and how far it's tipped as it starts (in radians, near enough). */
-const SETTLE_MS = 500;
+const SETTLE_MS = 460;
 const ROCK = 0.34;
 /** The coin's radius at most: its size in the hand, not the screen's. */
 const BIGGEST = 90;
