@@ -1,35 +1,45 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { SymbolView } from 'expo-symbols';
+import type { SymbolViewProps } from 'expo-symbols';
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { DicePage } from '../../components/DicePage';
+import { ActionSheet } from '../../components/ActionSheet';
+import type { SheetAction } from '../../components/ActionSheet';
+import { ToolPage } from '../../components/kit/ToolPage';
+import { KitTabs } from '../../components/KitTabs';
 import { DeckTable } from '../../components/PlayTable';
 import { TableTopBar } from '../../components/TableTopBar';
 import type { TableControls } from '../../components/TableTopBar';
+import type { KitTool, KitToolKind } from '../../lib/types';
 import { TabletopSurface } from '../../components/Tabletop';
+import { Text } from '../../components/Text';
 import * as haptics from '../../lib/haptics';
 import { useDecks } from '../../lib/DecksContext';
+import { newId } from '../../lib/id';
+import { movePage, newTool, pageOrder, TOOL_NAMES } from '../../lib/kit';
+import { askName } from '../../lib/names';
 import { offerTipAfterUses, tipLearned } from '../../lib/tips';
 import { playThemeKey, usePlayTheme } from '../../lib/playThemes';
 import { themeOf } from '../../lib/tableThemes';
 import { colors } from '../../theme';
-import { MAX_TEXT_SCALE, Text } from '../../components/Text';
+
+/** Which menu is open: what to add to the blank page, which deck, a page's own options, or the kit's. */
+type Menu = { kind: 'add' } | { kind: 'decks' } | { kind: 'page'; id: string } | { kind: 'kit' };
 
 /**
- * A kit: its decks and dice, one to a page. Tap a page's tab, or swipe sideways, to move to another. A swipe that
- * starts on a card is the card's (dragging it to the discard pile, say), never the pager's; and swiping never leaves
- * for the home screen.
+ * A kit: its decks and dice, one to a page, and after them a blank page where another is added. Tap a page's tab, or
+ * swipe sideways, to move to another; hold a tab to move its page or take it out. A swipe that starts on a card is
+ * the card's (dragging it to the discard pile, say), never the pager's; and swiping never leaves for the home screen.
  */
 export default function SessionScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const { getSession, getDeck, updateSession } = useDecks();
-  const { width, fontScale } = useWindowDimensions();
-  // The tabs' height: their text's line at the phone's text size (up to the most it grows), with space round it.
-  const tabHeight = Math.ceil(TAB_LINE * Math.min(fontScale, MAX_TEXT_SCALE)) + TAB_PAD;
-  // The decks' pager: kept in a box (not a ref) so the swipe, made once, can move it too.
+  const { id, fresh } = useLocalSearchParams<{ id: string; fresh?: string }>();
+  const { decks: allDecks, getSession, getDeck, updateSession, deleteSession } = useDecks();
+  const { width } = useWindowDimensions();
+  // The pages' pager: kept in a box (not a ref) so the swipe, made once, can move it too.
   const [pager] = useState(() => {
     const box: { view: ScrollView | null } = { view: null };
     return {
@@ -40,16 +50,14 @@ export default function SessionScreen() {
     };
   });
   const [index, setIndex] = useState(0);
-  /** The deck on screen's name, menu and undo, for the top bar. */
+  /** The page on screen's name, menu and undo, for the top bar. */
   const [controls, setControls] = useState<TableControls | null>(null);
+  const [menu, setMenu] = useState<Menu | null>(null);
 
-  const tabsRef = useRef<ScrollView>(null);
-  // Where each tab sits in the tab row, so the row can scroll the current one into view.
-  const [tabLayouts, setTabLayouts] = useState<Record<number, { x: number; w: number }>>({});
-  /** A finger is on a card (the deck on screen says so as it lands): a swipe then is the card's, not the deck's. */
+  /** A finger is on a card (the deck on screen says so as it lands): a swipe then is the card's, not the pager's. */
   const touchingCard = useSharedValue(false);
   const onTouchingCard = useCallback((on: boolean) => touchingCard.set(on), [touchingCard]);
-  // Where the swipe is (the deck on screen, how many, how wide a page is), for the swipe (made once).
+  // Where the swipe is (the page on screen, how many, how wide a page is), for the swipe (made once).
   const [swipeTo] = useState(() => {
     const box = { at: 0, count: 0, width: 0 };
     return { set: (next: Partial<typeof box>) => Object.assign(box, next), get: () => box };
@@ -57,9 +65,9 @@ export default function SessionScreen() {
   /** Where the finger landed, for the swipe (on the UI thread). */
   const swipeStart = useSharedValue({ x: 0, y: 0 });
   /**
-   * Swiping sideways between decks. Watched, not claimed, till the finger has gone clearly sideways; never if it
-   * started on a card (whose drag it is) or if it's mostly up and down. Let go, it moves to the deck that side (a
-   * fair way, or a flick). Nothing past the first or last deck.
+   * Swiping sideways between pages. Watched, not claimed, till the finger has gone clearly sideways; never if it
+   * started on a card (whose drag it is) or if it's mostly up and down. Let go, it moves to the page that side (a
+   * fair way, or a flick). Nothing past the first or last page.
    */
   const [swipe] = useState(() => {
     const decide = (dx: number, vx: number) => {
@@ -92,146 +100,237 @@ export default function SessionScreen() {
         scheduleOnRN(decide, e.translationX, e.velocityX);
       });
   });
+
   const session = getSession(id);
   const theme = themeOf(usePlayTheme(playThemeKey('', id)));
-  const decks = (session?.deckIds ?? []).flatMap((deckId) => getDeck(deckId) ?? []);
-  const dicePages = session?.dicePages ?? [];
-  /** The tabs' names, a page each: the decks, then the dice. */
-  const names = [...decks.map((d) => ({ id: d.id, name: d.name })), ...dicePages.map((p, i) => ({ id: p.id, name: dicePages.length > 1 ? `Dice ${i + 1}` : 'Dice' }))];
-  const current = Math.max(0, Math.min(index, names.length - 1));
-  const edit = () => {
-    if (session) router.push({ pathname: '/session/edit', params: { id: session.id } });
-  };
+  const tools = session?.tools ?? [];
+  const pages = (session ? pageOrder(session) : []).flatMap((pageId): { id: string; name: string; tool?: KitTool }[] => {
+    const deck = session?.deckIds.includes(pageId) ? getDeck(pageId) : undefined;
+    if (deck) return [{ id: pageId, name: deck.name }];
+    const tool = tools.find((t) => t.id === pageId);
+    return tool ? [{ id: pageId, name: TOOL_NAMES[tool.kind], tool }] : [];
+  });
+  // Several of one tool are numbered, as they come.
+  const tabs = pages.map((p) => {
+    const same = p.tool ? pages.filter((q) => q.tool?.kind === p.tool!.kind) : [];
+    return { id: p.id, name: same.length > 1 ? `${p.name} ${same.findIndex((q) => q.id === p.id) + 1}` : p.name };
+  });
+  /** The blank page is the one after the last. */
+  const current = Math.max(0, Math.min(index, pages.length));
 
-
-  // Keep the current deck's tab centerd, so swiping to a deck far along the row doesn't leave its tab off screen.
-  const currentTab = tabLayouts[current];
+  // A new kit left with nothing in it isn't kept: seen to as the screen goes.
+  const [leaving] = useState(() => {
+    const box = { fn: () => {} };
+    return { set: (fn: () => void) => Object.assign(box, { fn }), run: () => box.fn() };
+  });
   useEffect(() => {
-    if (!currentTab) return;
-    tabsRef.current?.scrollTo({ x: Math.max(0, currentTab.x + currentTab.w / 2 - width / 2), animated: true });
-  }, [currentTab, width]);
+    leaving.set(() => {
+      if (fresh && session && pages.length === 0) deleteSession(session.id);
+    });
+  });
+  useEffect(() => () => leaving.run(), [leaving]);
 
-  // Turning the screen changes each deck's page width: the pager goes back to the deck on screen, with no slide.
+  // Turning the screen changes each page's width, and moving or removing pages shifts them: the pager goes back to
+  // the page on screen, with no slide.
+  const order = pages.map((p) => p.id).join();
   useEffect(() => {
     pager.scrollTo(swipeTo.get().at * width, false);
-  }, [width, pager, swipeTo]);
+  }, [width, order, pager, swipeTo]);
 
-  if (!session || names.length === 0) {
+  if (!session) {
     return (
       <View style={styles.felt}>
         <TableTopBar controls={null} />
         <View style={[styles.felt, styles.center]}>
-        <Text style={styles.muted}>{session ? 'This kit is empty.' : 'This kit no longer exists.'}</Text>
-        {session ? (
-          <Pressable onPress={edit} hitSlop={12} accessibilityRole="button">
-            <Text style={styles.link}>Edit kit</Text>
-          </Pressable>
-        ) : null}
+          <Text style={styles.muted}>This kit no longer exists.</Text>
         </View>
       </View>
     );
   }
 
   const goTo = (i: number) => {
-    if (i !== index) {
+    if (i !== current) {
       haptics.tick();
-      // After tapping between decks a few times: swiping does it too.
+      // After tapping between pages a few times: swiping does it too.
       offerTipAfterUses('session-swipe');
     }
     setIndex(i);
     pager.scrollTo(i * width);
   };
-  swipeTo.set({ at: current, count: names.length, width });
+  swipeTo.set({ at: current, count: pages.length + 1, width });
+
+  const move = (from: number, to: number) => {
+    updateSession(session.id, { order: movePage(pages.map((p) => p.id), from, to) });
+    // Show the page that was moved, where it now is.
+    setIndex(to);
+    pager.scrollTo(to * width, false);
+  };
+  const add = (changes: { deckIds?: string[]; tools?: KitTool[] }, pageId: string) => {
+    updateSession(session.id, { ...changes, order: [...pages.map((p) => p.id), pageId] });
+    // It takes the blank page's place, on screen.
+    setIndex(pages.length);
+    haptics.success();
+  };
+  const remove = (pageId: string) => {
+    updateSession(session.id, {
+      deckIds: session.deckIds.filter((d) => d !== pageId),
+      tools: tools.filter((t) => t.id !== pageId),
+      order: pages.map((p) => p.id).filter((p) => p !== pageId),
+    });
+  };
+  const addTool = (kind: KitToolKind) => {
+    const tool = newTool(kind, newId);
+    add({ tools: [...tools, tool] }, tool.id);
+  };
+  const toolTile = (kind: KitToolKind, ios: SymbolViewProps['name'], other: string) => ({
+    label: TOOL_NAMES[kind],
+    icon: { ios, android: other, web: other } as SymbolViewProps['name'],
+    onPress: () => addTool(kind),
+  });
+
+  const rename: SheetAction = {
+    label: 'Rename kit',
+    opensModal: true,
+    onPress: () => askName('Rename kit', session.name, (name) => updateSession(session.id, { name })),
+  };
+  const drop: SheetAction = {
+    label: 'Delete kit',
+    destructive: true,
+    opensModal: true,
+    onPress: () =>
+      Alert.alert(`Delete "${session.name}"?`, undefined, [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            router.back();
+            deleteSession(session.id);
+          },
+        },
+      ]),
+  };
+  /** The top bar's controls on the blank page: just the kit's menu. */
+  const blank: TableControls = { title: '', canUndo: false, busy: false, undo: () => {}, openMenu: () => setMenu({ kind: 'kit' }) };
+  const shownControls = current === pages.length ? blank : controls;
+
+  const spare = allDecks.filter((d) => !session.deckIds.includes(d.id));
+  const menuPage = menu?.kind === 'page' ? pages.findIndex((p) => p.id === menu.id) : -1;
+  const actions: SheetAction[] =
+    menu?.kind === 'decks'
+      ? spare.map((d) => ({ label: d.name, onPress: () => add({ deckIds: [...session.deckIds, d.id] }, d.id) }))
+      : menu?.kind === 'page' && menuPage >= 0
+        ? [
+            ...(menuPage > 0 ? [{ label: 'Move left', onPress: () => move(menuPage, menuPage - 1) }] : []),
+            ...(menuPage < pages.length - 1 ? [{ label: 'Move right', onPress: () => move(menuPage, menuPage + 1) }] : []),
+            {
+              label: 'Remove from kit',
+              destructive: true,
+              // A deck keeps its game; a tool's scores or counts go with it, so ask.
+              opensModal: !!pages[menuPage].tool,
+              onPress: () => {
+                const { id: pageId, tool } = pages[menuPage];
+                if (!tool) return remove(pageId);
+                Alert.alert(`Remove ${tabs[menuPage].name}?`, undefined, [
+                  { text: 'Cancel', style: 'cancel' },
+                  { text: 'Remove', style: 'destructive', onPress: () => remove(pageId) },
+                ]);
+              },
+            },
+          ]
+        : menu?.kind === 'kit'
+          ? [rename, drop]
+          : [];
 
   return (
     <View style={styles.felt}>
       {/* The cloth runs under the top bar and the tabs too, as one surface. */}
       <TabletopSurface theme={theme} />
-      {/* The session's name on top (the tabs below name the decks); tapping it opens the deck on screen's menu. */}
-      <TableTopBar controls={controls && { ...controls, title: session.name }} />
-      {/* The deck tabs step away while the deck on screen is being searched (the search is full screen). */}
-      <View style={controls?.hidden && styles.gone}>
-        {/* Sized from the text size setting, so changing it (even while the app is open) re-fits the row: the pills
-            stay centerd in it and it can't be nudged up and down. */}
-        <ScrollView
-          ref={tabsRef}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          alwaysBounceVertical={false}
-          style={{ height: tabHeight + TABS_BOTTOM }}
-          contentContainerStyle={styles.tabs}>
-          {names.map((d, i) => (
-            <Pressable
-              key={d.id}
-              onLayout={(e) => {
-                const { x, width: w } = e.nativeEvent.layout;
-                setTabLayouts((all) => (all[i]?.x === x && all[i]?.w === w ? all : { ...all, [i]: { x, w } }));
-              }}
-              onPress={() => goTo(i)}
-              // Not while cards are being dragged.
-              disabled={!!controls?.busy}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: i === current }}
-              style={[styles.tab, { height: tabHeight }, i === current && styles.tabActive]}>
-              <Text style={[styles.tabText, i === current && { color: colors.accentText }]} numberOfLines={1}>
-                {d.name}
-              </Text>
-            </Pressable>
-          ))}
-          <Pressable
-            onPress={edit}
-            disabled={!!controls?.busy}
-            accessibilityRole="button"
-            accessibilityLabel="Edit kit"
-            style={[styles.tab, { height: tabHeight }]}>
-            <Text style={styles.tabText}>Edit</Text>
-          </Pressable>
-        </ScrollView>
+      {/* The kit's name on top (the tabs below name the pages); tapping it opens the page on screen's menu. */}
+      <TableTopBar controls={shownControls && { ...shownControls, title: session.name }} />
+      {/* The tabs step away while the deck on screen is being searched (the search is full screen). */}
+      <View style={shownControls?.hidden && styles.gone}>
+        <KitTabs
+          pages={tabs}
+          current={current}
+          // Not while cards are being dragged.
+          disabled={!!shownControls?.busy}
+          onPick={goTo}
+          onMove={move}
+          onHold={(i) => {
+            haptics.tick();
+            setMenu({ kind: 'page', id: pages[i].id });
+          }}
+        />
       </View>
 
       <GestureDetector gesture={swipe}>
-      <ScrollView
-        ref={(view) => pager.attach(view)}
-        horizontal
-        pagingEnabled
-        // Moved by the tabs, and by swipes that don't start on a card (see swipe).
-        scrollEnabled={false}
-        showsHorizontalScrollIndicator={false}>
-        {decks.map((d, i) => (
-          <View key={d.id} style={{ width }}>
-            <DeckTable
-              deckId={d.id}
-              sessionId={session.id}
-              active={i === current}
-              onControls={setControls}
-              onTouchingCard={onTouchingCard}
-            />
+        <ScrollView
+          ref={(view) => pager.attach(view)}
+          horizontal
+          pagingEnabled
+          // Moved by the tabs, and by swipes that don't start on a card (see swipe).
+          scrollEnabled={false}
+          showsHorizontalScrollIndicator={false}>
+          {pages.map((page, i) => (
+            <View key={page.id} style={{ width }}>
+              {page.tool ? (
+                <ToolPage
+                  tool={page.tool}
+                  onChange={(next) => updateSession(session.id, { tools: tools.map((t) => (t.id === next.id ? next : t)) })}
+                  active={i === current}
+                  onControls={setControls}
+                  onOpenMenu={() => setMenu({ kind: 'kit' })}
+                />
+              ) : (
+                <DeckTable deckId={page.id} sessionId={session.id} active={i === current} onControls={setControls} onTouchingCard={onTouchingCard} />
+              )}
+            </View>
+          ))}
+          <View style={[{ width }, styles.center]}>
+            <Pressable
+              onPress={() => setMenu({ kind: 'add' })}
+              accessibilityRole="button"
+              accessibilityLabel="Add a page"
+              style={({ pressed }) => [styles.add, pressed && { opacity: 0.7 }]}>
+              <SymbolView name={{ ios: 'plus', android: 'add', web: 'add' }} size={44} weight="medium" tintColor={colors.text} />
+            </Pressable>
+            <Text style={styles.muted}>Add a page</Text>
           </View>
-        ))}
-        {dicePages.map((page, i) => (
-          <View key={page.id} style={{ width }}>
-            <DicePage
-              page={page}
-              onChange={(next) => updateSession(session.id, { dicePages: dicePages.map((p) => (p.id === next.id ? next : p)) })}
-              active={decks.length + i === current}
-              onControls={setControls}
-              onOpenMenu={edit}
-            />
-          </View>
-        ))}
-      </ScrollView>
+        </ScrollView>
       </GestureDetector>
+
+      <ActionSheet
+        visible={!!menu}
+        title={menu?.kind === 'decks' ? 'Choose a deck' : menu?.kind === 'page' ? tabs[menuPage]?.name : menu?.kind === 'kit' ? session.name : 'Add a page'}
+        place={Platform.OS === 'ios' && Platform.isPad ? { kind: 'center' } : undefined}
+        tiles={
+          menu?.kind === 'add'
+            ? [
+                {
+                  label: 'Deck',
+                  icon: { ios: 'rectangle.portrait.on.rectangle.portrait', android: 'style', web: 'style' },
+                  disabled: spare.length === 0,
+                  keepsOpen: true,
+                  onPress: () => setMenu({ kind: 'decks' }),
+                },
+                toolTile('dice', 'die.face.5', 'casino'),
+                toolTile('coin', 'circle.circle', 'paid'),
+                toolTile('spinner', 'arrow.triangle.2.circlepath', 'refresh'),
+                toolTile('counters', 'plusminus', 'exposure'),
+                toolTile('score', 'list.number', 'format_list_numbered'),
+                toolTile('timer', 'timer', 'timer'),
+              ]
+            : undefined
+        }
+        actions={actions}
+        onClose={() => setMenu(null)}
+      />
     </View>
   );
 }
 
-/** The tabs' text, its line at the standard text size, and (it grows with the text size setting up to MAX_TEXT_SCALE). */
-const TAB_TEXT = 14;
-const TAB_LINE = 18;
-/** Space round a tab's text, and under the row. */
-const TAB_PAD = 14;
-const TABS_BOTTOM = 8;
-/** A swipe between decks: how far a finger goes before it counts as sideways, and how far (or fast) to change deck. */
+/** A swipe between pages: how far a finger goes before it counts as sideways, and how far (or fast) to change page. */
 const SWIPE_SLOP = 24;
 const SWIPE_DISTANCE = 70;
 const SWIPE_SPEED = 500;
@@ -240,20 +339,15 @@ const styles = StyleSheet.create({
   felt: { flex: 1, backgroundColor: colors.felt },
   center: { alignItems: 'center', justifyContent: 'center', gap: 12 },
   muted: { color: colors.textMuted },
-  link: { color: colors.accent, fontSize: 16, fontWeight: '600' },
-  // Centered when the decks fit across the screen; scrolls when they don't.
-  tabs: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 12, paddingBottom: TABS_BOTTOM, gap: 8, alignItems: 'center' },
-  tab: {
-    paddingHorizontal: 14,
+  add: {
+    width: 104,
+    height: 104,
+    borderRadius: 52,
+    alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 16,
-    // The same dark glass as the top bar's buttons.
     backgroundColor: 'rgba(8,18,26,0.55)',
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255,255,255,0.22)',
-    maxWidth: 180,
   },
-  tabActive: { backgroundColor: colors.accent },
   gone: { display: 'none' },
-  tabText: { color: colors.text, fontSize: TAB_TEXT, fontWeight: '600' },
 });

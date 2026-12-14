@@ -101,8 +101,8 @@ interface DecksApi {
   setTable: (deckId: string, sessionId: string | undefined, table: TableState) => void;
   sessions: Session[];
   getSession: (id: string) => Session | undefined;
-  createSession: (name: string, deckIds: string[], dicePages?: Session['dicePages']) => Session;
-  updateSession: (id: string, changes: Partial<Pick<Session, 'name' | 'deckIds' | 'dicePages'>>) => void;
+  createSession: (name: string, deckIds: string[], tools?: Session['tools'], order?: string[]) => Session;
+  updateSession: (id: string, changes: Partial<Pick<Session, 'name' | 'deckIds' | 'tools' | 'order'>>) => void;
   deleteSession: (id: string) => void;
   /** Moves a session to another place in the list: `to` is its index once moved. */
   moveSession: (id: string, to: number) => void;
@@ -566,9 +566,9 @@ export function DecksProvider({ children }: { children: ReactNode }) {
       },
       sessions,
       getSession: (id) => sessions.find((s) => s.id === id),
-      createSession(name, deckIds, dicePages) {
+      createSession(name, deckIds, tools, order) {
         const now = Date.now();
-        const session: Session = { id: newId(), name, deckIds, ...(dicePages?.length ? { dicePages } : {}), createdAt: now, updatedAt: now };
+        const session: Session = { id: newId(), name, deckIds, ...(tools?.length ? { tools } : {}), ...(order ? { order } : {}), createdAt: now, updatedAt: now };
         setSessions((all) => [session, ...all]);
         return session;
       },
@@ -711,7 +711,11 @@ export function DecksProvider({ children }: { children: ReactNode }) {
         // back if it does).
         repointSandboxes(goneId, keepId, cardPartners(gone, keep));
         setSessions((list) =>
-          list.map((s) => (s.deckIds.includes(goneId) ? { ...s, deckIds: [...new Set(s.deckIds.map((d) => (d === goneId ? keepId : d)))] } : s)),
+          list.map((s) => {
+            if (!s.deckIds.includes(goneId)) return s;
+            const swap = (ids: string[]) => [...new Set(ids.map((d) => (d === goneId ? keepId : d)))];
+            return { ...s, deckIds: swap(s.deckIds), ...(s.order ? { order: swap(s.order) } : {}) };
+          }),
         );
         // Each one's version from before goes; the merged deck is kept (pictures, games and all) to bring back.
         dropPrevious(keepId, keep);

@@ -12,6 +12,7 @@ import { LIFT_HOLD_MS, ReorderableList } from '../components/ReorderableList';
 import { SwipeRow } from '../components/SwipeRow';
 import type { SwipeSide } from '../components/SwipeRow';
 import { useDecks } from '../lib/DecksContext';
+import { pageOrder, TOOL_NAMES } from '../lib/kit';
 import { askName } from '../lib/names';
 import { DeckFileError, deckIdsOn } from '../lib/deckFile';
 import { everythingFile, pickDeckFiles, readDeckFile, tableFile } from '../lib/deckExport';
@@ -542,22 +543,23 @@ export default function HomeScreen() {
   const renderSession = (id: string, lifted: boolean) => {
     const s = sessions.find((x) => x.id === id);
     if (!s) return null;
-    const names = [...s.deckIds.flatMap((d) => getDeck(d)?.name ?? []), ...(s.dicePages ?? []).map(() => 'Dice')];
+    const names = pageOrder(s).flatMap((p) => {
+      if (s.deckIds.includes(p)) return getDeck(p)?.name ?? [];
+      const tool = s.tools?.find((t) => t.id === p);
+      return tool ? TOOL_NAMES[tool.kind] : [];
+    });
     const sessionRow = (
             <Pressable
               style={({ pressed }) => [styles.row, lifted && styles.liftedRow, pressed && styles.rowPressed]}
-              onPress={() => router.push({ pathname: '/session/edit', params: { id: s.id } })}
+              onPress={() => router.push({ pathname: '/session/[id]', params: { id: s.id } })}
               // Matches the list's hold-to-lift, so letting go after lifting doesn't also open the session.
               onLongPress={() => {}}
               delayLongPress={LIFT_HOLD_MS}
               accessibilityRole="button"
               accessibilityLabel={`${s.name}, kit: ${names.length ? names.join(', ') : 'empty'}`}
-              accessibilityHint="Opens the kit to choose what's in it."
+              accessibilityHint="Opens the kit."
               {...rowActions([
-                ...(names.length
-                  ? [{ name: 'play', label: 'Play', run: () => router.push({ pathname: '/session/[id]', params: { id: s.id } }) }]
-                  : []),
-                { name: 'duplicate', label: 'Duplicate', run: () => createSession(`${s.name} Copy`, s.deckIds, s.dicePages) },
+                { name: 'duplicate', label: 'Duplicate', run: () => createSession(`${s.name} Copy`, s.deckIds, s.tools, s.order) },
                 { name: 'delete', label: 'Delete', run: () => confirmDeleteSession(s.id, s.name) },
               ])}>
               <View style={{ flex: 1 }}>
@@ -568,12 +570,7 @@ export default function HomeScreen() {
                   {names.length ? names.join(' · ') : 'Empty'}
                 </Text>
               </View>
-              <Button
-                label="Play"
-                variant="primary"
-                disabled={names.length === 0}
-                onPress={() => router.push({ pathname: '/session/[id]', params: { id: s.id } })}
-              />
+              <Button label="Play" variant="primary" onPress={() => router.push({ pathname: '/session/[id]', params: { id: s.id } })} />
             </Pressable>
     );
     return lifted ? (
@@ -582,7 +579,7 @@ export default function HomeScreen() {
       <SwipeRow
         {...swipe(`session:${s.id}`, () => confirmDeleteSession(s.id, s.name), () => {
           closeRows();
-          createSession(`${s.name} Copy`, s.deckIds, s.dicePages);
+          createSession(`${s.name} Copy`, s.deckIds, s.tools, s.order);
           haptics.success();
         })}>
         {sessionRow}
@@ -740,7 +737,12 @@ export default function HomeScreen() {
           <TourSpot id="home.newDeck" style={{ flex: 1 }}>
             <Button label="+ Deck" variant="primary" onPress={newDeck} />
           </TourSpot>
-          <Button label="+ Kit" onPress={() => router.push('/session/edit')} style={{ flex: 1 }} />
+          <Button
+            label="+ Kit"
+            // A new kit opens on its blank page, to be filled right there.
+            onPress={() => router.push({ pathname: '/session/[id]', params: { id: createSession(`Kit ${sessions.length + 1}`, []).id, fresh: '1' } })}
+            style={{ flex: 1 }}
+          />
           <Button label="+ Table" onPress={() => router.push('/sandbox/new')} style={{ flex: 1 }} />
         </View>
       </View>

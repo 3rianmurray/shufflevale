@@ -214,21 +214,43 @@ export interface KitDie {
 }
 
 /** A page of dice in a kit. */
-export interface DicePage {
+export interface DiceTool {
   id: string;
+  kind: 'dice';
   dice: KitDie[];
 }
 
+export interface KitCounter {
+  id: string;
+  name: string;
+  value: number;
+}
+
+/** A kit's page that isn't a deck: one tool to a page. */
+export type KitTool =
+  | DiceTool
+  /** 1 heads, 2 tails. */
+  | { id: string; kind: 'coin'; value: number }
+  /** Where the arrow points (degrees clockwise from up). */
+  | { id: string; kind: 'spinner'; value: number }
+  | { id: string; kind: 'counters'; counters: KitCounter[] }
+  /** A countdown of `seconds`: running till `endsAt` (ms), or paused with `left` seconds; neither, not started. */
+  | { id: string; kind: 'timer'; seconds: number; endsAt?: number; left?: number }
+  /** `rounds[r][p]` is player p's score in round r. */
+  | { id: string; kind: 'score'; players: string[]; rounds: number[][] };
+
+export type KitToolKind = KitTool['kind'];
+
 /**
  * A kit (called a session in the code): the things a game needs, one to a page, swiped between while playing.
- * Its decks come first, then its dice pages.
  */
 export interface Session {
   id: string;
   name: string;
-  /** In the order they appear when swiping. */
   deckIds: string[];
-  dicePages?: DicePage[];
+  tools?: KitTool[];
+  /** The pages' order: deck and tool ids (see `pageOrder` in lib/kit, which fills any gaps). */
+  order?: string[];
   createdAt: number;
   updatedAt: number;
 }
