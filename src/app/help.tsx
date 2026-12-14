@@ -40,7 +40,7 @@ const TIPS: { title: string; tips: [string, string][] }[] = [
       ['Swipe sideways', 'In a kit, move between its pages.'],
       ['The + tab', 'Add a deck, dice, a timer and more to a kit.'],
       ['Hold a tab', 'Drag it to move its page, or let go to remove it.'],
-      ['Tap a die', 'On a kit’s dice page, hold it so rolling leaves it.'],
+      ['Tap dice', 'On a kit’s dice page, pick them, then roll or remove just those.'],
       ['Hold a card', 'See it full size: the top of the discard pile, or the deck’s back.'],
     ],
   },

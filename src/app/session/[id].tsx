@@ -310,6 +310,7 @@ export default function SessionScreen() {
                   active={i === current}
                   onControls={setControls}
                   onOpenMenu={() => setMenu({ kind: 'kit' })}
+                  onTouching={onTouchingCard}
                 />
               ) : (
                 <DeckTable deckId={page.id} sessionId={session.id} active={i === current} onControls={setControls} onTouchingCard={onTouchingCard} />

@@ -20,6 +20,8 @@ export interface ToolProps<K extends KitTool['kind']> {
   tool: Extract<KitTool, { kind: K }>;
   change: (next: Extract<KitTool, { kind: K }>) => void;
   set: (next: Extract<KitTool, { kind: K }>) => void;
+  /** Told while a finger's on something that can be dragged, so a swipe then doesn't turn the page. */
+  onTouching: (touching: boolean) => void;
 }
 
 /** A kit's page with a tool on it: draws the tool, and gives the top bar its undo and menu while it's on screen. */
@@ -29,9 +31,11 @@ export function ToolPage({
   active,
   onControls,
   onOpenMenu,
+  onTouching,
 }: {
   tool: KitTool;
   onChange: (tool: KitTool) => void;
+  onTouching: (touching: boolean) => void;
   /** Whether it's the page on screen: only that one reports to the top bar. */
   active: boolean;
   onControls: (controls: TableControls) => void;
@@ -69,7 +73,7 @@ export function ToolPage({
     });
   }, [active, canUndo, onControls]);
 
-  const shared = { change, set: onChange };
+  const shared = { change, set: onChange, onTouching };
   let body: ReactNode;
   if (tool.kind === 'dice') body = <DicePage tool={tool} {...shared} />;
   else if (tool.kind === 'coin') body = <CoinPage tool={tool} {...shared} />;

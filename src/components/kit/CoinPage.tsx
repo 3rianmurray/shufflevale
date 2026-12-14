@@ -12,9 +12,9 @@ import { Text } from '../Text';
 import { parts } from './parts';
 import type { ToolProps } from './ToolPage';
 
-/** How long a toss takes, and how many times the coin turns over in it. */
-const TOSS_MS = 1100;
-const TURNS = 4;
+/** How long a toss takes (it lands as its sound does), and how many times the coin turns over in it. */
+const TOSS_MS = 700;
+const TURNS = 3;
 /** The coin's radius at most: its size in the hand, not the screen's. */
 const BIGGEST = 90;
 /** How much of its face shows lying flat: it's seen from a little above, so its edge shows too. */

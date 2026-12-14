@@ -13,14 +13,15 @@ import {
   pageOrder,
   parseTime,
   pauseTimer,
-  removeDie,
+  removeSelected,
   rollKit,
+  scatter,
   scoreTotals,
   setScore,
   setTimer,
   startTimer,
   timeLeft,
-  toggleHold,
+  toggleSelect,
 } from './kit.ts';
 import type { DiceTool, KitTool } from './types';
 
@@ -66,21 +67,33 @@ test('a new dice page has two six-sided dice', () => {
   assert.deepEqual(page.dice.map((d) => d.sides), [6, 6]);
 });
 
-test('held dice are not rolled, and are the last to be taken away', () => {
-  let page = addDie(newDicePage(), 'big', 20);
-  page = toggleHold(page, 'big');
-  const rolled = rollKit(page, () => 0);
-  assert.deepEqual(rolled.dice.map((d) => d.value), [1, 1, 20]);
-  assert.equal(diceTotal(rolled), 22);
-  assert.deepEqual(removeDie(rolled).dice.map((d) => d.sides), [6, 20]);
+test('picked dice are the ones rolled, or removed; none picked rolls them all', () => {
+  const page = addDie(newDicePage(), 'big', 20);
+  assert.deepEqual(rollKit(page, () => 0).dice.map((d) => d.value), [1, 1, 1]);
+  const picked = toggleSelect(page, 'big');
+  const rolled = rollKit(picked, () => 0);
+  assert.deepEqual(rolled.dice.map((d) => d.value), [6, 6, 1]);
+  assert.equal(diceTotal(rolled), 13);
+  assert.deepEqual(removeSelected(picked).dice.map((d) => d.sides), [6, 6]);
+});
+
+test('thrown dice come to rest inside the area, clear of each other', () => {
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const spots = scatter(8, [{ x: 180, y: 210 }], 360, 420, 60, random);
+  assert.equal(spots.length, 8);
+  for (const [i, a] of spots.entries()) {
+    assert.ok(a.x >= 30 && a.x <= 330 && a.y >= 30 && a.y <= 390);
+    for (const b of [...spots.slice(i + 1), { x: 180, y: 210 }]) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 60);
+  }
 });
 
 test('a page holds only so many dice, and can be emptied', () => {
   let page = newDicePage();
   for (let i = 0; i < 40; i++) page = addDie(page, newId(), 6);
   assert.equal(page.dice.length, MAX_KIT_DICE);
-  for (let i = 0; i < 40; i++) page = removeDie(page);
-  assert.equal(page.dice.length, 0);
+  for (const d of page.dice) page = toggleSelect(page, d.id);
+  assert.equal(removeSelected(page).dice.length, 0);
 });
 
 test('dice lie within their area, without overlapping', () => {

@@ -209,8 +209,11 @@ export interface KitDie {
   /** The face it last landed on, and how it lies (degrees clockwise). */
   value: number;
   angle: number;
-  /** Held: rolling leaves it as it is. */
-  held?: boolean;
+  /** Picked out: then Roll throws only those picked, and Remove takes them away. */
+  selected?: boolean;
+  /** Where it's been left or landed, as shares of the page's dice area across and down (none: its grid spot). */
+  x?: number;
+  y?: number;
 }
 
 /** A page of dice in a kit. */
@@ -218,6 +221,8 @@ export interface DiceTool {
   id: string;
   kind: 'dice';
   dice: KitDie[];
+  /** Kept in even rows, rather than lying where they land or are dragged. */
+  grid?: boolean;
 }
 
 export interface KitCounter {
