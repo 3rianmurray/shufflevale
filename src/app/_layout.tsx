@@ -66,7 +66,6 @@ export default function RootLayout() {
             name="session/[id]"
             options={{ headerShown: false, gestureEnabled: false }}
           />
-          <Stack.Screen name="session/edit" options={{ title: 'Kit' }} />
           <Stack.Screen name="sandbox/new" options={{ title: 'New Table' }} />
           {/* On iPad, Help and About are each a window in the middle of the screen; on iPhone, their own screens. */}
           <Stack.Screen

@@ -1,6 +1,46 @@
-// The dice on a kit's dice page: adding, removing, holding and rolling them, and where they lie on the screen.
+// A kit's pages: their order, and what each tool (dice, counters, score sheet, timer...) does.
 import { rollDie } from './sandbox.ts';
-import type { DicePage, KitDie } from './types';
+import type { DiceTool, KitDie, KitTool, KitToolKind } from './types';
+
+/** What each tool's called, on its tab and where it's chosen. */
+export const TOOL_NAMES: Record<KitToolKind, string> = { dice: 'Dice', coin: 'Coin', spinner: 'Spinner', counters: 'Counters', score: 'Score', timer: 'Timer' };
+
+/** A new tool page. `newId` names it (and anything on it). */
+export function newTool(kind: KitToolKind, newId: () => string): KitTool {
+  const id = newId();
+  switch (kind) {
+    case 'dice':
+      return { id, kind, dice: [newDie(newId(), 6), newDie(newId(), 6)] };
+    case 'coin':
+      return { id, kind, value: 1 };
+    case 'spinner':
+      return { id, kind, value: 0 };
+    case 'counters':
+      return { id, kind, counters: [{ id: newId(), name: 'Counter 1', value: 0 }] };
+    case 'score':
+      return { id, kind, players: ['Player 1', 'Player 2'], rounds: [[0, 0]] };
+    case 'timer':
+      return { id, kind, seconds: 60 };
+  }
+}
+
+/**
+ * A kit's pages in order, by id: those in `order` as they're listed, then any it doesn't list (its decks, then its
+ * tools), and none it no longer has.
+ */
+export function pageOrder(kit: { deckIds: string[]; tools?: { id: string }[]; order?: string[] }): string[] {
+  const all = [...kit.deckIds, ...(kit.tools ?? []).map((t) => t.id)];
+  return [...new Set([...(kit.order ?? []).filter((id) => all.includes(id)), ...all])];
+}
+
+/** The page at `from` moved to `to`. */
+export function movePage(order: string[], from: number, to: number): string[] {
+  if (from === to || from < 0 || to < 0 || from >= order.length || to >= order.length) return order;
+  const rest = order.filter((_, i) => i !== from);
+  return [...rest.slice(0, to), order[from], ...rest.slice(to)];
+}
+
+// ---- Dice ----
 
 /** The kinds of die a dice page offers. */
 export const KIT_DIE_SIDES = [4, 6, 8, 10, 12, 20];
@@ -9,18 +49,13 @@ export const MAX_KIT_DICE = 20;
 
 const newDie = (id: string, sides: number): KitDie => ({ id, sides, value: sides, angle: 0 });
 
-/** A new dice page: two six-sided dice. `newId` names it and its dice. */
-export function newDicePage(newId: () => string): DicePage {
-  return { id: newId(), dice: [newDie(newId(), 6), newDie(newId(), 6)] };
-}
-
-export function addDie(page: DicePage, id: string, sides: number): DicePage {
+export function addDie(page: DiceTool, id: string, sides: number): DiceTool {
   if (page.dice.length >= MAX_KIT_DICE) return page;
   return { ...page, dice: [...page.dice, newDie(id, sides)] };
 }
 
 /** Takes away the last die that isn't held (the last one, if all are). */
-export function removeDie(page: DicePage): DicePage {
+export function removeDie(page: DiceTool): DiceTool {
   if (!page.dice.length) return page;
   let at = page.dice.length - 1;
   while (at > 0 && page.dice[at].held) at--;
@@ -28,19 +63,19 @@ export function removeDie(page: DicePage): DicePage {
   return { ...page, dice: page.dice.filter((_, i) => i !== at) };
 }
 
-export function toggleHold(page: DicePage, id: string): DicePage {
+export function toggleHold(page: DiceTool, id: string): DiceTool {
   return { ...page, dice: page.dice.map((d) => (d.id === id ? { ...d, held: !d.held } : d)) };
 }
 
 /** Rolls every die that isn't held. */
-export function rollKit(page: DicePage, random: () => number = Math.random): DicePage {
+export function rollKit(page: DiceTool, random: () => number = Math.random): DiceTool {
   return {
     ...page,
     dice: page.dice.map((d) => (d.held ? d : { ...d, value: rollDie(d.sides, random), angle: Math.round(random() * 360) % 360 })),
   };
 }
 
-export const diceTotal = (page: DicePage) => page.dice.reduce((sum, d) => sum + d.value, 0);
+export const diceTotal = (page: DiceTool) => page.dice.reduce((sum, d) => sum + d.value, 0);
 
 /**
  * Where `count` dice lie in an area `width` × `height`: each die's middle, and its size, as big as they can be
@@ -66,3 +101,35 @@ export function diceGrid(count: number, width: number, height: number, biggest =
   });
   return { size, at };
 }
+
+// ---- Counters ----
+
+export const MAX_COUNTERS = 8;
+
+// ---- Score sheet ----
+
+export const MAX_PLAYERS = 6;
+type Score = Extract<KitTool, { kind: 'score' }>;
+
+export const scoreTotals = (s: Score) => s.players.map((_, p) => s.rounds.reduce((sum, r) => sum + (r[p] ?? 0), 0));
+export const addPlayer = (s: Score): Score =>
+  s.players.length >= MAX_PLAYERS ? s : { ...s, players: [...s.players, `Player ${s.players.length + 1}`], rounds: s.rounds.map((r) => [...r, 0]) };
+export const removePlayer = (s: Score): Score =>
+  s.players.length <= 1 ? s : { ...s, players: s.players.slice(0, -1), rounds: s.rounds.map((r) => r.slice(0, -1)) };
+export const addRound = (s: Score): Score => ({ ...s, rounds: [...s.rounds, s.players.map(() => 0)] });
+export const removeRound = (s: Score): Score => (s.rounds.length <= 1 ? s : { ...s, rounds: s.rounds.slice(0, -1) });
+export const setScore = (s: Score, round: number, player: number, value: number): Score => ({
+  ...s,
+  rounds: s.rounds.map((r, i) => (i === round ? r.map((v, p) => (p === player ? value : v)) : r)),
+});
+
+// ---- Timer ----
+
+type TimerTool = Extract<KitTool, { kind: 'timer' }>;
+
+/** Seconds still to go. */
+export const timeLeft = (t: TimerTool, now: number) => (t.endsAt !== undefined ? Math.max(0, (t.endsAt - now) / 1000) : (t.left ?? t.seconds));
+export const startTimer = (t: TimerTool, now: number): TimerTool => ({ id: t.id, kind: 'timer', seconds: t.seconds, endsAt: now + (timeLeft(t, now) || t.seconds) * 1000 });
+export const pauseTimer = (t: TimerTool, now: number): TimerTool => ({ id: t.id, kind: 'timer', seconds: t.seconds, left: timeLeft(t, now) });
+/** Back to the start, set to `seconds` (10 seconds to 99 minutes). */
+export const setTimer = (t: TimerTool, seconds: number): TimerTool => ({ id: t.id, kind: 'timer', seconds: Math.min(99 * 60, Math.max(10, seconds)) });
