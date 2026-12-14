@@ -1543,6 +1543,15 @@ export function layerFlat(t: SandboxTable, id: string, to: 'back' | 'down' | 'up
 /** Takes a piece off the table. */
 export const removePiece = (t: SandboxTable, id: string): SandboxTable => ({ ...t, pieces: (t.pieces ?? []).filter((p) => p.id !== id) });
 
+/**
+ * The table as if brand new: no cards (on it, in hands or in the trash), no pieces, nothing locked. What it's called,
+ * how it looks and its settings stay, and so does its save point.
+ */
+export function clearTable(t: SandboxTable): SandboxTable {
+  const { pieces: _p, trash: _t, lockedGroups: _l, ...rest } = t;
+  return { ...rest, stacks: [], hands: t.hands.map(() => []) };
+}
+
 /** A die's roll: any of its faces, each as likely. */
 export const rollDie = (sides: number, random: () => number = Math.random) => 1 + Math.min(sides - 1, Math.floor(random() * sides));
 

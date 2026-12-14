@@ -116,6 +116,7 @@ import {
   scaleOf,
   piecesInShape,
   removePiece,
+  clearTable,
   throwDice,
   setPiece,
   stackTargetAt,
@@ -4116,8 +4117,20 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           {
             label: 'Clear the table',
             destructive: true,
-            // Everything into the trash, so it can be put back (or gathered up again).
-            onPress: () => commit(trashCards({ ...table, stacks: [], hands: table.hands.map(() => []) }, [...table.stacks.flatMap((s) => s.cards), ...table.hands.flat()])),
+            opensModal: true,
+            // Everything off it, as if brand new (one undo puts it all back).
+            onPress: () =>
+              Alert.alert('Clear the table?', undefined, [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Clear',
+                  style: 'destructive',
+                  onPress: () => {
+                    const now = latest.get();
+                    if (now.table) now.commit(clearTable(now.table));
+                  },
+                },
+              ]),
           },
         ],
       };

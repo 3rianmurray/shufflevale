@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { addPiece, movePiece, newPiece, pieceAt, piecesInShape, removePiece, rollDie, setPiece, newSandbox, PIECE_SIZE, THROW_MAX, THROW_MIN, throwDice, separateDice, movePieces, gridDice, DICE_SPACE, toggleTimer, parseTimerText, timerText, zoneAt, spotAt, zoneGripAt, resizeZone, ZONE_MIN, putInBag, drawFromBag, emptyBag, tableCardCount, prune, bagItems, itemKey, reorderBag, shuffleBag, allAlike, bagTakes, endSupply, raiseArt, artLevel, layerFlat, keepArtLevels, copyItems, pasteItems, clipCards, fitZone, trackSize, trackSpaceAt, pieceSizeOf, playground, keepCards, upgradeTable, fitSpots, settleStacks, zoneCellAt, labelAt, addScore, scoreColumns, scoreSize, scoreSpotAt, setScorePlayers, setScore, SCORE_PAD, SCORE_HEAD, SCORE_ROW, scoreWindow, resizeScore, faceCount, withFace, inDrawOrder, gridItems, pasteCopies, groupItems, ungroupItems, withGroups, groupMembers, groupBoxes, liesOver, lockGroups, staysPut, moveStacks, centerOnTable, TABLE_W, TABLE_H } from './sandbox.ts';
+import { addPiece, clearTable, movePiece, newPiece, pieceAt, piecesInShape, removePiece, rollDie, setPiece, newSandbox, PIECE_SIZE, THROW_MAX, THROW_MIN, throwDice, separateDice, movePieces, gridDice, DICE_SPACE, toggleTimer, parseTimerText, timerText, zoneAt, spotAt, zoneGripAt, resizeZone, ZONE_MIN, putInBag, drawFromBag, emptyBag, tableCardCount, prune, bagItems, itemKey, reorderBag, shuffleBag, allAlike, bagTakes, endSupply, raiseArt, artLevel, layerFlat, keepArtLevels, copyItems, pasteItems, clipCards, fitZone, trackSize, trackSpaceAt, pieceSizeOf, playground, keepCards, upgradeTable, fitSpots, settleStacks, zoneCellAt, labelAt, addScore, scoreColumns, scoreSize, scoreSpotAt, setScorePlayers, setScore, SCORE_PAD, SCORE_HEAD, SCORE_ROW, scoreWindow, resizeScore, faceCount, withFace, inDrawOrder, gridItems, pasteCopies, groupItems, ungroupItems, withGroups, groupMembers, groupBoxes, liesOver, lockGroups, staysPut, moveStacks, centerOnTable, TABLE_W, TABLE_H } from './sandbox.ts';
 import type { TablePiece } from './sandbox.ts';
 
 test('dice are drawn (and found) the one further down and right in front; other pieces keep their places', () => {
@@ -11,6 +11,32 @@ test('dice are drawn (and found) the one further down and right in front; other 
   assert.deepEqual(inDrawOrder(t.pieces!).map((p) => p.id), ['high', 'c', 'low']);
   // Where the two overlap, the lower one's under the finger, though it was put down first.
   assert.equal(pieceAt(t, 490, 530)!.piece.id, 'low');
+});
+
+test('clearing the table leaves it as if brand new, but keeps its name, look, settings and save point', () => {
+  const card = { iid: 'i', deckId: 'd', cardId: 'c', faceUp: true };
+  let t = addPiece(table(), newPiece('die', 'd', { x: 500, y: 500 }));
+  t = {
+    ...t,
+    name: 'Zombies',
+    background: 'walnut',
+    showGrid: true,
+    stacks: [{ id: 's', x: 1, y: 1, angle: 0, cards: [card] }],
+    hands: t.hands.map((h, i) => (i === 0 ? [card] : h)),
+    trash: [card],
+    lockedGroups: ['g'],
+    savePoint: { stacks: [], hands: [] },
+  } as typeof t;
+  const cleared = clearTable(t);
+  assert.deepEqual(cleared.stacks, []);
+  assert.ok(cleared.hands.every((h) => !h.length) && cleared.hands.length === t.hands.length);
+  assert.equal(cleared.pieces, undefined);
+  assert.equal(cleared.trash, undefined);
+  assert.equal(cleared.lockedGroups, undefined);
+  assert.equal(cleared.name, 'Zombies');
+  assert.equal(cleared.background, 'walnut');
+  assert.equal(cleared.showGrid, true);
+  assert.ok(cleared.savePoint);
 });
 
 test('a text label lies under what’s played with, even put down after it, and over a score pad', () => {
