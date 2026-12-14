@@ -209,6 +209,11 @@ export interface KitDie {
   /** The face it last landed on, and how it lies (degrees clockwise). */
   value: number;
   angle: number;
+  /** A color chosen for it (none: its kind's own). */
+  color?: string;
+  /** A d6's faces of the player's own, and each picture's color (as a table's custom die has). */
+  faces?: (string | null)[];
+  faceColors?: (string | null)[];
   /** Picked out: then Roll throws only those picked, and Remove takes them away. */
   selected?: boolean;
   /** Where it's been left or landed, as shares of the page's dice area across and down (none: its grid spot). */
