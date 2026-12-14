@@ -11,6 +11,13 @@
     "production": {
       "channel": "production",
       "autoIncrement": true
+    },
+    "test": {
+      "extends": "production",
+      "channel": "test",
+      "env": {
+        "SHUFFLEVALE_TEST": "1"
+      }
     }
   },
   "submit": {
