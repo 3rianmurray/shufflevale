@@ -1,4 +1,5 @@
-import { BlurMask, Canvas, Circle, Group, Path, RadialGradient, Skia, vec } from '@shopify/react-native-skia';
+import { BlurMask, Canvas, Circle, FilterMode, Group, Image as SkImage, MipmapMode, Skia, useImage } from '@shopify/react-native-skia';
+import type { SkImage as SkiaImage } from '@shopify/react-native-skia';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Easing, useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -22,8 +23,12 @@ const TILT = 0.88;
 /** How thick it is, for its radius, and how many slices draw that edge (alternating, as a milled edge does). */
 const THICK = 0.17;
 const SLICES = 16;
+/** The coin's art, the same as on a table. */
+const HEADS = require('../../../assets/pieces/coin-heads.png');
+const TAILS = require('../../../assets/pieces/coin-tails.png');
+const SMOOTH = { filter: FilterMode.Linear, mipmap: MipmapMode.Linear };
 
-/** A coin seen from a little above, with an edge and a raised rim, that tumbles through the air when flipped. */
+/** A coin seen from a little above, with a milled edge, that tumbles through the air when flipped. */
 export function CoinPage({ tool, change }: ToolProps<'coin'>) {
   const [area, setArea] = useState({ width: 0, height: 0 });
   const [flying, setFlying] = useState(false);
@@ -105,6 +110,8 @@ function Coin({
   turn: SharedValue<number>;
   toss: SharedValue<number>;
 }) {
+  const headsArt = useImage(HEADS);
+  const tailsArt = useImage(TAILS);
   // Where the middle of its face is (it rises as it's thrown), and how much of its face shows.
   const place = useDerivedValue(() => {
     const air = Math.sin(Math.PI * toss.value);
@@ -131,10 +138,10 @@ function Coin({
         ))}
         <Group transform={squash}>
           <Group opacity={heads}>
-            <Face r={r} emblem="star" />
+            <Face r={r} art={headsArt} />
           </Group>
           <Group opacity={tails}>
-            <Face r={r} emblem="crown" />
+            <Face r={r} art={tailsArt} />
           </Group>
         </Group>
       </Group>
@@ -149,76 +156,25 @@ function Slice({ i, r, turn, squash }: { i: number; r: number; turn: SharedValue
   return (
     <Group transform={down}>
       <Group transform={squash}>
-        <Circle cx={0} cy={0} r={r} color={i === SLICES ? '#5c410b' : i % 2 ? '#c6962b' : '#8f6716'} />
+        <Circle cx={0} cy={0} r={r} color={i === SLICES ? '#3f2e07' : i % 2 ? '#c9a133' : '#8f6716'} />
       </Group>
     </Group>
   );
 }
 
-/** A side of the coin, about (0, 0): a gold field inside a raised, beaded rim, its emblem struck into it. */
-function Face({ r, emblem }: { r: number; emblem: 'star' | 'crown' }) {
-  const shape = useMemo(() => {
-    const point = (x: number, y: number) => [x * r, y * r] as const;
-    const path = Skia.PathBuilder.Make();
-    const trace = (points: [number, number][]) => {
-      points.forEach(([x, y], i) => (i ? path.lineTo(...point(x, y)) : path.moveTo(...point(x, y))));
-      path.close();
-    };
-    if (emblem === 'star') {
-      trace(
-        Array.from({ length: 10 }, (_, i) => {
-          const a = -Math.PI / 2 + (i * Math.PI) / 5;
-          const reach = i % 2 ? 0.21 : 0.5;
-          return [Math.cos(a) * reach, Math.sin(a) * reach + 0.03];
-        }),
-      );
-    } else {
-      trace([
-        [-0.42, 0.22],
-        [-0.47, -0.28],
-        [-0.2, -0.04],
-        [0, -0.4],
-        [0.2, -0.04],
-        [0.47, -0.28],
-        [0.42, 0.22],
-      ]);
-      trace([
-        [-0.42, 0.29],
-        [0.42, 0.29],
-        [0.42, 0.4],
-        [-0.42, 0.4],
-      ]);
-    }
-    return path.build();
-  }, [r, emblem]);
-  const beads = Array.from({ length: 40 }, (_, i) => {
-    const a = (i * Math.PI) / 20;
-    return [Math.cos(a) * r * 0.74, Math.sin(a) * r * 0.74];
-  });
-  const press = r * 0.022;
+/** A side of the coin, about (0, 0): its art, cut just inside its rim so no pale fringe shows round it. */
+function Face({ r, art }: { r: number; art: SkiaImage | null }) {
+  const round = useMemo(() => Skia.PathBuilder.Make().addCircle(0, 0, r).build(), [r]);
+  const out = r * 1.02;
   return (
     <>
-      {/* The rim, lit from the top left, and the field inside it, a little sunk. */}
-      <Circle cx={0} cy={0} r={r}>
-        <RadialGradient c={vec(-r * 0.4, -r * 0.5)} r={r * 1.9} colors={['#fff0b0', '#dcae3c', '#946a14']} />
-      </Circle>
-      <Circle cx={0} cy={0} r={r * 0.84}>
-        <RadialGradient c={vec(r * 0.45, r * 0.55)} r={r * 1.8} colors={['#f6d77a', '#cf9f31', '#9a6f17']} />
-      </Circle>
-      <Circle cx={0} cy={0} r={r * 0.84} style="stroke" strokeWidth={r * 0.025} color="#7a560f" opacity={0.7} />
-      {beads.map(([x, y], i) => (
-        <Circle key={i} cx={x} cy={y} r={r * 0.028} color="#f8e093" />
-      ))}
-      {/* The emblem, raised: its shadow below right, its light edge above left. */}
-      <Group transform={[{ translateX: press }, { translateY: press }]}>
-        <Path path={shape} color="#6f4d0b" />
-      </Group>
-      <Group transform={[{ translateX: -press }, { translateY: -press }]}>
-        <Path path={shape} color="#fff1b8" />
-      </Group>
-      <Path path={shape}>
-        <RadialGradient c={vec(-r * 0.2, -r * 0.3)} r={r} colors={['#f3cf68', '#c39026']} />
-      </Path>
+      {/* Gold under it, for the moment before the art has loaded. */}
+      <Circle cx={0} cy={0} r={r * 0.99} color="#d9a92f" />
+      {art ? (
+        <Group clip={round}>
+          <SkImage image={art} x={-out} y={-out} width={out * 2} height={out * 2} fit="cover" sampling={SMOOTH} />
+        </Group>
+      ) : null}
     </>
   );
 }
