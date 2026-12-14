@@ -52,25 +52,55 @@ export function addDie(page: DiceTool, id: string, sides: number): DiceTool {
   return { ...page, dice: [...page.dice, newDie(id, sides)] };
 }
 
-/** Takes away the last die that isn't held (the last one, if all are). */
-export function removeDie(page: DiceTool): DiceTool {
-  if (!page.dice.length) return page;
-  let at = page.dice.length - 1;
-  while (at > 0 && page.dice[at].held) at--;
-  if (page.dice[at].held) at = page.dice.length - 1;
-  return { ...page, dice: page.dice.filter((_, i) => i !== at) };
+/** Takes away the picked-out dice. */
+export function removeSelected(page: DiceTool): DiceTool {
+  return { ...page, dice: page.dice.filter((d) => !d.selected) };
 }
 
-export function toggleHold(page: DiceTool, id: string): DiceTool {
-  return { ...page, dice: page.dice.map((d) => (d.id === id ? { ...d, held: !d.held } : d)) };
+export function toggleSelect(page: DiceTool, id: string): DiceTool {
+  return { ...page, dice: page.dice.map((d) => (d.id === id ? { ...d, selected: !d.selected } : d)) };
 }
 
-/** Rolls every die that isn't held. */
+/** The dice a roll throws: those picked out, or all of them when none are. */
+export function rollTargets(page: DiceTool): KitDie[] {
+  const picked = page.dice.filter((d) => d.selected);
+  return picked.length ? picked : page.dice;
+}
+
 export function rollKit(page: DiceTool, random: () => number = Math.random): DiceTool {
+  const thrown = new Set(rollTargets(page).map((d) => d.id));
   return {
     ...page,
-    dice: page.dice.map((d) => (d.held ? d : { ...d, value: rollDie(d.sides, random), angle: Math.round(random() * 360) % 360 })),
+    dice: page.dice.map((d) => (thrown.has(d.id) ? { ...d, value: rollDie(d.sides, random), angle: Math.round(random() * 360) % 360 } : d)),
   };
+}
+
+/**
+ * Somewhere for each of `count` dice of `size` to come to rest in an area `width` × `height`: each as far as can be
+ * found from the `others` lying there and from those placed before it.
+ */
+export function scatter(
+  count: number,
+  others: { x: number; y: number }[],
+  width: number,
+  height: number,
+  size: number,
+  random: () => number = Math.random,
+): { x: number; y: number }[] {
+  const taken = [...others];
+  const edge = size * 0.75;
+  return Array.from({ length: count }, () => {
+    let best = { x: width / 2, y: height / 2 };
+    let room = -1;
+    // A handful of throws of each; the first with room to spare, else the roomiest.
+    for (let i = 0; i < 60 && room < size * 1.35; i++) {
+      const spot = { x: edge + random() * Math.max(0, width - edge * 2), y: edge + random() * Math.max(0, height - edge * 2) };
+      const clear = Math.min(...taken.map((o) => Math.hypot(o.x - spot.x, o.y - spot.y)), Infinity);
+      if (clear > room) [best, room] = [spot, clear];
+    }
+    taken.push(best);
+    return best;
+  });
 }
 
 export const diceTotal = (page: DiceTool) => page.dice.reduce((sum, d) => sum + d.value, 0);
