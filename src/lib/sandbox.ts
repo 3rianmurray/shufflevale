@@ -259,6 +259,8 @@ export interface SandboxTable {
   camera?: Camera;
   /** The part of the table a ready-made layout lies in: the camera starts on it (and goes back to it on reset). */
   focus?: Area;
+  /** A save point: everything on it as it was then, to go back to. Kept on this phone only (not in files). */
+  savePoint?: Pick<SandboxTable, 'stacks' | 'hands' | 'pieces' | 'trash' | 'lockedGroups'>;
   /** The table it is (from a file): that table's own id where it was made, as a deck's `origin`. */
   origin?: string;
   createdAt: number;

@@ -238,7 +238,8 @@ export function packManifest(
     images,
     ...(tables.length
       ? {
-          tables: tables.map(({ id, createdAt: _c, updatedAt: _u, ...t }) => {
+          // (Not its save point: that's kept on this phone only.)
+          tables: tables.map(({ id, createdAt: _c, updatedAt: _u, savePoint: _s, ...t }) => {
             const own = { ...t, origin: t.origin ?? id };
             return t.pieces ? { ...own, pieces: t.pieces.map(packPiece) } : own;
           }),

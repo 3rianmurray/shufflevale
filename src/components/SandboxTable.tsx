@@ -207,7 +207,7 @@ import { NumberSlider } from './NumberSlider';
 import { ScaleControl } from './ScaleControl';
 import { RotationControl } from './RotationControl';
 import { CountStepper } from './CountStepper';
-import { CardView, prefersReducedMotion } from './CardView';
+import { CardView } from './CardView';
 import { CardZoom } from './CardZoom';
 import type { TableControls } from './TableTopBar';
 import { WoodRail } from './Tabletop';
@@ -4062,6 +4062,43 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         tiles: [],
         actions: [
           ...(clip ? [{ label: clipSize(clip) === 1 ? 'Paste' : `Paste ${clipSize(clip)} things`, onPress: () => pasteClip(true) }] : []),
+          {
+            label: 'Save this setup',
+            opensModal: !!table.savePoint,
+            onPress: () => {
+              const save = () => {
+                const { stacks, hands, pieces, trash, lockedGroups } = table;
+                updateSandbox({ ...table, savePoint: { stacks, hands, pieces, trash, lockedGroups } });
+                haptics.success();
+              };
+              if (!table.savePoint) return save();
+              Alert.alert('Replace your saved setup?', undefined, [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Replace', onPress: save },
+              ]);
+            },
+          },
+          ...(table.savePoint
+            ? [
+                {
+                  label: 'Go back to saved setup',
+                  opensModal: true,
+                  onPress: () =>
+                    Alert.alert('Go back to your saved setup?', undefined, [
+                      { text: 'Cancel', style: 'cancel' },
+                      {
+                        text: 'Go back',
+                        style: 'destructive' as const,
+                        onPress: () => {
+                          // (The table as it is by now; one undo puts it back.)
+                          const now = latest.get();
+                          if (now.table?.savePoint) now.commit({ ...now.table, ...now.table.savePoint });
+                        },
+                      },
+                    ]),
+                },
+              ]
+            : []),
           { label: 'Table theme…', onPress: () => setTimeout(() => setMenu({ kind: 'color' }), 250) },
           {
             label: 'Reset the view',
