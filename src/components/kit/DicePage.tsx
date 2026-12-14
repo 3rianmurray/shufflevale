@@ -13,11 +13,14 @@ import { DieMenu } from './DieMenu';
 import type { DieMenuState } from './DieMenu';
 import { parts } from './parts';
 import type { ToolProps } from './ToolPage';
+import type { DiceTool } from '../../lib/types';
 
 /** How far a finger goes on a die before it's dragging it rather than tapping it. */
 const DRAG_SLOP = 8;
 /** How long a finger rests on a die to open its menu. */
 const HOLD_MS = 420;
+/** Two taps on a die within this long of each other are a double tap. */
+const DOUBLE_MS = 300;
 
 /**
  * Dice: Roll throws them across the page (or in place, kept in a grid), and they can be dragged about. Tap dice to
@@ -45,15 +48,16 @@ export function DicePage({ tool, change, set, onTouching }: ToolProps<'dice'>) {
   });
   const share = (p: { x: number; y: number }) => ({ x: p.x / area.width, y: p.y / area.height });
 
-  const roll = () => {
-    const thrown = rollTargets(tool);
+  /** Rolls what's picked (or all), or just the die named, from the page as given. */
+  const roll = (from: DiceTool = tool, only?: string) => {
+    const thrown = rollTargets(from, only);
     if (!thrown.length || !size) return;
     playSound(thrown.length === 1 ? 'dieRoll' : 'diceRoll');
     haptics.deal();
     setTimeout(haptics.tick, 280);
     setTimeout(haptics.tick, 500);
     const ids = new Set(thrown.map((d) => d.id));
-    const next = rollKit(tool);
+    const next = rollKit(from, Math.random, only);
     // Loose dice land somewhere new, clear of those not thrown; in a grid they roll where they are.
     const stay = at.filter((_, i) => !ids.has(tool.dice[i].id));
     const lands = tool.grid ? null : scatter(thrown.length, stay, area.width, area.height, size);
@@ -103,6 +107,8 @@ export function DicePage({ tool, change, set, onTouching }: ToolProps<'dice'>) {
   // A finger on a die, followed with the same touch handling cards are dragged with: a tap picks it, a drag moves
   // it, and holding it still opens its menu.
   const finger = useRef({ x: 0, y: 0, moved: false, held: false });
+  /** The last die tapped, and when: a second tap on it soon after rolls it. */
+  const tapped = useRef({ id: '', at: 0 });
   const moveBy = (e: GestureResponderEvent) => ({ dx: e.nativeEvent.pageX - finger.current.x, dy: e.nativeEvent.pageY - finger.current.y });
   const letGo = () => {
     clearTimeout(holding.current);
@@ -141,6 +147,12 @@ export function DicePage({ tool, change, set, onTouching }: ToolProps<'dice'>) {
         letGo();
         if (finger.current.held) return;
         if (!finger.current.moved) {
+          // The first tap picks at once; a second puts the pick back as it was, and rolls that die.
+          if (tapped.current.id === d.id && Date.now() - tapped.current.at < DOUBLE_MS) {
+            tapped.current = { id: '', at: 0 };
+            return roll(toggleSelect(tool, d.id), d.id);
+          }
+          tapped.current = { id: d.id, at: Date.now() };
           haptics.tick();
           return set(toggleSelect(tool, d.id));
         }
@@ -230,7 +242,7 @@ export function DicePage({ tool, change, set, onTouching }: ToolProps<'dice'>) {
             }}
           />
           <Button label={tool.grid ? 'Grid ✓' : 'Grid'} style={parts.grow} onPress={toggleGrid} />
-          <Button label={picked ? `Roll ${picked}` : 'Roll'} variant="primary" disabled={!tool.dice.length} style={parts.grow} onPress={roll} />
+          <Button label={picked ? `Roll ${picked}` : 'Roll'} variant="primary" disabled={!tool.dice.length} style={parts.grow} onPress={() => roll()} />
         </View>
       </View>
     </>
