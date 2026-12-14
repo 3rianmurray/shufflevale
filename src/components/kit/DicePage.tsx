@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import type { GestureResponderEvent } from 'react-native';
 
@@ -9,11 +9,15 @@ import { playSound } from '../../lib/sounds';
 import { Button } from '../Button';
 import { Dice3DContext, TablePieceView } from '../TablePieceView';
 import { Text } from '../Text';
+import { DieMenu } from './DieMenu';
+import type { DieMenuState } from './DieMenu';
 import { parts } from './parts';
 import type { ToolProps } from './ToolPage';
 
 /** How far a finger goes on a die before it's dragging it rather than tapping it. */
 const DRAG_SLOP = 8;
+/** How long a finger rests on a die to open its menu. */
+const HOLD_MS = 420;
 
 /**
  * Dice: Roll throws them across the page (or in place, kept in a grid), and they can be dragged about. Tap dice to
@@ -91,10 +95,17 @@ export function DicePage({ tool, change, set, onTouching }: ToolProps<'dice'>) {
     change({ ...tool, grid: false, dice: tool.dice.map((d, i) => ({ ...d, ...share(at[i]) })) });
   };
 
-  // A finger on a die, followed with the same touch handling cards are dragged with: a tap picks it, a drag moves it.
-  const finger = useRef({ x: 0, y: 0, moved: false });
+  /** The die being held: its color and faces (see DieMenu). */
+  const [menu, setMenu] = useState<DieMenuState>(null);
+  const holding = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(holding.current), []);
+
+  // A finger on a die, followed with the same touch handling cards are dragged with: a tap picks it, a drag moves
+  // it, and holding it still opens its menu.
+  const finger = useRef({ x: 0, y: 0, moved: false, held: false });
   const moveBy = (e: GestureResponderEvent) => ({ dx: e.nativeEvent.pageX - finger.current.x, dy: e.nativeEvent.pageY - finger.current.y });
   const letGo = () => {
+    clearTimeout(holding.current);
     setDrag(null);
     onTouching(false);
   };
@@ -105,13 +116,22 @@ export function DicePage({ tool, change, set, onTouching }: ToolProps<'dice'>) {
       // Kept once taken (in a grid, where nothing's dragged, a swipe across a die may turn the page).
       onResponderTerminationRequest: () => !!tool.grid,
       onResponderGrant: (e: GestureResponderEvent) => {
-        finger.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, moved: false };
+        finger.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, moved: false, held: false };
         if (!tool.grid) onTouching(true);
+        clearTimeout(holding.current);
+        holding.current = setTimeout(() => {
+          finger.current.held = true;
+          haptics.lift();
+          onTouching(false);
+          setMenu({ id: d.id, view: 'color' });
+        }, HOLD_MS);
       },
       onResponderMove: (e: GestureResponderEvent) => {
+        if (finger.current.held) return;
         const { dx, dy } = moveBy(e);
         if (!finger.current.moved) {
           if (Math.hypot(dx, dy) < DRAG_SLOP) return;
+          clearTimeout(holding.current);
           finger.current.moved = true;
           if (!tool.grid) haptics.lift();
         }
@@ -119,6 +139,7 @@ export function DicePage({ tool, change, set, onTouching }: ToolProps<'dice'>) {
       },
       onResponderRelease: (e: GestureResponderEvent) => {
         letGo();
+        if (finger.current.held) return;
         if (!finger.current.moved) {
           haptics.tick();
           return set(toggleSelect(tool, d.id));
@@ -158,7 +179,7 @@ export function DicePage({ tool, change, set, onTouching }: ToolProps<'dice'>) {
             return (
               <TablePieceView
                 key={d.id}
-                piece={{ id: d.id, kind: 'die', sides: d.sides, value: d.value, angle: d.angle, x: at[i].x, y: at[i].y, scale: size / 60 }}
+                piece={{ id: d.id, kind: 'die', sides: d.sides, value: d.value, angle: d.angle, color: d.color, faces: d.faces, faceColors: d.faceColors, x: at[i].x, y: at[i].y, scale: size / 60 }}
                 at={held ? { x: at[i].x + held.dx, y: at[i].y + held.dy } : undefined}
                 lifted={!!held}
                 layer={held ? 1 : 0}
@@ -177,15 +198,19 @@ export function DicePage({ tool, change, set, onTouching }: ToolProps<'dice'>) {
               accessible
               accessibilityRole="button"
               accessibilityLabel={`d${d.sides} showing ${d.value}${d.selected ? ', picked' : ''}`}
-              accessibilityActions={[{ name: 'activate' }]}
-              onAccessibilityAction={() => set(toggleSelect(tool, d.id))}
+              accessibilityActions={[{ name: 'activate' }, { name: 'longpress', label: 'Color' }]}
+              onAccessibilityAction={(e) => {
+                if (e.nativeEvent.actionName === 'longpress') setMenu({ id: d.id, view: 'color' });
+                else set(toggleSelect(tool, d.id));
+              }}
               style={{ position: 'absolute', left: at[i].x - size / 2, top: at[i].y - size / 2, width: size, height: size }}
             />
           ) : null,
         )}
       </View>
 
-      <Text style={parts.hint}>{picked ? `${picked} picked` : 'Tap dice to pick them'}</Text>
+      <DieMenu tool={tool} change={change} menu={menu} setMenu={setMenu} />
+      <Text style={parts.hint}>{picked ? `${picked} picked` : 'Tap to pick, hold for color'}</Text>
       <View style={parts.controls}>
         {[KIT_DIE_SIDES.slice(0, 3), KIT_DIE_SIDES.slice(3)].map((row, i) => (
           <View key={i} style={parts.row}>
