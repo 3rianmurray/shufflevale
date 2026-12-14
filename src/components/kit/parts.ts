@@ -10,6 +10,8 @@ export const parts = StyleSheet.create({
   grow: { flex: 1 },
   wide: { flex: 2 },
   big: { color: colors.text, fontSize: 28, fontWeight: '700', textAlign: 'center' },
+  // Room above and below the dice total, clear of the tabs and the dice.
+  total: { marginTop: 16, marginBottom: 12 },
   hint: { color: colors.textMuted, fontSize: 13, textAlign: 'center' },
   area: { flex: 1 },
   middle: { flex: 1, alignItems: 'center', justifyContent: 'center' },

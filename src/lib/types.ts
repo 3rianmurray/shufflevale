@@ -231,8 +231,6 @@ export type KitTool =
   | DiceTool
   /** 1 heads, 2 tails. */
   | { id: string; kind: 'coin'; value: number }
-  /** Where the arrow points (degrees clockwise from up). */
-  | { id: string; kind: 'spinner'; value: number }
   | { id: string; kind: 'counters'; counters: KitCounter[] }
   /** A countdown of `seconds`: running till `endsAt` (ms), or paused with `left` seconds; neither, not started. */
   | { id: string; kind: 'timer'; seconds: number; endsAt?: number; left?: number }

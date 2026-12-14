@@ -23,6 +23,8 @@ export function ScorePage({ tool, change }: ToolProps<'score'>) {
   };
   return (
     <>
+      {/* The sheet sits in the middle of the page, growing both ways as rounds are added. */}
+      <View style={styles.middle}>
       <View style={[parts.panel, styles.sheet]}>
         <View style={styles.line}>
           <Text style={styles.corner}> </Text>
@@ -67,6 +69,7 @@ export function ScorePage({ tool, change }: ToolProps<'score'>) {
           ))}
         </View>
       </View>
+      </View>
       <View style={parts.controls}>
         <View style={parts.row}>
           <Button label="− Player" style={parts.grow} disabled={tool.players.length <= 1} onPress={() => change(removePlayer(tool))} />
@@ -82,7 +85,8 @@ export function ScorePage({ tool, change }: ToolProps<'score'>) {
 }
 
 const styles = StyleSheet.create({
-  sheet: { flexShrink: 1, width: '100%', maxWidth: 640, alignSelf: 'center', marginBottom: 'auto', paddingVertical: 6, paddingHorizontal: 8 },
+  middle: { flex: 1, justifyContent: 'center', paddingVertical: 16 },
+  sheet: { flexShrink: 1, width: '100%', maxWidth: 640, alignSelf: 'center', paddingVertical: 6, paddingHorizontal: 8 },
   rounds: { flexGrow: 0, flexShrink: 1 },
   line: { flexDirection: 'row', alignItems: 'center' },
   corner: { width: 28, color: colors.textMuted, textAlign: 'center' },

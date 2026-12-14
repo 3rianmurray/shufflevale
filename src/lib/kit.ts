@@ -3,7 +3,7 @@ import { rollDie } from './sandbox.ts';
 import type { DiceTool, KitDie, KitTool, KitToolKind } from './types';
 
 /** What each tool's called, on its tab and where it's chosen. */
-export const TOOL_NAMES: Record<KitToolKind, string> = { dice: 'Dice', coin: 'Coin', spinner: 'Spinner', counters: 'Counters', score: 'Score', timer: 'Timer' };
+export const TOOL_NAMES: Record<KitToolKind, string> = { dice: 'Dice', coin: 'Coin', counters: 'Counters', score: 'Score', timer: 'Timer' };
 
 /** A new tool page. `newId` names it (and anything on it). */
 export function newTool(kind: KitToolKind, newId: () => string): KitTool {
@@ -13,8 +13,6 @@ export function newTool(kind: KitToolKind, newId: () => string): KitTool {
       return { id, kind, dice: [newDie(newId(), 6), newDie(newId(), 6)] };
     case 'coin':
       return { id, kind, value: 1 };
-    case 'spinner':
-      return { id, kind, value: 0 };
     case 'counters':
       return { id, kind, counters: [{ id: newId(), name: 'Counter 1', value: 0 }] };
     case 'score':
@@ -131,5 +129,12 @@ type TimerTool = Extract<KitTool, { kind: 'timer' }>;
 export const timeLeft = (t: TimerTool, now: number) => (t.endsAt !== undefined ? Math.max(0, (t.endsAt - now) / 1000) : (t.left ?? t.seconds));
 export const startTimer = (t: TimerTool, now: number): TimerTool => ({ id: t.id, kind: 'timer', seconds: t.seconds, endsAt: now + (timeLeft(t, now) || t.seconds) * 1000 });
 export const pauseTimer = (t: TimerTool, now: number): TimerTool => ({ id: t.id, kind: 'timer', seconds: t.seconds, left: timeLeft(t, now) });
-/** Back to the start, set to `seconds` (10 seconds to 99 minutes). */
-export const setTimer = (t: TimerTool, seconds: number): TimerTool => ({ id: t.id, kind: 'timer', seconds: Math.min(99 * 60, Math.max(10, seconds)) });
+/** Back to the start, set to `seconds` (1 second to 999 minutes). */
+export const setTimer = (t: TimerTool, seconds: number): TimerTool => ({ id: t.id, kind: 'timer', seconds: Math.min(999 * 60, Math.max(1, seconds)) });
+
+/** A typed time in seconds: "2:30" is minutes and seconds (":45" too), a number alone is minutes. Else none. */
+export function parseTime(text: string): number | null {
+  const found = /^\s*(\d{0,3})(?:[:.](\d{1,2}))?\s*$/.exec(text);
+  if (!found || (!found[1] && !found[2])) return null;
+  return Number(found[1] || 0) * 60 + Number(found[2] ?? 0) || null;
+}

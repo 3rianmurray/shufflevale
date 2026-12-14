@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Alert, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import * as haptics from '../../lib/haptics';
-import { pauseTimer, setTimer, startTimer, timeLeft } from '../../lib/kit';
+import { parseTime, pauseTimer, setTimer, startTimer, timeLeft } from '../../lib/kit';
+import { askName } from '../../lib/names';
 import { timerText } from '../../lib/sandbox';
 import { playSound } from '../../lib/sounds';
 import { colors } from '../../theme';
@@ -54,12 +55,27 @@ export function TimerPage({ tool, set }: ToolProps<'timer'>) {
     set(setTimer(tool, tool.seconds + secs));
   };
 
+  /** Typing an exact time, which starts it over. */
+  const type = () => {
+    const done = (text?: string) => {
+      const secs = parseTime(text ?? '');
+      if (secs !== null) set(setTimer(tool, secs));
+    };
+    const title = 'Set time (min:sec)';
+    // (A number pad, with its colon, on iOS.)
+    if (Platform.OS === 'ios') Alert.prompt(title, undefined, done, 'plain-text', timerText(tool.seconds), 'numbers-and-punctuation');
+    else askName(title, timerText(tool.seconds), done);
+  };
+
   return (
     <>
       <View style={parts.middle}>
-        <Text allowFontScaling={false} style={[styles.time, left === 0 && { color: colors.accent }]} accessibilityLiveRegion="polite">
-          {timerText(left)}
-        </Text>
+        <Pressable onPress={type} accessibilityRole="button" accessibilityLabel={`${timerText(left)}, set the time`}>
+          <Text allowFontScaling={false} style={[styles.time, left === 0 && { color: colors.accent }]} accessibilityLiveRegion="polite">
+            {timerText(left)}
+          </Text>
+        </Pressable>
+        <Text style={parts.hint}>Tap the time to set it</Text>
       </View>
       <View style={parts.controls}>
         <View style={parts.row}>

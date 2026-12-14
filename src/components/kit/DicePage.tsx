@@ -32,12 +32,17 @@ export function DicePage({ tool, change }: ToolProps<'dice'>) {
   };
 
   // Bigger dice where there's room for them (an iPad).
-  const { size, at } = diceGrid(tool.dice.length, area.width, area.height, area.width > 600 ? 200 : 130);
+  // Kept in from the edges, however many there are.
+  const wide = area.width > 600;
+  const margin = wide ? 56 : 24;
+  const grid = diceGrid(tool.dice.length, area.width - margin * 2, area.height - margin * 2, wide ? 180 : 120);
+  const size = grid.size;
+  const at = grid.at.map((p) => ({ x: p.x + margin, y: p.y + margin }));
   const full = tool.dice.length >= MAX_KIT_DICE;
 
   return (
     <>
-      <Text style={parts.big} accessibilityLiveRegion="polite">
+      <Text style={[parts.big, parts.total]} accessibilityLiveRegion="polite">
         {tool.dice.length ? `Total ${diceTotal(tool)}` : 'No dice'}
       </Text>
       <View style={parts.area} onLayout={(e) => setArea({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>

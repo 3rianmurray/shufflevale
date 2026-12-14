@@ -559,7 +559,7 @@ export default function HomeScreen() {
     const names = pageOrder(s).flatMap((p) => {
       if (s.deckIds.includes(p)) return getDeck(p)?.name ?? [];
       const tool = s.tools?.find((t) => t.id === p);
-      return tool ? TOOL_NAMES[tool.kind] : [];
+      return (tool && TOOL_NAMES[tool.kind]) ?? [];
     });
     const sessionRow = (
             <Pressable

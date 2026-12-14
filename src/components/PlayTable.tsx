@@ -53,6 +53,9 @@ type Sheet =
   /** Several cards (top first) let go on an empty table spot, asking how to put them down. */
   | { kind: 'place'; iids: string[]; spot: Spot; faceUp: boolean; insert?: boolean };
 
+/** The picture a card is showing, the way up it is (a plain back has none). */
+const pictureShowing = (deck: Deck, card: Card | undefined, faceUp: boolean) => (faceUp ? card?.image : (card?.back ?? deck.backImage));
+
 /** Distance a finger must travel before a press turns into a drag. */
 const DRAG_SLOP = 8;
 /** Holding a card this long without moving counts as a long press. */
@@ -2125,7 +2128,7 @@ function Table({
         stack: { cards: g.slice().reverse(), w: tableCardWidth, h: cellH },
       },
       <>
-        <PileDepth deck={deck} width={tableCardWidth} count={left} lean={spotLean(spot)}>
+        <PileDepth deck={deck} width={tableCardWidth} count={left} lean={spotLean(spot)} top={shown && pictureShowing(deck, cardsById.get(shown.cardId), shown.faceUp)}>
           {shown ? (
             <View key={shown.iid} style={landingOn(shown.iid) && styles.hiddenCard}>
               <CardView deck={deck} card={cardsById.get(shown.cardId)} faceUp={shown.faceUp} width={tableCardWidth} />
@@ -2521,7 +2524,13 @@ function Table({
   const deckPile = (
     <>
       <View style={[styles.pileSlot, matSpot, highlight('deck')]}>
-        <PileDepth deck={deck} width={pileWidth} count={deckShowing} lean={pileLean('deck')} height={deckHeight}>
+        <PileDepth
+          deck={deck}
+          width={pileWidth}
+          count={deckShowing}
+          lean={pileLean('deck')}
+          height={deckHeight}
+          top={deckTop && pictureShowing(deck, cardsById.get(deckTop.cardId), deckTop.faceUp)}>
           {deckTop ? (
             draggable(
               deckTop,
@@ -2573,7 +2582,12 @@ function Table({
   const discardPile = (
     <>
       <View style={[styles.pileSlot, matSpot, highlight('discard')]}>
-        <PileDepth deck={deck} width={pileWidth} count={discardCount} lean={pileLean('discard')}>
+        <PileDepth
+          deck={deck}
+          width={pileWidth}
+          count={discardCount}
+          lean={pileLean('discard')}
+          top={discardShowing && pictureShowing(deck, cardsById.get(discardShowing.cardId), discardShowing.faceUp)}>
           {topDiscard ? (
             draggable(
               topDiscard,
@@ -3320,7 +3334,7 @@ function StackTurn({
         style={{
           transform: turnOver(t, 1.08),
         }}>
-        <PileDepth deck={deck} width={width} count={turn.count} lean={turn.lean}>
+        <PileDepth deck={deck} width={width} count={turn.count} lean={turn.lean} top={pictureShowing(deck, cards.get(turn.to.cardId), turn.to.faceUp)}>
           {/* Both tops are there from the start (the new one hidden), so the new one's picture is ready when it
               shows; swapping props on one card would make it do a flip of its own. */}
           <View>

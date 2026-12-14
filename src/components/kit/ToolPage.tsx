@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as haptics from '../../lib/haptics';
 import type { KitTool } from '../../lib/types';
 import type { TableControls } from '../TableTopBar';
-import { CoinPage, SpinnerPage } from './CoinSpinner';
+import { CoinPage } from './CoinPage';
 import { CounterPage } from './CounterPage';
 import { DicePage } from './DicePage';
 import { ScorePage } from './ScorePage';
@@ -73,7 +73,6 @@ export function ToolPage({
   let body: ReactNode;
   if (tool.kind === 'dice') body = <DicePage tool={tool} {...shared} />;
   else if (tool.kind === 'coin') body = <CoinPage tool={tool} {...shared} />;
-  else if (tool.kind === 'spinner') body = <SpinnerPage tool={tool} {...shared} />;
   else if (tool.kind === 'counters') body = <CounterPage tool={tool} {...shared} />;
   else if (tool.kind === 'score') body = <ScorePage tool={tool} {...shared} />;
   else body = <TimerPage tool={tool} {...shared} />;
