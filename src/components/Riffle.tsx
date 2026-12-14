@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
 
 import * as haptics from '../lib/haptics';
+import { isSeeThrough } from '../lib/storage';
 import { cardRadius, cardRatio } from '../lib/types';
 import type { Deck } from '../lib/types';
 import { colors } from '../theme';
@@ -114,14 +115,17 @@ export function Riffle({
                 ],
               },
             ]}>
-            {/* Its shadow, just while it's off the table (behind the card, so only the shadow shows). */}
-            <Animated.View
-              style={[
-                styles.shadow,
-                { width, height: width / ratio, borderRadius: cardRadius(deck, width) },
-                { opacity: t.interpolate({ inputRange, outputRange: [0, 1, 1, 0, 0] }) },
-              ]}
-            />
+            {/* Its shadow, just while it's off the table (behind the card, so only the shadow shows). Not for a
+                see-through back, which the slab casting it would show round. */}
+            {isSeeThrough(deck.backImage) ? null : (
+              <Animated.View
+                style={[
+                  styles.shadow,
+                  { width, height: width / ratio, borderRadius: cardRadius(deck, width) },
+                  { opacity: t.interpolate({ inputRange, outputRange: [0, 1, 1, 0, 0] }) },
+                ]}
+              />
+            )}
             <CardView deck={deck} faceUp={false} width={width} flat onReady={() => setReady((r) => r + 1)} />
           </Animated.View>
         );

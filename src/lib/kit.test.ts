@@ -11,6 +11,7 @@ import {
   movePage,
   newTool,
   pageOrder,
+  parseTime,
   pauseTimer,
   removeDie,
   rollKit,
@@ -41,7 +42,11 @@ test('a timer counts down, pauses and starts again', () => {
   timer = pauseTimer(timer, 11000);
   assert.equal(timeLeft(timer, 99000), 50);
   assert.equal(timeLeft(startTimer(timer, 100000), 110000), 40);
-  assert.equal(timeLeft(setTimer(timer, 1), 0), 10);
+  assert.equal(timeLeft(setTimer(timer, 0), 0), 1);
+});
+
+test('a typed time is minutes and seconds, or minutes alone', () => {
+  assert.deepEqual(['2:30', ':45', '5', '1.05', '', 'soon', '0'].map(parseTime), [150, 45, 300, 65, null, null, null]);
 });
 
 test('pages keep their order, with new ones after and gone ones dropped', () => {

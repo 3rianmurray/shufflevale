@@ -111,7 +111,8 @@ export default function SessionScreen() {
     const deck = session?.deckIds.includes(pageId) ? getDeck(pageId) : undefined;
     if (deck) return [{ id: pageId, name: deck.name }];
     const tool = tools.find((t) => t.id === pageId);
-    return tool ? [{ id: pageId, name: TOOL_NAMES[tool.kind], tool }] : [];
+    // (A kind of tool that's been taken away, the spinner, is left out.)
+    return tool && TOOL_NAMES[tool.kind] ? [{ id: pageId, name: TOOL_NAMES[tool.kind], tool }] : [];
   });
   // Several of one tool are numbered, as they come.
   const tabs = pages.map((p) => {
@@ -347,7 +348,6 @@ export default function SessionScreen() {
                 },
                 toolTile('dice', 'die.face.5', 'casino'),
                 toolTile('coin', 'circle.circle', 'paid'),
-                toolTile('spinner', 'arrow.triangle.2.circlepath', 'refresh'),
                 toolTile('counters', 'plusminus', 'exposure'),
                 toolTile('score', 'list.number', 'format_list_numbered'),
                 toolTile('timer', 'timer', 'timer'),
