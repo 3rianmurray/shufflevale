@@ -34,10 +34,11 @@ const TIPS: { title: string; tips: [string, string][] }[] = [
     ],
   },
   {
-    title: 'Playing a deck or session',
+    title: 'Playing a deck or kit',
     tips: [
       ['Drag the top card', 'Onto the discard pile to turn it over, or onto the trash can to take it out of the game.'],
-      ['Swipe sideways', 'In a session, move between its decks.'],
+      ['Swipe sideways', 'In a kit, move between its decks and dice.'],
+      ['Tap a die', 'On a kit’s dice page, hold it so rolling leaves it.'],
       ['Hold a card', 'See it full size: the top of the discard pile, or the deck’s back.'],
     ],
   },
