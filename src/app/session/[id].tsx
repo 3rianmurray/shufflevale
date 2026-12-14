@@ -19,6 +19,7 @@ import { TabletopSurface } from '../../components/Tabletop';
 import { Text } from '../../components/Text';
 import * as haptics from '../../lib/haptics';
 import { useDecks } from '../../lib/DecksContext';
+import { buildRows } from '../../lib/groups';
 import { newId } from '../../lib/id';
 import { movePage, newTool, pageOrder, TOOL_NAMES } from '../../lib/kit';
 import { askName } from '../../lib/names';
@@ -37,7 +38,7 @@ type Menu = { kind: 'add' } | { kind: 'decks' } | { kind: 'page'; id: string } |
  */
 export default function SessionScreen() {
   const { id, fresh } = useLocalSearchParams<{ id: string; fresh?: string }>();
-  const { decks: allDecks, getSession, getDeck, updateSession, deleteSession } = useDecks();
+  const { decks: allDecks, groups, getSession, getDeck, updateSession, deleteSession } = useDecks();
   const { width } = useWindowDimensions();
   // The pages' pager: kept in a box (not a ref) so the swipe, made once, can move it too.
   const [pager] = useState(() => {
@@ -53,6 +54,8 @@ export default function SessionScreen() {
   /** The page on screen's name, menu and undo, for the top bar. */
   const [controls, setControls] = useState<TableControls | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
+  /** The groups tapped open in the list of decks to add (all start closed). */
+  const [openGroups, setOpenGroups] = useState<string[]>([]);
 
   /** A finger is on a card (the deck on screen says so as it lands): a swipe then is the card's, not the pager's. */
   const touchingCard = useSharedValue(false);
@@ -216,9 +219,34 @@ export default function SessionScreen() {
 
   const spare = allDecks.filter((d) => !session.deckIds.includes(d.id));
   const menuPage = menu?.kind === 'page' ? pages.findIndex((p) => p.id === menu.id) : -1;
+  /** The decks not in the kit yet, in the home screen's order and groups (groups with none to add left out). */
+  const deckChoices = () => {
+    const list: SheetAction[] = [];
+    let afterGroup = false;
+    for (const row of buildRows(spare, groups.map((g) => ({ ...g, collapsed: !openGroups.includes(g.id) })))) {
+      if (row.kind === 'group') {
+        const g = groups.find((x) => x.id === row.id);
+        const count = spare.filter((d) => d.groupId === row.id).length;
+        if (!g || !count) continue;
+        const open = openGroups.includes(g.id);
+        list.push({ label: g.name, folder: { open, count }, onPress: () => setOpenGroups((all) => (open ? all.filter((x) => x !== g.id) : [...all, g.id])) });
+      } else if (row.kind === 'end') {
+        // After a group: a little space before the loose decks after it.
+        const last = list[list.length - 1];
+        afterGroup = !!last && (!!last.folder || !!last.inFolder);
+      } else {
+        const d = spare.find((x) => x.id === row.id);
+        if (!d) continue;
+        const inGroup = !!d.groupId && groups.some((g) => g.id === d.groupId);
+        list.push({ label: d.name, inFolder: inGroup, groupStart: afterGroup && !inGroup, onPress: () => add({ deckIds: [...session.deckIds, d.id] }, d.id) });
+        afterGroup = false;
+      }
+    }
+    return list;
+  };
   const actions: SheetAction[] =
     menu?.kind === 'decks'
-      ? spare.map((d) => ({ label: d.name, onPress: () => add({ deckIds: [...session.deckIds, d.id] }, d.id) }))
+      ? deckChoices()
       : menu?.kind === 'page' && menuPage >= 0
         ? [
             ...(menuPage > 0 ? [{ label: 'Move left', onPress: () => move(menuPage, menuPage - 1) }] : []),
@@ -312,7 +340,10 @@ export default function SessionScreen() {
                   icon: { ios: 'rectangle.portrait.on.rectangle.portrait', android: 'style', web: 'style' },
                   disabled: spare.length === 0,
                   keepsOpen: true,
-                  onPress: () => setMenu({ kind: 'decks' }),
+                  onPress: () => {
+                    setOpenGroups([]);
+                    setMenu({ kind: 'decks' });
+                  },
                 },
                 toolTile('dice', 'die.face.5', 'casino'),
                 toolTile('coin', 'circle.circle', 'paid'),
