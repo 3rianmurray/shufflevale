@@ -68,8 +68,9 @@ export function DicePage({ tool, change, set, onTouching }: ToolProps<'dice'>) {
         tool.dice.flatMap((d, i) => {
           if (!ids.has(d.id)) return [];
           const to = spots.get(d.id);
-          // How far it travels to where it lands: a loose die sets off from where it was.
-          const from = to ? { dx: to.x - at[i].x, dy: to.y - at[i].y } : { dx: (Math.random() - 0.5) * 140, dy: 60 + Math.random() * 80 };
+          // How far it travels to where it lands: a loose die sets off from where it was; one in a grid tumbles
+          // where it is, going nowhere.
+          const from = to ? { dx: to.x - at[i].x, dy: to.y - at[i].y } : { dx: 0, dy: 0 };
           return [[d.id, { key: (all[d.id]?.key ?? 0) + 1, ...from }]];
         }),
       ),
