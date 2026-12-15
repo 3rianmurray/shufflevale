@@ -1,7 +1,7 @@
 // The coin, drawn the same on a table and on a kit's coin page: thick, with a milled edge, turning over as it's
 // tossed and rocking on its rim as it lands.
-import { Circle, Group, Image as SkImage, Skia } from '@shopify/react-native-skia';
-import type { Matrix4, SamplingOptions, SkImage as SkiaImage, Transforms3d } from '@shopify/react-native-skia';
+import { Circle, Group, Image as SkImage, Path, Skia } from '@shopify/react-native-skia';
+import type { Matrix4, SamplingOptions, SkImage as SkiaImage, SkPath, Transforms3d } from '@shopify/react-native-skia';
 import { useLayoutEffect, useMemo, useState } from 'react';
 import { Easing, makeMutable, useDerivedValue, withDelay, withSequence, withTiming } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
@@ -16,9 +16,13 @@ const SETTLE_MS = 460;
 const ROCK = 0.34;
 /** How much of its face shows lying flat: it's seen from a little above, so its edge shows too. */
 export const TILT = 0.88;
-/** How thick it is, for its radius, and how many slices draw that edge (alternating, as a milled edge does). */
+/**
+ * How thick it is, for its radius, and how many discs draw that edge, one under another: all one color, so they read
+ * as one solid rim, its milling the same notches on each, which line up into upright ridges.
+ */
 const THICK = 0.17;
-const SLICES = 16;
+const SLICES = 22;
+const RIDGES = 48;
 /**
  * The art's smoothing. Not by ready-made smaller copies of it (mipmaps): a face squashed as it turns was drawn from
  * one far too small, and went soft all through a toss.
@@ -122,10 +126,16 @@ export function CoinBody({
   const face = useDerivedValue<Transforms3d>(() => [{ translateX: cx }, { translateY: cy - rock.value * r * 0.25 }, { matrix: tip.value }]);
   const headsUp = useDerivedValue(() => (Math.cos(turn.value) >= 0 ? 1 : 0));
   const tailsUp = useDerivedValue(() => 1 - headsUp.value);
+  const ridges = useMemo(() => {
+    const path = Skia.PathBuilder.Make();
+    const at = r * 0.97;
+    for (let i = 0; i < RIDGES; i++) path.addArc({ x: -at, y: -at, width: at * 2, height: at * 2 }, (i * 360) / RIDGES, 180 / RIDGES);
+    return path.build();
+  }, [r]);
   return (
     <>
       {Array.from({ length: SLICES }, (_, i) => (
-        <Slice key={i} i={SLICES - i} r={r} cx={cx} cy={cy} turn={turn} rock={rock} tip={tip} />
+        <Slice key={i} i={SLICES - i} r={r} cx={cx} cy={cy} turn={turn} rock={rock} tip={tip} ridges={ridges} />
       ))}
       <Group transform={face}>
         <Group transform={[{ rotate: (angle * Math.PI) / 180 }]}>
@@ -151,6 +161,7 @@ function Slice({
   turn,
   rock,
   tip,
+  ridges,
 }: {
   i: number;
   r: number;
@@ -159,6 +170,7 @@ function Slice({
   turn: SharedValue<number>;
   rock: SharedValue<number>;
   tip: SharedValue<Matrix4>;
+  ridges: SkPath;
 }) {
   // More of the edge shows the more it's turned on its side.
   const place = useDerivedValue<Transforms3d>(() => {
@@ -167,7 +179,9 @@ function Slice({
   });
   return (
     <Group transform={place}>
-      <Circle cx={0} cy={0} r={r} color={i === SLICES ? '#3f2e07' : i % 2 ? '#c9a133' : '#8f6716'} />
+      {/* (The lowest a shade darker: the line of its far side.) */}
+      <Circle cx={0} cy={0} r={r} color={i === SLICES ? '#6b4c0e' : '#c29429'} />
+      {i === SLICES ? null : <Path path={ridges} color="#94691a" style="stroke" strokeWidth={r * 0.06} />}
     </Group>
   );
 }
@@ -175,7 +189,8 @@ function Slice({
 /** A side of the coin, about (0, 0): its art, cut just inside its rim so no pale fringe shows round it. */
 function Face({ r, face: { art, own } }: { r: number; face: CoinFace }) {
   const round = useMemo(() => Skia.PathBuilder.Make().addCircle(0, 0, r).build(), [r]);
-  const out = own ? r : r * 1.02;
+  // (The art's own dark outline is cut off with it, and drawn again cleanly: cut through, it showed as dots.)
+  const out = own ? r : r * 1.045;
   return (
     <>
       {/* Gold under it, for the moment before the art has loaded. */}
@@ -186,6 +201,7 @@ function Face({ r, face: { art, own } }: { r: number; face: CoinFace }) {
         </Group>
       ) : null}
       {own ? <Circle cx={0} cy={0} r={r * 0.95} color="#c9a133" style="stroke" strokeWidth={r * 0.1} /> : null}
+      <Circle cx={0} cy={0} r={r * 0.99} color="#7a560f" style="stroke" strokeWidth={r * 0.022} />
     </>
   );
 }
