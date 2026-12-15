@@ -288,10 +288,8 @@ export default function SessionScreen() {
           disabled={!!shownControls?.busy}
           onPick={goTo}
           onMove={move}
-          onHold={(i) => {
-            haptics.tick();
-            setMenu({ kind: 'page', id: pages[i].id });
-          }}
+          onHold={(i) => setMenu({ kind: 'page', id: pages[i].id })}
+          onDragOn={() => setMenu(null)}
         />
       </View>
 

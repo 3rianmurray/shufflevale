@@ -19,8 +19,8 @@ const HOLD_MS = 300;
 const MOVED = 10;
 
 /**
- * A kit's tabs: tap one to go to its page, hold and drag it to move the page, hold and let go for its options.
- * The + at the end goes to the blank page, where a page is added.
+ * A kit's tabs: tap one to go to its page; hold one and its options open as it lifts, and dragging it on (the options
+ * put away) moves the page. The + at the end goes to the blank page, where a page is added.
  */
 export function KitTabs({
   pages,
@@ -29,6 +29,7 @@ export function KitTabs({
   onPick,
   onMove,
   onHold,
+  onDragOn,
 }: {
   pages: { id: string; name: string }[];
   /** The page on screen (`pages.length` for the blank one). */
@@ -36,7 +37,10 @@ export function KitTabs({
   disabled: boolean;
   onPick: (i: number) => void;
   onMove: (from: number, to: number) => void;
+  /** A tab held (as it lifts): its options. */
   onHold: (i: number) => void;
+  /** The held tab dragged on, to move it: its options put away. */
+  onDragOn: () => void;
 }) {
   const { width, fontScale } = useWindowDimensions();
   // Sized from the text size setting, so changing it re-fits the row.
@@ -44,6 +48,8 @@ export function KitTabs({
   const scroll = useRef<ScrollView>(null);
   const [layouts, setLayouts] = useState<Record<number, { x: number; w: number }>>({});
   const [drag, setDrag] = useState<{ from: number; dx: number } | null>(null);
+  /** The held tab has been dragged on (its options put away). Kept in a box (not a ref), read only by the gesture. */
+  const [held] = useState(() => ({ dragged: false }));
 
   // Keep the current page's tab centered, so swiping to a page far along the row doesn't leave its tab off screen.
   const shown = layouts[current];
@@ -93,11 +99,18 @@ export function KitTabs({
           .onStart(() => {
             haptics.lift();
             setDrag({ from: i, dx: 0 });
+            held.dragged = false;
+            onHold(i);
           })
-          .onUpdate((e) => setDrag({ from: i, dx: e.translationX }))
+          .onUpdate((e) => {
+            setDrag({ from: i, dx: e.translationX });
+            if (!held.dragged && Math.abs(e.translationX) >= MOVED) {
+              held.dragged = true;
+              onDragOn();
+            }
+          })
           .onEnd((e, ok) => {
-            if (!ok) return;
-            if (Math.abs(e.translationX) < MOVED) return onHold(i);
+            if (!ok || Math.abs(e.translationX) < MOVED) return;
             const place = landing(i, e.translationX);
             if (place !== i) {
               haptics.drop();
