@@ -41,7 +41,8 @@ import { thicknessOf, tokenOutline, tokenShapeOf } from '../lib/tokenShapes';
 import type { TokenShape } from '../lib/tokenShapes';
 import { colors } from '../theme';
 import { prefersReducedMotion } from './CardView';
-import { COIN_HEADS, COIN_TAILS, CoinBody, useCoinMotion } from './coin';
+import { COIN_HEADS, COIN_MS, COIN_TAILS, CoinBody, useCoinMotion } from './coin';
+import type { CoinFace, CoinMotion } from './coin';
 
 /** How long a die tumbles when rolled; and how often its face changes as it starts, slowing as it settles. */
 export const ROLL_MS = 820;
@@ -1117,8 +1118,24 @@ function Coin({
   const OS = useContext(OversampleContext);
   // Only once it's where it lands (as a die waits: see Die).
   const landed = !rollFrom?.to || (rollFrom.to.x === piece.x && rollFrom.to.y === piece.y);
-  const motion = useCoinMotion(piece.value, rollKey, landed, rollFrom);
-  const { time, dx, dy } = motion;
+  const motion = useCoinMotion(piece.value, rollKey, landed, rollFrom, COIN_LEAD);
+  const { dx, dy, key, tossed } = motion;
+  // A toss is drawn on a canvas of its own, big enough for all of it, and redrawn each frame at full sharpness
+  // (stretching the resting coin's drawing as it rose left it soft). The resting one is left where it set off from
+  // for a moment, till the other has drawn, so there's no blink.
+  const [up, setUp] = useState(0);
+  const [down, setDown] = useState(0);
+  const tossing = tossed && down !== key;
+  const lifted = tossing && up === key;
+  useEffect(() => {
+    if (!tossed) return;
+    const off = setTimeout(() => setUp(key), COIN_LEAD);
+    const done = setTimeout(() => setDown(key), COIN_LEAD + COIN_MS + 30);
+    return () => {
+      clearTimeout(off);
+      clearTimeout(done);
+    };
+  }, [key, tossed]);
   const art = artFrame(size, size, OS);
   const c = art.at([0.5, 0.5]);
   const r = art.len(0.49);
@@ -1130,34 +1147,88 @@ function Coin({
   const ownTails = useImage(owns && piece.faces?.[1] ? imageUri(piece.faces[1]) : null);
   const heads = owns && piece.faces?.[0] ? { art: ownHeads, own: true } : { art: goldHeads };
   const tails = owns && piece.faces?.[1] ? { art: ownTails, own: true } : { art: goldTails };
-  // Carried across to where it lands, up off the table and back, coming a little closer at the top.
-  const tossStyle = useAnimatedStyle(() => {
-    const left = (1 - time.value) ** 3;
-    const air = Math.sin(Math.PI * time.value);
-    return { transform: [{ translateX: -dx * left }, { translateY: -dy * left - air * size * 0.75 }, { scale: 1 + air * 0.18 }] };
-  });
-  // Its shadow stays on the table, drawing in under it while it's up.
-  const shadowStyle = useAnimatedStyle(() => {
-    const left = (1 - time.value) ** 3;
-    return { transform: [{ translateX: -dx * left }, { translateY: -dy * left }, { scale: 1 - Math.sin(Math.PI * time.value) * 0.35 }] };
-  });
   return (
     <>
-      <Reanimated.View style={[StyleSheet.absoluteFill, shadowStyle]}>
+      <View style={[StyleSheet.absoluteFill, { opacity: lifted ? 0 : 1, transform: tossing && !lifted ? [{ translateX: -dx }, { translateY: -dy }] : [] }]}>
         <Canvas style={art.style}>
           <Circle cx={c[0]} cy={c[1]} r={r} color="#000">
             {pieceShadow(OS)}
           </Circle>
-        </Canvas>
-      </Reanimated.View>
-      <Reanimated.View style={[StyleSheet.absoluteFill, tossStyle]}>
-        <Canvas style={art.style}>
           <CoinBody r={r} cx={c[0]} cy={c[1]} motion={motion} heads={heads} tails={tails} angle={angle} ring={selected ? { color: colors.accent, width: 3 * OS } : undefined} />
         </Canvas>
-      </Reanimated.View>
+      </View>
+      {tossing ? <TossedCoin key={key} size={size} motion={motion} heads={heads} tails={tails} angle={angle} selected={selected} /> : null}
     </>
   );
 }
+
+/** How long before a tossed coin leaves the table (while the canvas it flies on is drawn). */
+const COIN_LEAD = 40;
+
+/**
+ * A coin in the air: one canvas over everywhere it goes (from where it set off, up, to where it lands), at its own
+ * size in the piece's view, so the coin is drawn afresh at each size rather than a drawing of it stretched.
+ */
+function TossedCoin({
+  size,
+  motion,
+  heads,
+  tails,
+  angle,
+  selected,
+}: {
+  size: number;
+  motion: CoinMotion;
+  heads: CoinFace;
+  tails: CoinFace;
+  angle: number;
+  selected: boolean;
+}) {
+  const { time, dx, dy } = motion;
+  const rise = size * 0.75;
+  const room = size * 0.75 + SHADOW_ROOM;
+  // In the piece's own measure: where the canvas lies, and how big.
+  const x0 = size / 2 - Math.max(dx, 0) - room;
+  const y0 = size / 2 - Math.max(dy, 0) - rise - room;
+  const w = Math.abs(dx) + room * 2;
+  const h = Math.abs(dy) + rise + room * 2;
+  // Drawn finer than a resting piece (the table's often zoomed well in on it), within what the phone can draw.
+  const os = Math.max(1, Math.min(TOSS_OVERSAMPLE, MAX_CANVAS / Math.max(w, h)));
+  const rest = [(size / 2 - x0) * os, (size / 2 - y0) * os] as const;
+  const r = 0.49 * size * os;
+  // Carried across to where it lands, up off the table and back, coming a little closer at the top.
+  const flight = useDerivedValue(() => {
+    const left = (1 - time.value) ** 3;
+    const air = Math.sin(Math.PI * time.value);
+    return [
+      { translateX: rest[0] - dx * left * os },
+      { translateY: rest[1] - (dy * left + air * rise) * os },
+      { scale: 1 + air * 0.18 },
+      { translateX: -rest[0] },
+      { translateY: -rest[1] },
+    ];
+  });
+  // Its shadow stays on the table, drawing in under it while it's up.
+  const shadow = useDerivedValue(() => {
+    const left = (1 - time.value) ** 3;
+    return [{ translateX: rest[0] - dx * left * os }, { translateY: rest[1] - dy * left * os }, { scale: 1 - Math.sin(Math.PI * time.value) * 0.35 }];
+  });
+  return (
+    <Canvas style={{ position: 'absolute', width: w * os, height: h * os, left: x0 - (w * os - w) / 2, top: y0 - (h * os - h) / 2, transform: [{ scale: 1 / os }] }}>
+      <Group transform={shadow}>
+        <Circle cx={0} cy={0} r={r} color="#000">
+          {pieceShadow(os)}
+        </Circle>
+      </Group>
+      <Group transform={flight}>
+        <CoinBody r={r} cx={rest[0]} cy={rest[1]} motion={motion} heads={heads} tails={tails} angle={angle} ring={selected ? { color: colors.accent, width: 3 * os } : undefined} />
+      </Group>
+    </Canvas>
+  );
+}
+
+/** How much bigger than it lies a tossed coin's canvas is drawn (see OVERSAMPLE). */
+const TOSS_OVERSAMPLE = 4.5;
 
 /** Words on the table: in its color, with a soft shadow so they read on any cloth. */
 function TextLabel({ piece, color, selected, k }: { piece: TablePiece; color: string; selected: boolean; k: number }) {

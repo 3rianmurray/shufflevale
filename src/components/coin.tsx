@@ -39,14 +39,20 @@ export interface CoinMotion {
   /** How far the toss carries it, from where it set off to where it lands. */
   dx: number;
   dy: number;
+  /** Which toss this is, and whether it is one (not just a change of side). */
+  key: number;
+  tossed: boolean;
 }
+
+/** How long a coin's toss and settling take together. */
+export const COIN_MS = TOSS_MS + SETTLE_MS;
 
 /**
  * The motion of a coin showing `value`: a new `rollKey` tosses it (once `ready`, say when the table has it where it
  * lands); any other change of side (an undo) just turns it over. Each starts with values of its own, already at the
  * start, so no frame shows it as it'll end.
  */
-export function useCoinMotion(value: number, rollKey: number, ready = true, drift?: { dx: number; dy: number }): CoinMotion {
+export function useCoinMotion(value: number, rollKey: number, ready = true, drift?: { dx: number; dy: number }, lead = 0): CoinMotion {
   const make = (key: number, from: number, to: number, tossed: boolean) => ({
     key,
     from,
@@ -66,11 +72,11 @@ export function useCoinMotion(value: number, rollKey: number, ready = true, drif
     if (!motion.tossed) return;
     // Whole turns, and half of one more if it lands the other way up.
     const end = turned(motion.from) + TURNS * 2 * Math.PI + (motion.from === motion.value ? 0 : Math.PI);
-    motion.turn.set(withTiming(end, { duration: TOSS_MS, easing: Easing.out(Easing.quad) }));
-    motion.time.set(withTiming(1, { duration: TOSS_MS, easing: Easing.linear }));
+    motion.turn.set(withDelay(lead, withTiming(end, { duration: TOSS_MS, easing: Easing.out(Easing.quad) })));
+    motion.time.set(withDelay(lead, withTiming(1, { duration: TOSS_MS, easing: Easing.linear })));
     // Lying still till it lands, then tipped, and rocking round its rim till it lies flat.
-    motion.settle.set(withDelay(TOSS_MS, withSequence(withTiming(0, { duration: 0 }), withTiming(1, { duration: SETTLE_MS, easing: Easing.linear }))));
-  }, [motion]);
+    motion.settle.set(withDelay(lead + TOSS_MS, withSequence(withTiming(0, { duration: 0 }), withTiming(1, { duration: SETTLE_MS, easing: Easing.linear }))));
+  }, [motion, lead]);
   return motion;
 }
 
