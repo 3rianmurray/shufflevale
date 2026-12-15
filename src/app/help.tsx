@@ -61,7 +61,7 @@ const TIPS: { title: string; tips: [string, string][] }[] = [
       ['Drag a stack', 'Takes its top card. Hold it a moment first to move the whole stack.'],
       ['Tap a card', 'Picks it out. Tap it again for its options.'],
       ['Double-tap a card', 'Flips it (a locked one, the camera zooms onto instead). Flipped onto a stack facing the same way, it joins it.'],
-      ['Second finger, while carrying', 'Tap other cards to pick them up too, tap the flip button to turn them over, or twist to turn them.'],
+      ['Second finger, while carrying', 'Tap other cards to pick them up too, tap empty table or the flip button to turn them over, or twist to turn them.'],
       ['Drag into a hand', 'Cards gather into a pile and slip into the hand when you let go.'],
       ['Searching a stack', 'Hold a card, then tap Close with another finger to take it out onto the table.'],
       ['Fold the hand away', 'Its cards turn face down while it’s folded, so the phone can be passed round.'],
