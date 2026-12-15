@@ -39,7 +39,7 @@ const TIPS: { title: string; tips: [string, string][] }[] = [
       ['Drag the top card', 'Onto the discard pile to turn it over, or onto the trash can to take it out of the game.'],
       ['Swipe sideways', 'In a kit, move between its pages.'],
       ['The + tab', 'Add a deck, dice, a timer and more to a kit.'],
-      ['Hold a tab', 'Drag it to move its page, or let go for its options, to move or remove it.'],
+      ['Hold a tab', 'Its options open, to move or remove its page. Or keep holding and drag it to move the page there.'],
       ['Tap dice', 'On a kit’s dice page, pick them, then roll or remove just those. Double-tap one to roll it. Tap the empty space to let them go.'],
       ['Drag a die', 'On a kit’s dice page, puts it anywhere (unless Grid is on).'],
       ['Hold a die', 'On a kit’s dice page, change its color, or give a d6 your own faces (Pro).'],
