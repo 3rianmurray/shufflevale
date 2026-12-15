@@ -51,6 +51,9 @@ import {
   toScreen,
   toTable,
   turnStack,
+  ridersOf,
+  carryRiders,
+  flatOrder,
 } from './sandbox.ts';
 import type { Camera, SandboxCard, SandboxTable, TablePiece } from './sandbox.ts';
 import type { Deck } from './types.ts';
@@ -304,6 +307,47 @@ test("a stack's count can be grabbed round its badge, even just off the card's e
   // A single card has no count to grab.
   const one = tableWith({ id: 'o', x: 500, y: 500, angle: 0, cards: [card('a')] });
   assert.equal(stackAt(one, 560, 420, size, 30), null);
+});
+test('custom art carries what lies on it: unlocked, over it, middle on it; and what lies on art it carries', () => {
+  const piece = (p: Partial<TablePiece> & Pick<TablePiece, 'id' | 'kind' | 'x' | 'y'>): TablePiece => ({ value: 0, ...p });
+  const t: SandboxTable = {
+    ...tableWith(
+      { id: 'under', x: 500, y: 500, angle: 0, cards: [card('u')] },
+      { id: 'on', x: 550, y: 550, angle: 0, cards: [card('a')] },
+      { id: 'off', x: 1200, y: 1200, angle: 0, cards: [card('b')] },
+      { id: 'pinned', x: 450, y: 450, angle: 0, cards: [card('c')], locked: true },
+    ),
+    pieces: [
+      piece({ id: 'board', kind: 'art', x: 500, y: 500, w: 400, h: 400, over: 'under' }),
+      piece({ id: 'dash', kind: 'art', x: 640, y: 640, w: 100, h: 100, over: 'on' }),
+      piece({ id: 'pawn', kind: 'token', x: 400, y: 600 }),
+      // On the dashboard, and past the board's edge: carried by the dashboard.
+      piece({ id: 'gem', kind: 'token', x: 685, y: 685 }),
+      piece({ id: 'far', kind: 'token', x: 1500, y: 1500 }),
+      piece({ id: 'area', kind: 'zone', x: 500, y: 500 }),
+      piece({ id: 'nailed', kind: 'die', x: 520, y: 520, locked: true }),
+    ],
+  };
+  const riders = ridersOf(t, 'board');
+  assert.deepEqual(riders.stackIds, ['on']);
+  assert.deepEqual([...riders.pieceIds].sort(), ['dash', 'gem', 'pawn']);
+  // Switched off: it goes alone.
+  assert.deepEqual(ridersOf({ ...t, pieces: t.pieces!.map((p) => (p.id === 'board' ? { ...p, carry: false } : p)) }, 'board'), { stackIds: [], pieceIds: [] });
+
+  // Moved 100 right and turned a quarter: they go round its middle with it, and come over every other card, in order.
+  const moved = carryRiders(t, 'board', { ...riders, pieceIds: ['board', ...riders.pieceIds] }, { x: 500, y: 500 }, { x: 100, y: 0 }, 90);
+  const on = moved.stacks.find((s) => s.id === 'on')!;
+  assert.deepEqual([on.x, on.y, on.angle], [550, 550, 90]);
+  const pawn = moved.pieces!.find((p) => p.id === 'pawn')!;
+  assert.deepEqual([pawn.x, pawn.y], [500, 400]);
+  assert.equal(moved.pieces!.find((p) => p.id === 'board')!.angle, 90);
+  assert.deepEqual(
+    flatOrder(moved).map((e) => ('stack' in e ? e.stack.id : e.piece.id)),
+    ['area', 'under', 'off', 'pinned', 'board', 'on', 'dash'],
+  );
+  // Left behind: the rest.
+  assert.deepEqual(moved.stacks.find((s) => s.id === 'off'), t.stacks.find((s) => s.id === 'off'));
+  assert.deepEqual(moved.pieces!.find((p) => p.id === 'far'), t.pieces!.find((p) => p.id === 'far'));
 });
 test('dealing takes cards off the top, one at a time, into the chosen hand', () => {
   const t = tableWith({ id: 's', x: 0, y: 0, angle: 0, cards: [card('a'), card('b'), card('c')] });
