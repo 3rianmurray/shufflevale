@@ -2079,11 +2079,12 @@ export function putInHand(t: SandboxTable, cards: SandboxCard[], hand: number, a
  * Deals cards off the top of a stack into a player's hand: `count` of them (as many as it has, at most), one at a
  * time, so the top card comes first. They keep the way they faced. An emptied stack goes.
  */
-export function dealToHand(t: SandboxTable, stackId: string, count: number, hand: number): SandboxTable {
+export function dealToHand(t: SandboxTable, stackId: string, count: number, hand: number, faceUp?: boolean): SandboxTable {
   const s = t.stacks.find((st) => st.id === stackId);
   if (!s || count < 1) return t;
   const n = Math.min(count, s.cards.length);
-  const dealt = s.cards.slice(-n).reverse();
+  // `faceUp`: turned face up on the way (as the corner Draw button gives them); otherwise as they lay.
+  const dealt = s.cards.slice(-n).reverse().map((c) => (faceUp && !c.faceUp ? { ...c, faceUp: true } : c));
   const left = s.cards.slice(0, s.cards.length - n);
   const stacks = left.length ? t.stacks.map((st) => (st.id === stackId ? { ...st, cards: left } : st)) : t.stacks.filter((st) => st.id !== stackId);
   return putInHand({ ...t, stacks }, dealt, hand);
