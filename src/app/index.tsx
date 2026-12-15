@@ -22,6 +22,7 @@ import { everythingFile, pickDeckFiles, readDeckFile, sizeOfContents, tableFile 
 import type { FileContents } from '../lib/deckExport';
 import { whileBusy } from '../lib/busy';
 import { backUpWithNotice, shareWithNotice } from '../lib/fileActions';
+import { useKitFileActions } from '../lib/kitActions';
 import { chosenPlayTheme, playThemeKey } from '../lib/playThemes';
 import { anyMatches, holdFile, useFileImport } from '../lib/useFileImport';
 import { findDuplicates } from '../lib/deckMatch';
@@ -72,6 +73,7 @@ export default function HomeScreen() {
     duplicateDeck,
     sessions,
     createSession,
+    updateSession,
     deleteSession,
     moveSession,
     getDeck,
@@ -125,6 +127,8 @@ export default function HomeScreen() {
   const [tableGroupMenu, setTableGroupMenu] = useState<string | null>(null);
   /** The Table (Free Play, sandbox in the code) whose options are showing. */
   const [tableMenu, setTableMenu] = useState<string | null>(null);
+  /** The kit (session in the code) whose options are showing. */
+  const [kitMenu, setKitMenu] = useState<string | null>(null);
   /** The app's menu (••• at the top): files and the examples. */
   const [appMenuOpen, setAppMenuOpen] = useState(false);
   /** The menu is closing (at once) for Pro, or on iPad Help or About, to come up over the screen. */
@@ -221,6 +225,8 @@ export default function HomeScreen() {
     () => (ONLINE && menuTable && !isGuestTable(menuTable.id) ? sizeOfContents(tableFile(menuTable, decks)) : null),
     [menuTable, decks],
   );
+  const menuKit = sessions.find((s) => s.id === kitMenu);
+  const kitFileActions = useKitFileActions(menuKit, decks);
 
   const tour = useTourStep();
   const newDeck = () => {
@@ -567,14 +573,16 @@ export default function HomeScreen() {
     const sessionRow = (
             <Pressable
               style={({ pressed }) => [styles.row, lifted && styles.liftedRow, pressed && styles.rowPressed]}
-              onPress={() => router.push({ pathname: '/session/[id]', params: { id: s.id } })}
-              // Matches the list's hold-to-lift, so letting go after lifting doesn't also open the session.
+              // As a table's row: tapping it shows its options; Play goes straight in.
+              onPress={() => setKitMenu(s.id)}
+              // Matches the list's hold-to-lift, so letting go after lifting doesn't also show the options.
               onLongPress={() => {}}
               delayLongPress={LIFT_HOLD_MS}
               accessibilityRole="button"
               accessibilityLabel={`${s.name}, kit: ${names.length ? names.join(', ') : 'empty'}`}
-              accessibilityHint="Opens the kit."
+              accessibilityHint="Shows the kit's options."
               {...rowActions([
+                { name: 'play', label: 'Play', run: () => router.push({ pathname: '/session/[id]', params: { id: s.id } }) },
                 { name: 'duplicate', label: 'Duplicate', run: () => createSession(`${s.name} Copy`, s.deckIds, s.tools, s.order) },
                 { name: 'delete', label: 'Delete', run: () => confirmDeleteSession(s.id, s.name) },
               ])}>
@@ -950,6 +958,48 @@ export default function HomeScreen() {
                   groupStart: true,
                   onPress: () => {
                     confirmDeleteSandbox(menuTable.id, menuTable.name);
+                    swipeTipSoon();
+                  },
+                },
+              ]
+            : []
+        }
+      />
+
+      {/* A kit's options, as a table's: tapping its row shows them. */}
+      <ActionSheet
+        visible={!!menuKit}
+        title={menuKit?.name}
+        onClose={() => setKitMenu(null)}
+        actions={
+          menuKit
+            ? [
+                { label: 'Play', onPress: () => router.push({ pathname: '/session/[id]', params: { id: menuKit.id } }) },
+                ...(Platform.OS === 'ios'
+                  ? [
+                      {
+                        label: 'Rename',
+                        opensModal: true,
+                        onPress: () => askName('Rename kit', menuKit.name, (name) => updateSession(menuKit.id, { name })),
+                      },
+                    ]
+                  : []),
+                {
+                  label: 'Duplicate',
+                  onPress: () => {
+                    createSession(`${menuKit.name} Copy`, menuKit.deckIds, menuKit.tools, menuKit.order);
+                    swipeTipSoon();
+                  },
+                },
+                // The kit as it is, with its decks.
+                ...kitFileActions.map((a, i) => ({ ...a, groupStart: i === 0 })),
+                {
+                  label: 'Delete',
+                  destructive: true,
+                  opensModal: true,
+                  groupStart: true,
+                  onPress: () => {
+                    confirmDeleteSession(menuKit.id, menuKit.name);
                     swipeTipSoon();
                   },
                 },
