@@ -95,6 +95,9 @@ import {
   artLevel,
   keepArtLevels,
   raiseArt,
+  ridersOf,
+  carryRiders,
+  carryPoint,
   ART_MAX,
   reorderBag,
   shuffleBag,
@@ -175,7 +178,7 @@ import {
   withFace,
   inDrawOrder,
 } from '../lib/sandbox';
-import type { BagItem, Camera, CardSize, PieceKind, PiecePart, PieceShape, SandboxCard, SandboxStack, SandboxTable, Source, TablePiece } from '../lib/sandbox';
+import type { BagItem, Camera, CardSize, PieceKind, PiecePart, PieceShape, Riders, SandboxCard, SandboxStack, SandboxTable, Source, TablePiece } from '../lib/sandbox';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { artPicture, faceArtColor, facePicture, loadUpright, tokenPicture } from '../lib/images';
@@ -452,6 +455,8 @@ interface PieceDrag {
   out?: { bagId: string; piece: TablePiece };
   /** Custom art twisted with a second finger as it's dragged: its turn now (degrees clockwise). */
   turn?: number;
+  /** Custom art's riders, carried with it (see ridersOf). */
+  riders?: Riders;
 }
 
 /** Where a token's (or custom art's) picture comes from. */
@@ -1524,10 +1529,22 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const snapped = gridOn ? snapToGrid({ ...to, angle: 0 }, gridStep) : to;
     // Kept on the table (all of them moved back in together, their layout kept).
     const by = { x: snapped.x - lead.x, y: snapped.y - lead.y };
-    const landing = (table.pieces ?? []).filter((p) => drag.ids.includes(p.id) && !staysPut(table, p)).map((p) => ({ x: p.x + by.x, y: p.y + by.y }));
+    // Custom art's riders go round it as it's turned (see ridersOf).
+    const riders = drag.riders;
+    const turnBy = drag.turn !== undefined ? drag.turn - (lead.angle ?? 0) : 0;
+    const riding = riders
+      ? [...table.stacks.filter((s) => riders.stackIds.includes(s.id)), ...(table.pieces ?? []).filter((p) => riders.pieceIds.includes(p.id))].map((r) =>
+          carryPoint(r, lead, by, turnBy),
+        )
+      : [];
+    const landing = [...(table.pieces ?? []).filter((p) => drag.ids.includes(p.id) && !staysPut(table, p)).map((p) => ({ x: p.x + by.x, y: p.y + by.y })), ...riding];
     const back = keepGroupOnTable(landing, gridOn ? gridStep : undefined);
-    // Custom art moved comes over every card, as a stack moved does (turned as it was twisted).
-    const moved = raiseArt(movePieces(table, drag.ids, { x: by.x + back.x, y: by.y + back.y }), drag.ids);
+    const all = { x: by.x + back.x, y: by.y + back.y };
+    // Custom art moved comes over every card, as a stack moved does (turned as it was twisted), and what it carries
+    // with it (all of it carried together, the art round its own middle).
+    const moved = riders
+      ? carryRiders(table, lead.id, { ...riders, pieceIds: [lead.id, ...riders.pieceIds] }, { x: lead.x, y: lead.y }, all, turnBy)
+      : raiseArt(movePieces(table, drag.ids, all), drag.ids);
     commit(drag.turn !== undefined ? setPiece(moved, lead.id, { angle: normalizeAngle(drag.turn) }) : moved);
     haptics.drop();
   };
@@ -2214,6 +2231,15 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       const things = (table.pieces ?? [])
         .filter((p) => pieceDrag.ids.includes(p.id))
         .map((p) => round(`p:${p.id}`, { x: p.x + pieceDrag.dx, y: p.y + pieceDrag.dy, angle: pieceDrag.lead === p.id ? (pieceDrag.turn ?? p.angle ?? 0) : (p.angle ?? 0) }));
+      // Custom art's riders, carried with it (see ridersOf).
+      const lead = pieceDrag.riders && table.pieces?.find((p) => p.id === pieceDrag.lead);
+      if (pieceDrag.riders && lead) {
+        const turn = pieceDrag.turn !== undefined ? pieceDrag.turn - (lead.angle ?? 0) : 0;
+        const at = (s: { x: number; y: number }) => carryPoint(s, lead, { x: pieceDrag.dx, y: pieceDrag.dy }, turn);
+        const { stackIds, pieceIds } = pieceDrag.riders;
+        for (const s of table.stacks) if (stackIds.includes(s.id)) things.push(round(`s:${s.id}`, { ...at(s), angle: s.angle + turn }));
+        for (const p of table.pieces ?? []) if (pieceIds.includes(p.id)) things.push(round(`p:${p.id}`, { ...at(p), angle: (p.angle ?? 0) + (turnsFreely(p) ? turn : 0) }));
+      }
       return things.length ? { things: things.slice(0, MOST_DRAGGED), hide: [] } : null;
     }
     if (!groupMoving || groupInHand) return null;
@@ -2256,6 +2282,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         /** Custom art being twisted by a second finger (which, the fingers' angle then, its turn then), and its turn now. */
         twist?: { id: number; from: number; base: number } | null;
         turn?: number;
+        /** Custom art dragged on its own: what it carries (see ridersOf), found as the drag starts. */
+        riders?: Riders;
       },
       /** Waiting to see if a press on a stack is held (the whole stack comes) rather than dragged (its top card). */
       holdTimer: null as null | ReturnType<typeof setTimeout>,
@@ -3235,6 +3263,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           }
 
           touch.piece.moved = true;
+          // Custom art on its own: what lies on it comes too.
+          if (now && touch.piece.group.length === 1 && !touch.piece.out) {
+            // (Not what another player's moving.)
+            const riders = ridersOf(latest.get().untouched(now), touch.piece.id);
+            if (riders.stackIds.length || riders.pieceIds.length) touch.piece.riders = riders;
+          }
           haptics.lift();
         }
         const w = toTable(readCamera(), f.now.x, f.now.y);
@@ -3248,8 +3282,16 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           // Its finger's lifted: the turn stays, and another finger can twist it on from there.
           touch.piece.twist = null;
         }
-        const { id, group, from, out, turn } = touch.piece;
-        latest.get().setPieceDrag({ lead: id, ids: group, dx: w.x - from.x, dy: w.y - from.y, ...(out ? { out } : {}), ...(turn !== undefined ? { turn } : {}) });
+        const { id, group, from, out, turn, riders } = touch.piece;
+        latest.get().setPieceDrag({
+          lead: id,
+          ids: group,
+          dx: w.x - from.x,
+          dy: w.y - from.y,
+          ...(out ? { out } : {}),
+          ...(turn !== undefined ? { turn } : {}),
+          ...(riders ? { riders } : {}),
+        });
         return;
       }
       if (touch.mode === 'lasso') {
@@ -4718,6 +4760,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       };
       // Custom art's drop shadow, on (the default) or off, for a picture that should lie flat on the cloth.
       const shadowRow: FocusRow = { kind: 'toggle', label: 'Shadow', value: piece.shadow !== false, onChange: (on) => commit(setPiece(table, id, { shadow: on ? undefined : false })) };
+      // Moved, whether it takes what's on it along (on, the default) or slides out from under it.
+      const carryRow: FocusRow = { kind: 'toggle', label: 'Carry what’s on it', value: piece.carry !== false, onChange: (on) => commit(setPiece(table, id, { carry: on ? undefined : false })) };
       // It, big: as it lies on the table, fitted to the middle of the screen.
       const own = pieceSizeOf({ ...piece, scale: 1 });
       const fit = Math.min(3, 220 / own.w, 220 / own.h);
@@ -5017,6 +5061,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             [
               layerRow,
               shadowRow,
+              carryRow,
               // A board or a map lies still; a figure is moved about.
               lockRow,
               takeOffRow,
@@ -5725,23 +5770,36 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const menuIsPiece = menu?.kind === 'piece';
   /** How a piece is moved for now: dragged (with the finger), with picked-out cards being dragged, or not at all. */
   /** Where a piece is drawn for now: as far as it's been dragged, or gone with dragged cards; or where it lies. */
+  /** Dragged custom art's riders: where they're carried, round where it was, as far as it's turned (see ridersOf). */
+  const riding = (() => {
+    const riders = pieceDrag?.riders;
+    const lead = riders ? table.pieces?.find((p) => p.id === pieceDrag!.lead) : undefined;
+    if (!riders || !lead) return null;
+    const turn = pieceDrag!.turn !== undefined ? pieceDrag!.turn - (lead.angle ?? 0) : 0;
+    const by = { x: pieceDrag!.dx, y: pieceDrag!.dy };
+    return { stacks: new Set(riders.stackIds), pieces: new Set(riders.pieceIds), turn, at: (p: { x: number; y: number }) => carryPoint(p, lead, by, turn) };
+  })();
   const movedTo = (p: TablePiece) =>
     pieceDrag?.ids.includes(p.id)
       ? { x: p.x + pieceDrag.dx, y: p.y + pieceDrag.dy }
-      : groupMoving && groupShift && pickedPieces.includes(p.id) && !staysPut(table, p)
-        ? groupShift.turn && groupShift.pivot
-          ? carriedTo({ x: p.x, y: p.y, angle: 0 }, groupShift.pivot, { x: groupShift.dx, y: groupShift.dy }, groupShift.turn)
-          : { x: p.x + groupShift.dx, y: p.y + groupShift.dy }
-        : undefined;
+      : riding?.pieces.has(p.id)
+        ? riding.at(p)
+        : groupMoving && groupShift && pickedPieces.includes(p.id) && !staysPut(table, p)
+          ? groupShift.turn && groupShift.pivot
+            ? carriedTo({ x: p.x, y: p.y, angle: 0 }, groupShift.pivot, { x: groupShift.dx, y: groupShift.dy }, groupShift.turn)
+            : { x: p.x + groupShift.dx, y: p.y + groupShift.dy }
+          : undefined;
   /** A piece's turn for now: as it's twisted on its own, or (custom art and dice) turned with a group twisted. */
   const turnedTo = (p: TablePiece) =>
     pieceDrag?.ids.includes(p.id)
       ? pieceDrag.lead === p.id
         ? pieceDrag.turn
         : undefined
-      : groupMoving && groupShift?.turn && pickedPieces.includes(p.id) && !staysPut(table, p) && turnsFreely(p)
-        ? (p.angle ?? 0) + groupShift.turn
-        : undefined;
+      : riding?.pieces.has(p.id) && riding.turn && turnsFreely(p)
+        ? (p.angle ?? 0) + riding.turn
+        : groupMoving && groupShift?.turn && pickedPieces.includes(p.id) && !staysPut(table, p) && turnsFreely(p)
+          ? (p.angle ?? 0) + groupShift.turn
+          : undefined;
   /** What another player moved, sliding there (not while something's being moved here). */
   const sliding = new Map(handsFull ? [] : slides.map((s) => [s.key, s]));
   const slidTo = (key: string, to: { x: number; y: number; angle?: number }) => {
@@ -5894,8 +5952,15 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               {(groupMoving && chosenIds.has(s.id) && !staysPut(table, s)) || away.has(`s:${s.id}`) ? null : (
                 <StackView
                   key={s.id}
-                  // (Slid by another player: all of it, or just the cards that came from elsewhere, drawn below.)
-                  stack={sliding.get(`s:${s.id}`)?.cards.length === s.cards.length ? { ...s, ...slidTo(`s:${s.id}`, s) } : s}
+                  // (Carried by custom art being dragged: where it's got to, turned with it. Slid by another player:
+                  // all of it, or just the cards that came from elsewhere, drawn below.)
+                  stack={
+                    riding?.stacks.has(s.id)
+                      ? { ...s, ...riding.at(s), angle: s.angle + riding.turn }
+                      : sliding.get(`s:${s.id}`)?.cards.length === s.cards.length
+                        ? { ...s, ...slidTo(`s:${s.id}`, s) }
+                        : s
+                  }
                   deck={decksById.get(s.cards[s.cards.length - 1].deckId)}
                   decks={decksById}
                   size={cardSizeOf(s.cards[s.cards.length - 1], size)}

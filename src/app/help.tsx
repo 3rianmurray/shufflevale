@@ -76,6 +76,7 @@ const TIPS: { title: string; tips: [string, string][] }[] = [
       ['Roll while dragging', 'Drag dice, then tap the roll button with another finger: they’re rolled from where they are.'],
       ['Tap a piece', 'Custom art, a token or a playing piece: picks it out. Tap it again for its options. Hold any piece for its options too.'],
       ['Twist with a second finger', 'While holding custom art or a die, turns it.'],
+      ['Drag custom art', 'Cards and pieces lying on it come too, unless they’re locked. Turn off Carry what’s on it in its options to move it alone.'],
       ['Counters', 'Tap its − or + to count down or up; tap its number for its options.'],
       ['Bags', 'Drag from a bag to take out its top thing; hold it a moment first to move the bag. Drop things on it to put them in.'],
       ['Score pad', 'Tap the + under a player’s total to add points (a minus takes them off), their name to change it, or points already written down to change or delete them. Slide up or down on the points to see earlier ones, and drag its bottom-right corner to make it taller or shorter.'],
