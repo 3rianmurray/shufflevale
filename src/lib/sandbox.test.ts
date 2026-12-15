@@ -334,17 +334,15 @@ test('custom art carries what lies on it: unlocked, over it, middle on it; and w
   // Switched off: it goes alone.
   assert.deepEqual(ridersOf({ ...t, pieces: t.pieces!.map((p) => (p.id === 'board' ? { ...p, carry: false } : p)) }, 'board'), { stackIds: [], pieceIds: [] });
 
-  // Moved 100 right and turned a quarter: they go round its middle with it, and come over every other card, in order.
-  const moved = carryRiders(t, 'board', { ...riders, pieceIds: ['board', ...riders.pieceIds] }, { x: 500, y: 500 }, { x: 100, y: 0 }, 90);
+  // Moved 100 right and turned a quarter: they go round its middle with it, every layer kept as it was.
+  const moved = carryRiders(t, { ...riders, pieceIds: ['board', ...riders.pieceIds] }, { x: 500, y: 500 }, { x: 100, y: 0 }, 90);
   const on = moved.stacks.find((s) => s.id === 'on')!;
   assert.deepEqual([on.x, on.y, on.angle], [550, 550, 90]);
   const pawn = moved.pieces!.find((p) => p.id === 'pawn')!;
   assert.deepEqual([pawn.x, pawn.y], [500, 400]);
   assert.equal(moved.pieces!.find((p) => p.id === 'board')!.angle, 90);
-  assert.deepEqual(
-    flatOrder(moved).map((e) => ('stack' in e ? e.stack.id : e.piece.id)),
-    ['area', 'under', 'off', 'pinned', 'board', 'on', 'dash'],
-  );
+  const layers = (x: SandboxTable) => flatOrder(x).map((e) => ('stack' in e ? e.stack.id : e.piece.id));
+  assert.deepEqual(layers(moved), layers(t));
   // Left behind: the rest.
   assert.deepEqual(moved.stacks.find((s) => s.id === 'off'), t.stacks.find((s) => s.id === 'off'));
   assert.deepEqual(moved.pieces!.find((p) => p.id === 'far'), t.pieces!.find((p) => p.id === 'far'));
