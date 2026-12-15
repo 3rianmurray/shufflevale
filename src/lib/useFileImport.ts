@@ -11,17 +11,21 @@ import { Alert } from 'react-native';
 import { useDecks } from './DecksContext';
 import { cardsByDeck, DeckFileError, deckIdsOn, pictureData, remapTable } from './deckFile';
 import type { DeckIdMap, UnpackedDeck, UnpackedFile } from './deckFile';
-import { matchDeck, matchTable } from './deckMatch';
+import { lineage, matchDeck, matchTable } from './deckMatch';
 import type { DeckMatch } from './deckMatch';
 import { checkParts, dropCopies, readFileAt } from './deckExport';
 import type { OpenedFile } from './deckExport';
 import * as haptics from './haptics';
 import { newId } from './id';
+import { remapKit } from './kitFile';
+import { addKitGroups } from './kitGroups';
 import { cardRoom } from './limits';
 import { pictureComparer } from './pictureCompare';
+import { playThemeKey, setPlayTheme } from './playThemes';
 import { exampleAllowances, usePro } from './pro';
 import { addTableGroups, createSandboxWith, replaceSandbox, sandboxes } from './sandboxStore';
 import { saveImageData } from './storage';
+import type { Session } from './types';
 import { showUndo } from './undoBar';
 
 /** Where the table's own pictures (tokens, custom art) are kept, as on the table (see SandboxTable). */
@@ -34,7 +38,14 @@ const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
 export function fileSummary(found: UnpackedFile): string {
   const decks = found.decks.length === 1 ? `“${found.decks[0].name}”` : found.decks.length ? `${found.decks.length} decks` : '';
   const tables = found.tables.length === 1 ? `the table “${found.tables[0].name}”` : found.tables.length ? `${found.tables.length} tables` : '';
-  return [decks, tables].filter(Boolean).join(' and ');
+  const kits = found.kits.length === 1 ? `the kit “${found.kits[0].name}”` : found.kits.length ? `${found.kits.length} kits` : '';
+  return listed([decks, tables, kits]);
+}
+
+/** “a”, “a and b”, “a, b and c” (leaving out what's empty). */
+function listed(parts: string[]): string {
+  const said = parts.filter(Boolean);
+  return said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said.at(-1)}` : (said[0] ?? '');
 }
 
 /**
@@ -53,24 +64,28 @@ export type DeckChoice = 'use' | 'update' | 'keep';
 /** What's done with a file's table that's here already: replace the one here, or add it too. */
 export type TableChoice = 'replace' | 'keep';
 
-/** Which of a file's decks and tables are here already (each, in the file's order: the match, or null). */
+/** Which of a file's decks, tables and kits are here already (each, in the file's order: the match, or null). */
 export interface FilePlan {
   decks: (DeckMatch | null)[];
   tables: (string | null)[];
+  kits: (string | null)[];
 }
 export interface FileChoices {
   decks: (DeckChoice | null)[];
   tables: (TableChoice | null)[];
+  /** As a table's: replace the one here, or keep both. */
+  kits: (TableChoice | null)[];
 }
 
 /** Anything in the file is here already. */
-export const anyMatches = (plan: FilePlan) => plan.decks.some(Boolean) || plan.tables.some(Boolean);
+export const anyMatches = (plan: FilePlan) => plan.decks.some(Boolean) || plan.tables.some(Boolean) || plan.kits.some(Boolean);
 
 /** The choices to start with: a changed deck updates the one here; the same one is used; a table replaces its own. */
 export function defaultChoices(plan: FilePlan): FileChoices {
   return {
     decks: plan.decks.map((m) => (!m ? null : m.how === 'id' && !m.identical ? 'update' : 'use')),
     tables: plan.tables.map((m) => (m ? 'replace' : null)),
+    kits: plan.kits.map((m) => (m ? 'replace' : null)),
   };
 }
 
@@ -94,7 +109,7 @@ export const takeHeldFile = () => {
  * of a file saved in parts, picked together. (A function of the screen's decks, so a hook.)
  */
 export function useFileImport() {
-  const { decks: own, importDecks, updateFromFile } = useDecks();
+  const { decks: own, importDecks, updateFromFile, sessions, createSession, updateSession } = useDecks();
   const pro = usePro();
 
   /** Which of a file's decks and tables are here already. */
@@ -112,7 +127,14 @@ export function useFileImport() {
       if (m) takenTables.add(m);
       return m;
     });
-    return { decks, tables };
+    // A kit is known by where it came from, as a table is.
+    const takenKits = new Set<string>();
+    const kits = found.kits.map((k) => {
+      const m = k.origin ? sessions.find((s) => !takenKits.has(s.id) && lineage(s) === k.origin) : undefined;
+      if (m) takenKits.add(m.id);
+      return m?.id ?? null;
+    });
+    return { decks, tables, kits };
   };
 
   /** How many new cards a file would add, as chosen (each once, as the free version's limit counts them). */
@@ -144,17 +166,49 @@ export function useFileImport() {
     return added;
   };
 
-  /** A file's table pointed at its decks as added (see `addDecks`), its pictures saved. */
-  const tablesLaid = (found: UnpackedFile, map: DeckIdMap) => {
-    // Each of the tables' pictures saved once, however many pieces (or tables) use it.
+  /** Saves a file's pieces' and dice's pictures as they're asked for, each once however many use it. */
+  const pictureSaver = (found: UnpackedFile) => {
     const saved = new Map<string, string>();
-    const picture = (key: string) => {
+    return (key: string) => {
       const image = found.images[key];
       if (!image) return undefined;
       if (!saved.has(key)) saved.set(key, saveImageData(TOKEN_PICTURES, image.ext, pictureData(image)));
       return saved.get(key);
     };
-    return found.tables.map((t) => remapTable(t, map, newId, picture));
+  };
+
+  /** A file's table pointed at its decks as added (see `addDecks`), its pictures saved. */
+  const tablesLaid = (found: UnpackedFile, map: DeckIdMap, picture = pictureSaver(found)) => found.tables.map((t) => remapTable(t, map, newId, picture));
+
+  /**
+   * Adds a file's kits, pointed at its decks as added, or puts one in place of the kit here, as chosen. Says which
+   * were added, and which replaced (as they were, to undo).
+   */
+  const addKits = (found: UnpackedFile, map: DeckIdMap, picture: (key: string) => string | undefined, plan?: FilePlan, choices?: FileChoices) => {
+    const decks = new Map([...map].map(([from, to]) => [from, to.id]));
+    const added: { id: string; name: string }[] = [];
+    const replaced: Session[] = [];
+    // Where each of the file's kits went, for its kit groups (a backup's).
+    const ids: string[] = [];
+    // (Last first: each new one goes at the top, so they end up in the file's order.)
+    for (let i = found.kits.length - 1; i >= 0; i--) {
+      const kit = remapKit(found.kits[i], decks, newId, picture);
+      const here = choices?.kits[i] === 'replace' ? sessions.find((s) => s.id === plan?.kits[i]) : undefined;
+      if (here) {
+        replaced.unshift(here);
+        updateSession(here.id, kit);
+        ids[i] = here.id;
+        continue;
+      }
+      // Kept beside the one here, it's a kit of its own.
+      const made = createSession(kit.name, kit.deckIds, kit.tools, kit.order, plan?.kits[i] ? undefined : kit.origin);
+      const theme = found.kits[i].theme;
+      if (theme) setPlayTheme(playThemeKey('', made.id), theme);
+      added.unshift(made);
+      ids[i] = made.id;
+    }
+    addKitGroups(found.kitGroups, ids);
+    return { added, replaced };
   };
 
   /**
@@ -188,7 +242,9 @@ export function useFileImport() {
     const groupName = fresh.length ? tableGroup(found) : undefined;
     const groups = found.groups.filter((g) => fresh.some((d) => d.fileGroup === g.fileId));
     const added = addDecks(fresh, map, { groupName, groups });
-    const laid = tablesLaid(found, map);
+    const picture = pictureSaver(found);
+    const laid = tablesLaid(found, map, picture);
+    const kits = addKits(found, map, picture, plan, choices);
     const replaced: string[] = [];
     const addedTables: string[] = [];
     const tableNames: { replaced: string[]; added: string[] } = { replaced: [], added: [] };
@@ -208,23 +264,36 @@ export function useFileImport() {
     });
     addTableGroups(found.tableGroups, tableIds);
     haptics.success();
-    if (updated.length || replaced.length) {
+    if (updated.length || replaced.length || kits.replaced.length) {
       // Something here changed: what changed, and a moment to undo all of it.
+      const addedCounts = listed([
+        added.length ? count(added.length, 'deck') : '',
+        addedTables.length ? count(addedTables.length, 'table') : '',
+        kits.added.length ? count(kits.added.length, 'kit') : '',
+      ]);
       const what = [
         updated.length === 1 ? `updated “${updatedNames[0]}”` : updated.length ? `updated ${count(updated.length, 'deck')}` : '',
         replaced.length === 1 ? `replaced “${tableNames.replaced[0]}”` : replaced.length ? `replaced ${count(replaced.length, 'table')}` : '',
-        added.length || addedTables.length ? `added ${[added.length ? count(added.length, 'deck') : '', addedTables.length ? count(addedTables.length, 'table') : ''].filter(Boolean).join(' and ')}` : '',
+        kits.replaced.length === 1 ? `replaced “${kits.replaced[0].name}”` : kits.replaced.length ? `replaced ${count(kits.replaced.length, 'kit')}` : '',
+        addedCounts ? `added ${addedCounts}` : '',
       ].filter(Boolean);
       const label = what.join(', ');
-      showUndo({ label: label[0].toUpperCase() + label.slice(1), addedDecks: added.map((d) => d.id), addedTables, updatedDecks: updated, replacedTables: replaced });
+      showUndo({
+        label: label[0].toUpperCase() + label.slice(1),
+        addedDecks: added.map((d) => d.id),
+        addedTables,
+        updatedDecks: updated,
+        replacedTables: replaced,
+        addedKits: kits.added.map((k) => k.id),
+        replacedKits: kits.replaced,
+      });
       return;
     }
-    const summary = [
+    const summary = listed([
       added.length === 1 ? `“${added[0].name}”` : added.length ? count(added.length, 'deck') : '',
       addedTables.length === 1 ? `the table “${tableNames.added[0]}”` : addedTables.length ? count(addedTables.length, 'table') : '',
-    ]
-      .filter(Boolean)
-      .join(' and ');
+      kits.added.length === 1 ? `the kit “${kits.added[0].name}”` : kits.added.length ? count(kits.added.length, 'kit') : '',
+    ]);
     Alert.alert(
       summary ? `Added ${summary}` : 'Nothing new to add',
       groupName && added.length ? `Its decks are in the group “${groupName}”, at the top of your decks.` : added.length ? 'New decks are at the top of your decks.' : undefined,

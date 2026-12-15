@@ -127,6 +127,13 @@ export default function OpenFileScreen() {
             setChoices({ ...choices, tables: choices.tables.map((was, j) => (j === i ? c : was)) }),
           );
         })}
+        {found.kits.map((k, i) => {
+          const chosen = choices.kits[i];
+          if (!plan.kits[i] || !chosen) return null;
+          return choiceRow(`k${i}`, k.name, 'You have this kit', ['replace', 'keep'] as TableChoice[], TABLE_WORDS, chosen, (c) =>
+            setChoices({ ...choices, kits: choices.kits.map((was, j) => (j === i ? c : was)) }),
+          );
+        })}
         {found.decks.map((u, i) => {
           const m = plan.decks[i];
           const chosen = choices.decks[i];

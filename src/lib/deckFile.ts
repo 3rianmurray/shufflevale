@@ -4,6 +4,8 @@
 // read a picture at a time. Older files are plain JSON with the pictures inside (as base64), and still open. Only
 // the packing and unpacking is here; reading and writing the files is in deckExport.ts (and zip.ts).
 import type { DeckGroup } from './groups';
+import { kitFrom, packKit } from './kitFile.ts';
+import type { FileKit, SavedKit } from './kitFile';
 import type { BagItem, PieceKind, PieceShape, SandboxCard, SandboxStack, SandboxTable, TablePiece, ZoneLook } from './sandbox';
 import type { TokenShape } from './tokenShapes';
 import type { CardShape, Deck, PlayMode } from './types';
@@ -91,6 +93,10 @@ export interface DeckFile {
   groups?: FileGroup[];
   /** The tables' groups on the home screen, in order (only in backups; older files have none). */
   tableGroups?: FileTableGroup[];
+  /** Kits, their decks among the file's (older files have none). */
+  kits?: FileKit[];
+  /** The kits' groups on the home screen, as `tableGroups` (their `tables` are places among `kits`). */
+  kitGroups?: FileTableGroup[];
 }
 
 /**
@@ -131,6 +137,10 @@ export interface UnpackedFile {
   images: Record<string, FilePicture>;
   /** The tables' groups, in order (their tables by place among `tables`): each with at least one of them. */
   tableGroups: FileTableGroup[];
+  /** Its kits, their decks by their ids in the file, their dice's pictures keys into `images`. */
+  kits: FileKit[];
+  /** The kits' groups, as `tableGroups` (by place among `kits`). */
+  kitGroups: FileTableGroup[];
 }
 
 /** A group read back from a file: its id in the file (which its decks' `fileGroup` is), and the deck it lies above. */
@@ -179,6 +189,9 @@ export function packManifest(
   tables: SandboxTable[] = [],
   groups: DeckGroup[] = [],
   tableGrouping?: TableGrouping,
+  kits: SavedKit[] = [],
+  /** The kits' groups (see `fileKitGroups`), by their places among `kits`. */
+  kitGroups: FileTableGroup[] = [],
 ): { file: DeckFile; pictures: PackedPicture[] } {
   const images: Record<string, FileImage> = {};
   const pictures: PackedPicture[] = [];
@@ -256,6 +269,8 @@ export function packManifest(
         }
       : {}),
     ...(tableGroups.length ? { tableGroups } : {}),
+    ...(kits.length ? { kits: kits.map((k) => packKit({ ...k, deckIds: k.deckIds.filter((d) => ids.has(d)) }, keyOf)) } : {}),
+    ...(kits.length && kitGroups.length ? { kitGroups } : {}),
   };
   return { file, pictures };
 }
@@ -488,8 +503,10 @@ function unpackWith(file: Record<string, unknown>, picture: (key: string) => Fil
     if (!checked.has(key)) checked.set(key, picture(key));
     return checked.get(key)!;
   };
-  // A table's file may hold no decks at all (a table of just components); otherwise it needs some.
+  // A table's or kit's file may hold no decks at all (a table of just components, a kit of just tools); otherwise
+  // it needs some.
   const hasTables = Array.isArray(file.tables) && file.tables.length > 0;
+  const hasKits = Array.isArray(file.kits) && file.kits.length > 0;
   // Groups, once: only those some deck is in are kept (below).
   const allGroups = new Map<string, UnpackedGroup>();
   for (const g of Array.isArray(file.groups) ? file.groups.slice(0, MAX_GROUPS) : []) {
@@ -498,7 +515,7 @@ function unpackWith(file: Record<string, unknown>, picture: (key: string) => Fil
     const before = idFrom(g.before);
     allGroups.set(id, { fileId: id, name: nameFrom(g.name, 'Group'), ...(g.collapsed === true ? { collapsed: true } : {}), ...(before ? { before } : {}) });
   }
-  if (!Array.isArray(file.decks) || (!file.decks.length && !hasTables)) throw new DeckFileError('This file has no decks in it.');
+  if (!Array.isArray(file.decks) || (!file.decks.length && !hasTables && !hasKits)) throw new DeckFileError('This file has no decks in it.');
   const decks: UnpackedDeck[] = file.decks.map((d: unknown) => {
     if (!isObject(d) || !Array.isArray(d.cards)) throw new DeckFileError('This deck file is damaged. (A deck in it has no list of cards.)');
     const group = idFrom(d.group);
@@ -556,9 +573,28 @@ function unpackWith(file: Record<string, unknown>, picture: (key: string) => Fil
       tables.push(laid);
     });
   }
-  // The tables' groups: each with at least one table kept, and lying above one of them or none.
+  const tableGroups = groupsFrom(file.tableGroups, keptAt);
+  // Kits, and their groups (as the tables'), each kit's place in the file to where it is among those kept.
+  const kits: FileKit[] = [];
+  const kitAt = new Map<number, number>();
+  (hasKits ? (file.kits as unknown[]).slice(0, MAX_KITS) : []).forEach((k, i) => {
+    const kit = kitFrom(k, deckIds, pieceImage);
+    if (!kit) return;
+    kitAt.set(i, kits.length);
+    kits.push(kit);
+  });
+  const kitGroups = groupsFrom(file.kitGroups, kitAt);
+  const part = partFrom(file.part);
+  return { ...(part ? { part } : {}), decks, tables, groups, images: tableImages, tableGroups, kits, kitGroups };
+}
+
+/**
+ * Groups of tables (or kits) from a file: each with at least one of them kept (`keptAt`: their places in the file
+ * to where they are among those kept), and lying above one of them or none.
+ */
+function groupsFrom(raw: unknown, keptAt: Map<number, number>): FileTableGroup[] {
   const seen = new Set<number>();
-  const tableGroups: FileTableGroup[] = (Array.isArray(file.tableGroups) ? file.tableGroups.slice(0, MAX_GROUPS) : []).flatMap((g: unknown) => {
+  return (Array.isArray(raw) ? raw.slice(0, MAX_GROUPS) : []).flatMap((g: unknown) => {
     if (!isObject(g) || !Array.isArray(g.tables)) return [];
     const members = g.tables.flatMap((n: unknown) => {
       const at = typeof n === 'number' ? keptAt.get(n) : undefined;
@@ -570,12 +606,12 @@ function unpackWith(file: Record<string, unknown>, picture: (key: string) => Fil
     const before = typeof g.before === 'number' ? keptAt.get(g.before) : undefined;
     return [{ name: nameFrom(g.name, 'Group'), ...(g.collapsed === true ? { collapsed: true } : {}), tables: members, ...(before !== undefined ? { before } : {}) }];
   });
-  const part = partFrom(file.part);
-  return { ...(part ? { part } : {}), decks, tables, groups, images: tableImages, tableGroups };
 }
 
 /** The most tables a file is opened with, and the most cards each can hold (as `MAX_TABLE_CARDS` in sandbox.ts). */
 const MAX_TABLES = 50;
+/** The most kits a file is opened with. */
+const MAX_KITS = 200;
 const MAX_TABLE_CARDS = 1000;
 /** Hands a table has (as `HAND_COUNT` in sandbox.ts), and the grid sizes it can have (as `GRID_SIZES`). */
 const HANDS = 4;

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { AppState } from 'react-native';
 
 import { newId } from './id';
+import { kitCopied, kitGone } from './kitGroups';
 import {
   deleteDeckFiles,
   deleteImage,
@@ -101,11 +102,15 @@ interface DecksApi {
   setTable: (deckId: string, sessionId: string | undefined, table: TableState) => void;
   sessions: Session[];
   getSession: (id: string) => Session | undefined;
-  createSession: (name: string, deckIds: string[]) => Session;
-  updateSession: (id: string, changes: Pick<Session, 'name' | 'deckIds'>) => void;
+  createSession: (name: string, deckIds: string[], tools?: Session['tools'], order?: string[], origin?: string) => Session;
+  updateSession: (id: string, changes: Partial<Pick<Session, 'name' | 'deckIds' | 'tools' | 'order' | 'origin'>>) => void;
   deleteSession: (id: string) => void;
   /** Moves a session to another place in the list: `to` is its index once moved. */
   moveSession: (id: string, to: number) => void;
+  /** A copy of a kit, just after it and in its group. */
+  duplicateSession: (id: string) => Session | undefined;
+  /** Puts the kits in this order (any not listed keep their place at the end). */
+  arrangeSessions: (order: string[]) => void;
   /** Home-screen groups, in display order (see lib/groups.ts). */
   groups: DeckGroup[];
   createGroup: (name: string) => DeckGroup;
@@ -566,9 +571,9 @@ export function DecksProvider({ children }: { children: ReactNode }) {
       },
       sessions,
       getSession: (id) => sessions.find((s) => s.id === id),
-      createSession(name, deckIds) {
+      createSession(name, deckIds, tools, order, origin) {
         const now = Date.now();
-        const session: Session = { id: newId(), name, deckIds, createdAt: now, updatedAt: now };
+        const session: Session = { id: newId(), name, deckIds, ...(tools?.length ? { tools } : {}), ...(order ? { order } : {}), ...(origin ? { origin } : {}), createdAt: now, updatedAt: now };
         setSessions((all) => [session, ...all]);
         return session;
       },
@@ -576,6 +581,33 @@ export function DecksProvider({ children }: { children: ReactNode }) {
         setSessions((all) => all.map((s) => (s.id === id ? { ...s, ...changes, updatedAt: Date.now() } : s)));
         // A deck taken out of the session keeps its game there, so taking one out by mistake loses nothing:
         // adding it back picks up where it left off. (Reset table starts it fresh; deleting the session clears it.)
+      },
+      duplicateSession(id) {
+        const from = sessions.find((s) => s.id === id);
+        if (!from) return undefined;
+        const now = Date.now();
+        // A copy is a kit of its own (no `origin`), just after the one copied, in its group.
+        const copy: Session = {
+          id: newId(),
+          name: `${from.name} Copy`,
+          deckIds: from.deckIds,
+          ...(from.tools?.length ? { tools: from.tools } : {}),
+          ...(from.order ? { order: from.order } : {}),
+          createdAt: now,
+          updatedAt: now,
+        };
+        setSessions((all) => {
+          const at = all.findIndex((s) => s.id === id);
+          return at < 0 ? [copy, ...all] : [...all.slice(0, at + 1), copy, ...all.slice(at + 1)];
+        });
+        kitCopied(id, copy.id);
+        return copy;
+      },
+      arrangeSessions(order) {
+        setSessions((all) => {
+          const byId = new Map(all.map((s) => [s.id, s]));
+          return [...order.flatMap((id) => byId.get(id) ?? []), ...all.filter((s) => !order.includes(s.id))];
+        });
       },
       moveSession(id, to) {
         setSessions((all) => {
@@ -711,7 +743,11 @@ export function DecksProvider({ children }: { children: ReactNode }) {
         // back if it does).
         repointSandboxes(goneId, keepId, cardPartners(gone, keep));
         setSessions((list) =>
-          list.map((s) => (s.deckIds.includes(goneId) ? { ...s, deckIds: [...new Set(s.deckIds.map((d) => (d === goneId ? keepId : d)))] } : s)),
+          list.map((s) => {
+            if (!s.deckIds.includes(goneId)) return s;
+            const swap = (ids: string[]) => [...new Set(ids.map((d) => (d === goneId ? keepId : d)))];
+            return { ...s, deckIds: swap(s.deckIds), ...(s.order ? { order: swap(s.order) } : {}) };
+          }),
         );
         // Each one's version from before goes; the merged deck is kept (pictures, games and all) to bring back.
         dropPrevious(keepId, keep);
@@ -722,6 +758,7 @@ export function DecksProvider({ children }: { children: ReactNode }) {
         latest.current = latest.current.filter((d) => d.id !== goneId);
       },
       deleteSession(id) {
+        kitGone(id, sessions);
         setSessions((all) => all.filter((s) => s.id !== id));
         tables.drop((key) => key.startsWith(`${id}:`));
       },

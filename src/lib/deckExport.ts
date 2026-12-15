@@ -8,8 +8,9 @@ import * as Sharing from 'expo-sharing';
 import { strFromU8, strToU8 } from 'fflate';
 
 import { checkPicture, DeckFileError, decksOnTable, FILE_EXT, fileNameFor, MANIFEST, packManifest, partFromHead, PICTURE_HEAD, unpackFile, unpackManifest } from './deckFile';
-import type { FilePart, TableGrouping, UnpackedFile } from './deckFile';
+import type { FilePart, FileTableGroup, TableGrouping, UnpackedFile } from './deckFile';
 import type { DeckGroup } from './groups';
+import type { SavedKit } from './kitFile';
 import type { SandboxTable } from './sandbox';
 import { readImageBytes } from './storage';
 import type { Deck } from './types';
@@ -24,7 +25,18 @@ export interface FileContents {
   groups?: DeckGroup[];
   /** The tables' groups (in a backup). */
   tableGroups?: TableGrouping;
+  /** Kits (whose decks must be among `decks`). */
+  kits?: SavedKit[];
+  /** The kits' groups (in a backup), by their places among `kits`. */
+  kitGroups?: FileTableGroup[];
 }
+
+/** A file for one kit: the kit, and its decks. */
+export const kitFile = (kit: SavedKit, allDecks: Deck[]): FileContents => ({
+  name: kit.name,
+  decks: allDecks.filter((d) => kit.deckIds.includes(d.id)),
+  kits: [kit],
+});
 
 /** A file for one table: the table, and the decks its cards come from. */
 export const tableFile = (table: SandboxTable, allDecks: Deck[]): FileContents => ({
@@ -33,13 +45,22 @@ export const tableFile = (table: SandboxTable, allDecks: Deck[]): FileContents =
   tables: [table],
 });
 
-/** Everything: every deck, group and table, named by today's date. */
-export const everythingFile = (decks: Deck[], tables: SandboxTable[], groups: DeckGroup[], tableGroups?: TableGrouping): FileContents => ({
+/** Everything: every deck, group, table and kit, named by today's date. */
+export const everythingFile = (
+  decks: Deck[],
+  tables: SandboxTable[],
+  groups: DeckGroup[],
+  tableGroups?: TableGrouping,
+  kits?: SavedKit[],
+  kitGroups?: FileTableGroup[],
+): FileContents => ({
   name: `Shufflevale backup ${new Date().toISOString().slice(0, 10)}`,
   decks,
   tables,
   groups,
   tableGroups,
+  kits,
+  kitGroups,
 });
 
 /**
@@ -50,8 +71,8 @@ export const FILE_UTI = 'com.3rianmurray.shufflevale.file';
 const FILE_MIME = 'application/x-shufflevale';
 
 /** Writes the file at `target`: what's in it, then each picture, one at a time. */
-function writeFile(target: File, { decks, tables, groups, tableGroups }: FileContents) {
-  const { file, pictures } = packManifest(decks, tables ?? [], groups ?? [], tableGroups);
+function writeFile(target: File, { decks, tables, groups, tableGroups, kits, kitGroups }: FileContents) {
+  const { file, pictures } = packManifest(decks, tables ?? [], groups ?? [], tableGroups, kits, kitGroups);
   if (target.exists) target.delete();
   target.create();
   const handle = target.open(FileMode.WriteOnly);

@@ -13,7 +13,7 @@ test('deleting a deck warns about the sessions and tables using it', () => {
   const inHand = { ...newSandbox('h', 'Poker', 0), hands: [[{ iid: '2', deckId: 'd', cardId: 'c', faceUp: true }], [], [], []] };
   const other = newSandbox('o', 'Empty', 0);
   const text = deleteDeckWarning('d', [session], [table, inHand, other]);
-  assert.match(text, /session "Zombies"/);
+  assert.match(text, /kit "Zombies"/);
   assert.match(text, /tables "Solitaire" and "Poker"/);
   assert.doesNotMatch(text, /Empty/);
   assert.doesNotMatch(deleteDeckWarning('d', [], [other]), /table/);

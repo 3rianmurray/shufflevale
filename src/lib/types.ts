@@ -201,12 +201,66 @@ export interface Deck {
   updatedAt: number;
 }
 
-/** A set of decks played together, e.g. a game's spawn, item and event decks. Swipe between them while playing. */
+/** One die on a kit's dice page. */
+export interface KitDie {
+  id: string;
+  /** Its number of faces. */
+  sides: number;
+  /** The face it last landed on, and how it lies (degrees clockwise). */
+  value: number;
+  angle: number;
+  /** A color chosen for it (none: its kind's own). */
+  color?: string;
+  /** A d6's faces of the player's own, and each picture's color (as a table's custom die has). */
+  faces?: (string | null)[];
+  faceColors?: (string | null)[];
+  /** Picked out: then Roll throws only those picked, and Remove takes them away. */
+  selected?: boolean;
+  /** Where it's been left or landed, as shares of the page's dice area across and down (none: its grid spot). */
+  x?: number;
+  y?: number;
+}
+
+/** A page of dice in a kit. */
+export interface DiceTool {
+  id: string;
+  kind: 'dice';
+  dice: KitDie[];
+  /** Kept in even rows, rather than lying where they land or are dragged. */
+  grid?: boolean;
+}
+
+export interface KitCounter {
+  id: string;
+  name: string;
+  value: number;
+}
+
+/** A kit's page that isn't a deck: one tool to a page. */
+export type KitTool =
+  | DiceTool
+  /** 1 heads, 2 tails. */
+  | { id: string; kind: 'coin'; value: number }
+  | { id: string; kind: 'counters'; counters: KitCounter[] }
+  /** A countdown of `seconds`: running till `endsAt` (ms), or paused with `left` seconds; neither, not started. */
+  | { id: string; kind: 'timer'; seconds: number; endsAt?: number; left?: number }
+  /** `rounds[r][p]` is player p's score in round r. */
+  | { id: string; kind: 'score'; players: string[]; rounds: number[][] };
+
+export type KitToolKind = KitTool['kind'];
+
+/**
+ * A kit (called a session in the code): the things a game needs, one to a page, swiped between while playing.
+ */
 export interface Session {
   id: string;
   name: string;
-  /** In the order they appear when swiping. */
   deckIds: string[];
+  tools?: KitTool[];
+  /** The pages' order: deck and tool ids (see `pageOrder` in lib/kit, which fills any gaps). */
+  order?: string[];
+  /** The kit it is, for one that came from a file: where it was first made (see `Deck.origin`). */
+  origin?: string;
   createdAt: number;
   updatedAt: number;
 }

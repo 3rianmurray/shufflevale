@@ -11,7 +11,7 @@ export const TIPS = {
   'tables-hold-stack': 'Hold a stack a moment before dragging to pick up the whole thing.',
   'tables-second-finger': 'While carrying cards, tap others with a second finger to pick them up too.',
   'tables-fold-hand': 'Tap the hand’s tab to fold it away: its cards turn face down, so the phone can be passed round.',
-  'session-swipe': 'You can also swipe sideways to move between this session’s decks.',
+  'session-swipe': 'You can also swipe sideways to move between this kit’s pages.',
   'home-swipe': 'Quicker: swipe a row right to duplicate it, or left to delete it.',
   'deck-hold-reorder': 'Hold a card and drag it to reorder the deck.',
   'tables-tap-twice': 'Tap a card to pick it out; tap it again for all its options.',
