@@ -2207,8 +2207,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       const hit = stackAt(L.table, w.x, w.y, L.size);
       const c = hit && [...hit.stack.cards].reverse().find((k) => !carried.has(k.iid));
       if (hit && c) add = { src: { kind: 'card', stackId: hit.stack.id, iid: c.iid }, card: c };
-      // On iPad, a tap on empty table (no card there, nor a piece): what's carried turns over.
-      if (!hit && IS_PAD && !pieceAt(L.table, w.x, w.y)) return turnOver();
+      // A tap on empty table (no card there, nor a piece): what's carried turns over.
+      if (!hit && !pieceAt(L.table, w.x, w.y)) return turnOver();
     }
     if (!add) return;
     // Only cards facing the same way as what's carried: a pile never mixes the two. Nor is a card that never
