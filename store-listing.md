@@ -78,13 +78,8 @@ New to it? A short guided tour walks you through making your first deck and play
 ## Keywords (100 max, comma separated, no spaces; words in the name and subtitle already count)
 card,deck,builder,maker,tabletop,board game,solitaire,flashcards,tarot,shuffle,scan,sprite,proxy,tcg
 
-## What's New in This Version (2.6.0)
-• Sessions are now Kits: put decks, dice, a coin, counters, a score sheet and a timer together, one to a page, and swipe between them.
-• Kit dice: pick which ones to roll, drag them anywhere or keep them in a grid, double-tap one to roll it, and hold one to change its color.
-• A new 3D coin that tosses, spins and settles, on tables and in kits.
-• Group your kits on the home screen, and share or back them up with Pro.
-• Your own faces on a kit's dice, with Pro.
-• See-through cards no longer show card edges under them.
+## What's New in This Version (2.6.0), as entered
+Sessions are now Kits: put decks, dice, a coin, counters, a score sheet and a timer together, one to a page, and swipe between them.
 
 ## Category
 Primary: Games, with the Board subcategory (or Entertainment, if you'd rather it not be listed as a game)
