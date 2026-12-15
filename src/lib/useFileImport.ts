@@ -18,6 +18,7 @@ import type { OpenedFile } from './deckExport';
 import * as haptics from './haptics';
 import { newId } from './id';
 import { remapKit } from './kitFile';
+import { addKitGroups } from './kitGroups';
 import { cardRoom } from './limits';
 import { pictureComparer } from './pictureCompare';
 import { playThemeKey, setPlayTheme } from './playThemes';
@@ -187,6 +188,8 @@ export function useFileImport() {
     const decks = new Map([...map].map(([from, to]) => [from, to.id]));
     const added: { id: string; name: string }[] = [];
     const replaced: Session[] = [];
+    // Where each of the file's kits went, for its kit groups (a backup's).
+    const ids: string[] = [];
     // (Last first: each new one goes at the top, so they end up in the file's order.)
     for (let i = found.kits.length - 1; i >= 0; i--) {
       const kit = remapKit(found.kits[i], decks, newId, picture);
@@ -194,6 +197,7 @@ export function useFileImport() {
       if (here) {
         replaced.unshift(here);
         updateSession(here.id, kit);
+        ids[i] = here.id;
         continue;
       }
       // Kept beside the one here, it's a kit of its own.
@@ -201,7 +205,9 @@ export function useFileImport() {
       const theme = found.kits[i].theme;
       if (theme) setPlayTheme(playThemeKey('', made.id), theme);
       added.unshift(made);
+      ids[i] = made.id;
     }
+    addKitGroups(found.kitGroups, ids);
     return { added, replaced };
   };
 

@@ -23,6 +23,7 @@ import type { FileContents } from '../lib/deckExport';
 import { whileBusy } from '../lib/busy';
 import { backUpWithNotice, shareWithNotice } from '../lib/fileActions';
 import { useKitFileActions } from '../lib/kitActions';
+import { createKitGroup, deleteKitGroup, fileKitGroups, placedKits, renameKitGroup, setKitGrouping, toggleKitGroup, useKitGroups } from '../lib/kitGroups';
 import { chosenPlayTheme, playThemeKey } from '../lib/playThemes';
 import { anyMatches, holdFile, useFileImport } from '../lib/useFileImport';
 import { findDuplicates } from '../lib/deckMatch';
@@ -75,7 +76,8 @@ export default function HomeScreen() {
     createSession,
     updateSession,
     deleteSession,
-    moveSession,
+    duplicateSession,
+    arrangeSessions,
     getDeck,
     groups,
     createGroup,
@@ -89,6 +91,7 @@ export default function HomeScreen() {
   const sandboxes = useSandboxes();
   const tablesPerDeck = useMemo(() => countTablesByDeck(sandboxes), [sandboxes]);
   const tableGrouping = useTableGroups();
+  const kitGroups = useKitGroups();
   const { addFile, addParts, fits, planFile } = useFileImport();
 
   // The walkthrough starts by itself the first time the app opens; after that, from the help button.
@@ -129,6 +132,7 @@ export default function HomeScreen() {
   const [tableMenu, setTableMenu] = useState<string | null>(null);
   /** The kit (session in the code) whose options are showing. */
   const [kitMenu, setKitMenu] = useState<string | null>(null);
+  const [kitGroupMenu, setKitGroupMenu] = useState<string | null>(null);
   /** The app's menu (••• at the top): files and the examples. */
   const [appMenuOpen, setAppMenuOpen] = useState(false);
   /** The menu is closing (at once) for Pro, or on iPad Help or About, to come up over the screen. */
@@ -274,6 +278,7 @@ export default function HomeScreen() {
       groups,
       tableGrouping,
       sessions.map((s) => ({ ...s, theme: chosenPlayTheme(playThemeKey('', s.id)) })),
+      fileKitGroups(sessions, kitGroups),
     );
   };
   /**
@@ -366,6 +371,39 @@ export default function HomeScreen() {
     ]);
   };
 
+  const newKitGroup = () => askName('New group', `Group ${kitGroups.groups.length + 1}`, (name) => createKitGroup(name));
+  const menuKitGroup = kitGroups.groups.find((g) => g.id === kitGroupMenu);
+  /** As a table group's: what's to become of its kits, asked (empty, it just goes). */
+  const confirmDeleteKitGroup = (id: string) => {
+    const group = kitGroups.groups.find((g) => g.id === id);
+    if (!group) return;
+    const inIt = sessions.filter((s) => kitGroups.groupOf[s.id] === id);
+    if (!inIt.length) {
+      deleteKitGroup(id);
+      swipeTipSoon();
+      return;
+    }
+    haptics.warn();
+    Alert.alert(`Delete the group “${group.name}”?`, undefined, [
+      {
+        text: inIt.length === 1 ? 'Keep the kit' : 'Keep the kits',
+        onPress: () => {
+          deleteKitGroup(id);
+          swipeTipSoon();
+        },
+      },
+      {
+        text: inIt.length === 1 ? 'Delete the kit too' : `Delete all ${inIt.length} kits too`,
+        style: 'destructive',
+        onPress: () => {
+          deleteKitGroup(id);
+          for (const s of inIt) deleteSession(s.id);
+        },
+      },
+      { text: 'Cancel', style: 'cancel', onPress: closeRows },
+    ]);
+  };
+
   const drop = (row: Row, at: number) => {
     if (row.kind === 'end') return;
     // Either way, the decks' order and groups, and where each group lies among them.
@@ -387,7 +425,7 @@ export default function HomeScreen() {
   const groupHeader = (
     group: DeckGroup,
     count: number,
-    unit: 'deck' | 'table',
+    unit: 'deck' | 'table' | 'kit',
     lifted: boolean,
     on: { toggle: () => void; menu: () => void; remove: () => void },
   ) => {
@@ -420,7 +458,7 @@ export default function HomeScreen() {
     return lifted ? (
       <View style={styles.groupGap}>{groupRow}</View>
     ) : (
-      <SwipeRow style={styles.groupGap} radius={10} {...swipe(`${unit === 'deck' ? 'group' : 'tableGroup'}:${group.id}`, on.remove)}>
+      <SwipeRow style={styles.groupGap} radius={10} {...swipe(`${unit === 'deck' ? 'group' : `${unit}Group`}:${group.id}`, on.remove)}>
         {groupRow}
       </SwipeRow>
     );
@@ -583,7 +621,7 @@ export default function HomeScreen() {
               accessibilityHint="Shows the kit's options."
               {...rowActions([
                 { name: 'play', label: 'Play', run: () => router.push({ pathname: '/session/[id]', params: { id: s.id } }) },
-                { name: 'duplicate', label: 'Duplicate', run: () => createSession(`${s.name} Copy`, s.deckIds, s.tools, s.order) },
+                { name: 'duplicate', label: 'Duplicate', run: () => duplicateSession(s.id) },
                 { name: 'delete', label: 'Delete', run: () => confirmDeleteSession(s.id, s.name) },
               ])}>
               <View style={{ flex: 1 }}>
@@ -597,13 +635,15 @@ export default function HomeScreen() {
               <Button label="Play" variant="primary" onPress={() => router.push({ pathname: '/session/[id]', params: { id: s.id } })} />
             </Pressable>
     );
+    const indent = kitGroups.groupOf[s.id] && kitGroups.groups.some((g) => g.id === kitGroups.groupOf[s.id]) ? styles.inGroup : undefined;
     return lifted ? (
-      sessionRow
+      <View style={indent}>{sessionRow}</View>
     ) : (
       <SwipeRow
+        style={indent}
         {...swipe(`session:${s.id}`, () => confirmDeleteSession(s.id, s.name), () => {
           closeRows();
-          createSession(`${s.name} Copy`, s.deckIds, s.tools, s.order);
+          duplicateSession(s.id);
           haptics.success();
         })}>
         {sessionRow}
@@ -621,38 +661,46 @@ export default function HomeScreen() {
     | { kind: 'table'; id: string }
     | { kind: 'tableGroup'; id: string }
     | { kind: 'tableEnd'; id: string }
-    | { kind: 'session'; id: string };
-  // Tables are grouped as decks are (the same rows: see lib/groups), each kind of row named for tables.
+    | { kind: 'session'; id: string }
+    | { kind: 'kitGroup'; id: string }
+    | { kind: 'kitEnd'; id: string };
+  // Tables and kits are grouped as decks are (the same rows: see lib/groups), each kind of row named for them.
   const placed = placedTables(sandboxes, tableGrouping);
   const tableRows: HomeRow[] = buildRows(placed, tableGrouping.groups).map((r) =>
     r.kind === 'deck' ? { kind: 'table', id: r.id } : r.kind === 'group' ? { kind: 'tableGroup', id: r.id } : { kind: 'tableEnd', id: r.id },
   );
+  const kitsPlaced = placedKits(sessions, kitGroups);
+  const kitRows: HomeRow[] = buildRows(kitsPlaced, kitGroups.groups).map((r) =>
+    r.kind === 'deck' ? { kind: 'session', id: r.id } : r.kind === 'group' ? { kind: 'kitGroup', id: r.id } : { kind: 'kitEnd', id: r.id },
+  );
   const showTables = sandboxes.length > 0 || tableGrouping.groups.length > 0;
+  const showKits = sessions.length > 0 || kitGroups.groups.length > 0;
   const tablesStart = showTables ? 1 : 0;
-  const sessionsStart = tablesStart + tableRows.length + (sessions.length ? 1 : 0);
-  const decksStart = sessionsStart + sessions.length + 1;
+  const sessionsStart = tablesStart + tableRows.length + (showKits ? 1 : 0);
+  const decksStart = sessionsStart + kitRows.length + 1;
   const homeRows: HomeRow[] = [
     ...(showTables ? [{ kind: 'heading' as const, id: 'tables' as const }] : []),
     ...tableRows,
-    ...(sessions.length ? [{ kind: 'heading' as const, id: 'sessions' as const }] : []),
-    ...sessions.map((s) => ({ kind: 'session' as const, id: s.id })),
+    ...(showKits ? [{ kind: 'heading' as const, id: 'sessions' as const }] : []),
+    ...kitRows,
     { kind: 'heading', id: 'decks' },
     ...rows,
   ];
   const dropRange = (r: HomeRow): [number, number] =>
     r.kind === 'table' || r.kind === 'tableGroup'
       ? [tablesStart, tablesStart + tableRows.length]
-      : r.kind === 'session'
-        ? [sessionsStart, sessionsStart + sessions.length]
+      : r.kind === 'session' || r.kind === 'kitGroup'
+        ? [sessionsStart, sessionsStart + kitRows.length]
         : [decksStart, homeRows.length];
-  /** The group a deck or table dropped at `at` goes into (between its header and its end): its header's and end's rows. */
+  const isEnd = (k: HomeRow['kind']) => k === 'end' || k === 'tableEnd' || k === 'kitEnd';
+  /** The group a deck, table or kit dropped at `at` goes into (between its header and its end): its header's and end's rows. */
   const groupAt = (r: HomeRow, at: number): [number, number] | null => {
-    if (r.kind !== 'deck' && r.kind !== 'table') return null;
+    if (r.kind !== 'deck' && r.kind !== 'table' && r.kind !== 'session') return null;
     for (let i = at - 1; i >= 0; i--) {
       const k = homeRows[i].kind;
-      if (k === 'end' || k === 'tableEnd' || k === 'heading') return null;
-      if (k === 'group' || k === 'tableGroup') {
-        const end = homeRows.findIndex((x, j) => j > i && (x.kind === 'end' || x.kind === 'tableEnd') && x.id === homeRows[i].id);
+      if (isEnd(k) || k === 'heading') return null;
+      if (k === 'group' || k === 'tableGroup' || k === 'kitGroup') {
+        const end = homeRows.findIndex((x, j) => j > i && isEnd(x.kind) && x.id === homeRows[i].id);
         return end === -1 ? null : [i, end];
       }
     }
@@ -662,10 +710,11 @@ export default function HomeScreen() {
     if (r.kind === 'table' || r.kind === 'tableGroup') {
       const to = at - tablesStart;
       arrangeTables(r.kind === 'table' ? dropDeck(placed, tableGrouping.groups, r.id, to) : dropGroup(placed, tableGrouping.groups, r.id, to));
-    } else if (r.kind === 'session') {
-      const from = sessions.findIndex((s) => s.id === r.id);
+    } else if (r.kind === 'session' || r.kind === 'kitGroup') {
       const to = at - sessionsStart;
-      moveSession(r.id, to > from ? to - 1 : to);
+      const next = r.kind === 'session' ? dropDeck(kitsPlaced, kitGroups.groups, r.id, to) : dropGroup(kitsPlaced, kitGroups.groups, r.id, to);
+      arrangeSessions(next.order);
+      setKitGrouping(next.groups, next.groupOf);
     } else if (r.kind === 'deck' || r.kind === 'group') {
       drop(r, at - decksStart);
     }
@@ -690,8 +739,22 @@ export default function HomeScreen() {
     ) : (
       <View style={[styles.sectionRow, showTables && styles.laterSection]}>
         <Text style={styles.section}>Kits</Text>
+        <Pressable onPress={newKitGroup} hitSlop={10} accessibilityRole="button" accessibilityLabel="New kit group" style={({ pressed }) => pressed && { opacity: 0.6 }}>
+          <Text style={styles.sectionLink}>New Group</Text>
+        </Pressable>
       </View>
     );
+
+  const renderKitGroup = (id: string, lifted: boolean) => {
+    const group = kitGroups.groups.find((g) => g.id === id);
+    if (!group) return null;
+    const count = kitsPlaced.filter((k) => k.groupId === id).length;
+    return groupHeader(group, count, 'kit', lifted, {
+      toggle: () => toggleKitGroup(id),
+      menu: () => setKitGroupMenu(id),
+      remove: () => confirmDeleteKitGroup(id),
+    });
+  };
 
   const renderTableGroup = (id: string, lifted: boolean) => {
     const group = tableGrouping.groups.find((g) => g.id === id);
@@ -711,11 +774,13 @@ export default function HomeScreen() {
         ? renderTable(r.id, lifted)
         : r.kind === 'tableGroup'
           ? renderTableGroup(r.id, lifted)
-          : r.kind === 'tableEnd'
+          : r.kind === 'tableEnd' || r.kind === 'kitEnd'
             ? <View style={styles.groupEnd} />
             : r.kind === 'session'
               ? renderSession(r.id, lifted)
-              : renderRow(r, lifted);
+              : r.kind === 'kitGroup'
+                ? renderKitGroup(r.id, lifted)
+                : renderRow(r, lifted);
 
   return (
     <View style={styles.screen}>
@@ -733,10 +798,10 @@ export default function HomeScreen() {
         rows={homeRows}
         keyOf={(r) => `${r.kind}:${r.id}`}
         // Headings and a group's end row (no height of its own) get no gap under them.
-        renderRow={(r) => <View style={r.kind === 'heading' || r.kind === 'end' || r.kind === 'tableEnd' ? undefined : styles.rowWrap}>{renderHome(r)}</View>}
+        renderRow={(r) => <View style={r.kind === 'heading' || isEnd(r.kind) ? undefined : styles.rowWrap}>{renderHome(r)}</View>}
         renderLifted={(r) => <View style={styles.liftedWrap}>{renderHome(r, true)}</View>}
         // Headings stay put, and a row swiped open can't be picked up: a press on it closes it instead.
-        canLift={(r, x, width) => r.kind !== 'heading' && r.kind !== 'end' && r.kind !== 'tableEnd' && openRow?.key !== `${r.kind}:${r.id}` && x < width - BUTTON_ZONE}
+        canLift={(r, x, width) => r.kind !== 'heading' && !isEnd(r.kind) && openRow?.key !== `${r.kind}:${r.id}` && x < width - BUTTON_ZONE}
         dropRange={dropRange}
         groupAt={groupAt}
         onDrop={dropHome}
@@ -744,7 +809,7 @@ export default function HomeScreen() {
         contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 120 }]}
         footer={
           decks.length || groups.length ? (
-            <Text style={styles.hint}>Hold any row to drag it. Drop a deck or table under a group to file it there.</Text>
+            <Text style={styles.hint}>Hold any row to drag it. Drop a deck, table or kit under a group to file it there.</Text>
           ) : (
             <View style={styles.empty}>
               <Text style={styles.emptyTitle}>No decks yet</Text>
@@ -966,6 +1031,34 @@ export default function HomeScreen() {
         }
       />
 
+      <ActionSheet
+        visible={!!menuKitGroup}
+        title={menuKitGroup?.name}
+        onClose={() => setKitGroupMenu(null)}
+        actions={
+          menuKitGroup
+            ? [
+                ...(Platform.OS === 'ios'
+                  ? [
+                      {
+                        label: 'Rename group',
+                        opensModal: true,
+                        onPress: () => askName('Rename group', menuKitGroup.name, (name) => renameKitGroup(menuKitGroup.id, name)),
+                      },
+                    ]
+                  : []),
+                {
+                  label: 'Delete group…',
+                  destructive: true,
+                  groupStart: true,
+                  opensModal: true,
+                  onPress: () => confirmDeleteKitGroup(menuKitGroup.id),
+                },
+              ]
+            : []
+        }
+      />
+
       {/* A kit's options, as a table's: tapping its row shows them. */}
       <ActionSheet
         visible={!!menuKit}
@@ -987,7 +1080,7 @@ export default function HomeScreen() {
                 {
                   label: 'Duplicate',
                   onPress: () => {
-                    createSession(`${menuKit.name} Copy`, menuKit.deckIds, menuKit.tools, menuKit.order);
+                    duplicateSession(menuKit.id);
                     swipeTipSoon();
                   },
                 },

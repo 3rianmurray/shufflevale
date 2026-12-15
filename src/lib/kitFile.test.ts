@@ -56,6 +56,17 @@ test('a kit goes in a file with its decks, tools, order, theme and dice faces', 
   assert.deepEqual(made.order, [tools[1].id, 'new-deck', tools[0].id]);
 });
 
+test("a backup's kit groups come back with their kits", () => {
+  const second = { ...kit, id: 'k2', name: 'Solo', deckIds: [] };
+  const groups = [{ name: 'Weekly', collapsed: true, tables: [1], before: 0 }];
+  const { file } = packManifest([deck], [], [], undefined, [kit, second], groups);
+  const read = unpackManifest(JSON.stringify(file), (name, ext) => ({ ext, name, bytes: () => new Uint8Array() }));
+  assert.deepEqual(read.kitGroups, groups);
+  // A group pointing at kits that aren't there is left out.
+  const broken = { ...file, kitGroups: [{ name: 'Gone', tables: [7] }] };
+  assert.deepEqual(unpackManifest(JSON.stringify(broken), (name, ext) => ({ ext, name, bytes: () => new Uint8Array() })).kitGroups, []);
+});
+
 test('a kit of tools alone makes a file that opens', () => {
   const { read } = throughFile([], [{ ...kit, deckIds: [], order: undefined }]);
   assert.equal(read.kits.length, 1);
