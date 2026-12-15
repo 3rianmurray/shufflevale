@@ -317,7 +317,9 @@ test('dealing takes cards off the top, one at a time, into the chosen hand', () 
   // Drawn with the corner button: face up, whichever way it lay.
   const down = tableWith({ id: 's', x: 0, y: 0, angle: 0, cards: [card('a'), { ...card('b'), faceUp: false }] });
   assert.equal(dealToHand(down, 's', 1, 0).hands[0][0].faceUp, false);
-  assert.equal(dealToHand(down, 's', 1, 0, true).hands[0][0].faceUp, true);
+  assert.equal(dealToHand(down, 's', 1, 0, { faceUp: true }).hands[0][0].faceUp, true);
+  // A draw: into the hand's first spot, the others moved along.
+  assert.deepEqual(dealToHand(dealt, 's', 1, 3, { first: true }).hands[3].map((c) => c.iid), ['a', 'c', 'b']);
 });
 test('solitaire deals seven fanned columns on the grid, the stock beside them, and the camera starts on it', () => {
   const deck = { id: 'd', name: 'P', backImage: null, cards: Array.from({ length: 52 }, (_, i) => ({ id: `c${i}`, name: '', image: '' })), createdAt: 0, updatedAt: 0 } as Deck;

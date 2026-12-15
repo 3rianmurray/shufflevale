@@ -1968,8 +1968,14 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const drawPicked = () => {
     if (!table || chosen.length !== 1) return;
     playSound('cardFlip');
-    commit(dealToHand(table, chosen[0], 1, myHand, true));
+    commit(dealToHand(table, chosen[0], 1, myHand, { faceUp: true, first: true }));
+    if (myHand === handIndex) handToStart();
     haptics.drop();
+  };
+  /** The hand scrolled back to its start, where a drawn card goes. */
+  const handToStart = () => {
+    handScroll.set(0);
+    handList.get()?.scrollTo({ x: 0, animated: true });
   };
   /** The trash button, for the selection: all of it off the table (undo brings it back). */
   const trashSelection = () => {
@@ -4298,7 +4304,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                 icon: { ios: 'arrow.down.to.line', android: 'download', web: 'download' } as const,
                 onPress: () => {
                   playSound('cardFlip');
-                  commit(dealToHand(table, menuStack.id, 1, myHand));
+                  commit(dealToHand(table, menuStack.id, 1, myHand, { first: true }));
+                  if (myHand === handIndex) handToStart();
                   haptics.drop();
                   // After a few times: dragging a card into the hand does this too.
                   offerTipAfterUses('tables-drag-to-hand');
