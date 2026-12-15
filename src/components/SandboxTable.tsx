@@ -1742,11 +1742,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     commit(chosen.length === 1 && !groupMoving ? settleOnto(flipped, chosen[0]) : flipped);
     haptics.tick();
   };
-  /** The draw button, with one stack picked out: its top card into the open hand (as its menu's Draw). */
+  /** The draw button, with one stack picked out: its top card into the open hand, face up. */
   const drawPicked = () => {
     if (!table || chosen.length !== 1) return;
     playSound('cardFlip');
-    commit(dealToHand(table, chosen[0], 1, handIndex));
+    commit(dealToHand(table, chosen[0], 1, handIndex, true));
     haptics.drop();
   };
   /** The trash button, for the selection: all of it off the table (undo brings it back). */
