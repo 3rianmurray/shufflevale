@@ -2,9 +2,12 @@
 
 ## Next version (2.6.0): what changes in App Store Connect
 Drafted 2026-12-15. The text below is already updated for it; the live listing is in git history.
-- [ ] Description: "Play several decks at once" (sessions) is now the Kits section; Free/Pro paragraph mentions kits.
-- [ ] What's New: paste the 2.6.0 text below.
-- [ ] App Review notes and the Pro purchase's review note: updated for kits.
+- [x] Version 2.6.0 created in App Store Connect (2026-12-15), Prepare for Submission.
+- [x] Description: entered as "Description (live, 2.6.0)" below (the live 2.5.0 text with the session bullet turned into kits).
+- [x] What's New: entered.
+- [x] App Review notes: entered, with a kits paragraph.
+- [ ] Pro purchase's review note: left as is (accurate, approved; editing could send it back to review).
+- [ ] Build: upload the 2.6.0 build and pick it on the version page.
 - [ ] Screenshots 4 and 9 (iPhone and iPad): they show a session; replace them (see the list below).
 - [ ] App preview video, if you make one: shots 11 and 22 now show a kit (see marketing/trailer-storyboard.md).
 - [ ] Promotional text and keywords: no change needed.
@@ -19,7 +22,25 @@ Your own cards, ready to play
 ## Promotional text (170 max; can be changed any time without review)
 Got a sprite sheet? Shufflevale finds the grid and cuts it into a deck for you. Or scan cards with the camera, then play them on an open table.
 
-## Description (4000 max)
+## Description (live, 2.6.0), as entered in App Store Connect
+Turn the cards you already own into a game you can play anywhere.
+
+Board game cards, homemade games, prototypes, flashcards, tarot, anything with a front and a back. Shufflevale puts them on your phone, ready to shuffle, deal and play.
+
+WHY YOU'LL LOVE IT
+• Make a deck in minutes. Scan cards with the camera, or import pictures from Photos or Files. Cut a whole sprite sheet into cards at once.
+• Play the way you would with real cards. Flip, shuffle, deal, draw and search. Set cards aside and pick up where you left off.
+• Lay out your whole game on a table. Drag, flip, turn and stack cards. Roll dice, count with counters, run timers, and lock anything that should stay put.
+• Keep a whole game in one kit. Put its decks together with 3D dice, a coin, counters, a score sheet and a timer, one to a page, and swipe between them.
+• Private by design. Your decks stay on your phone. No account, no ads, no tracking.
+
+START IN SECONDS
+A guided tour builds your first deck with you, and a ready-dealt Solitaire and Playground table shows what a table can do.
+
+FREE TO TRY
+Start free with 200 cards of your own and every feature to play them, kits included. Shufflevale Pro is a one-time purchase that unlocks unlimited cards, your own custom art and tokens, and deck, table and kit files you can share, back up, and move to a new device.
+
+## Description (longer draft, not in use)
 Shufflevale turns the cards you have into decks you can play on your iPhone and iPad: board game cards, homemade games, prototypes, flash cards, tarot, anything with a front and a back.
 
 MAKE A DECK IN MINUTES
