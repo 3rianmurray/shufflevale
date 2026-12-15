@@ -95,6 +95,8 @@ export interface DeckFile {
   tableGroups?: FileTableGroup[];
   /** Kits, their decks among the file's (older files have none). */
   kits?: FileKit[];
+  /** The kits' groups on the home screen, as `tableGroups` (their `tables` are places among `kits`). */
+  kitGroups?: FileTableGroup[];
 }
 
 /**
@@ -137,6 +139,8 @@ export interface UnpackedFile {
   tableGroups: FileTableGroup[];
   /** Its kits, their decks by their ids in the file, their dice's pictures keys into `images`. */
   kits: FileKit[];
+  /** The kits' groups, as `tableGroups` (by place among `kits`). */
+  kitGroups: FileTableGroup[];
 }
 
 /** A group read back from a file: its id in the file (which its decks' `fileGroup` is), and the deck it lies above. */
@@ -186,6 +190,8 @@ export function packManifest(
   groups: DeckGroup[] = [],
   tableGrouping?: TableGrouping,
   kits: SavedKit[] = [],
+  /** The kits' groups (see `fileKitGroups`), by their places among `kits`. */
+  kitGroups: FileTableGroup[] = [],
 ): { file: DeckFile; pictures: PackedPicture[] } {
   const images: Record<string, FileImage> = {};
   const pictures: PackedPicture[] = [];
@@ -264,6 +270,7 @@ export function packManifest(
       : {}),
     ...(tableGroups.length ? { tableGroups } : {}),
     ...(kits.length ? { kits: kits.map((k) => packKit({ ...k, deckIds: k.deckIds.filter((d) => ids.has(d)) }, keyOf)) } : {}),
+    ...(kits.length && kitGroups.length ? { kitGroups } : {}),
   };
   return { file, pictures };
 }
@@ -566,9 +573,28 @@ function unpackWith(file: Record<string, unknown>, picture: (key: string) => Fil
       tables.push(laid);
     });
   }
-  // The tables' groups: each with at least one table kept, and lying above one of them or none.
+  const tableGroups = groupsFrom(file.tableGroups, keptAt);
+  // Kits, and their groups (as the tables'), each kit's place in the file to where it is among those kept.
+  const kits: FileKit[] = [];
+  const kitAt = new Map<number, number>();
+  (hasKits ? (file.kits as unknown[]).slice(0, MAX_KITS) : []).forEach((k, i) => {
+    const kit = kitFrom(k, deckIds, pieceImage);
+    if (!kit) return;
+    kitAt.set(i, kits.length);
+    kits.push(kit);
+  });
+  const kitGroups = groupsFrom(file.kitGroups, kitAt);
+  const part = partFrom(file.part);
+  return { ...(part ? { part } : {}), decks, tables, groups, images: tableImages, tableGroups, kits, kitGroups };
+}
+
+/**
+ * Groups of tables (or kits) from a file: each with at least one of them kept (`keptAt`: their places in the file
+ * to where they are among those kept), and lying above one of them or none.
+ */
+function groupsFrom(raw: unknown, keptAt: Map<number, number>): FileTableGroup[] {
   const seen = new Set<number>();
-  const tableGroups: FileTableGroup[] = (Array.isArray(file.tableGroups) ? file.tableGroups.slice(0, MAX_GROUPS) : []).flatMap((g: unknown) => {
+  return (Array.isArray(raw) ? raw.slice(0, MAX_GROUPS) : []).flatMap((g: unknown) => {
     if (!isObject(g) || !Array.isArray(g.tables)) return [];
     const members = g.tables.flatMap((n: unknown) => {
       const at = typeof n === 'number' ? keptAt.get(n) : undefined;
@@ -580,9 +606,6 @@ function unpackWith(file: Record<string, unknown>, picture: (key: string) => Fil
     const before = typeof g.before === 'number' ? keptAt.get(g.before) : undefined;
     return [{ name: nameFrom(g.name, 'Group'), ...(g.collapsed === true ? { collapsed: true } : {}), tables: members, ...(before !== undefined ? { before } : {}) }];
   });
-  const kits: FileKit[] = (hasKits ? (file.kits as unknown[]).slice(0, MAX_KITS) : []).flatMap((k) => kitFrom(k, deckIds, pieceImage) ?? []);
-  const part = partFrom(file.part);
-  return { ...(part ? { part } : {}), decks, tables, groups, images: tableImages, tableGroups, kits };
 }
 
 /** The most tables a file is opened with, and the most cards each can hold (as `MAX_TABLE_CARDS` in sandbox.ts). */

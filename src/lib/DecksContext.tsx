@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { AppState } from 'react-native';
 
 import { newId } from './id';
+import { kitCopied, kitGone } from './kitGroups';
 import {
   deleteDeckFiles,
   deleteImage,
@@ -106,6 +107,10 @@ interface DecksApi {
   deleteSession: (id: string) => void;
   /** Moves a session to another place in the list: `to` is its index once moved. */
   moveSession: (id: string, to: number) => void;
+  /** A copy of a kit, just after it and in its group. */
+  duplicateSession: (id: string) => Session | undefined;
+  /** Puts the kits in this order (any not listed keep their place at the end). */
+  arrangeSessions: (order: string[]) => void;
   /** Home-screen groups, in display order (see lib/groups.ts). */
   groups: DeckGroup[];
   createGroup: (name: string) => DeckGroup;
@@ -577,6 +582,33 @@ export function DecksProvider({ children }: { children: ReactNode }) {
         // A deck taken out of the session keeps its game there, so taking one out by mistake loses nothing:
         // adding it back picks up where it left off. (Reset table starts it fresh; deleting the session clears it.)
       },
+      duplicateSession(id) {
+        const from = sessions.find((s) => s.id === id);
+        if (!from) return undefined;
+        const now = Date.now();
+        // A copy is a kit of its own (no `origin`), just after the one copied, in its group.
+        const copy: Session = {
+          id: newId(),
+          name: `${from.name} Copy`,
+          deckIds: from.deckIds,
+          ...(from.tools?.length ? { tools: from.tools } : {}),
+          ...(from.order ? { order: from.order } : {}),
+          createdAt: now,
+          updatedAt: now,
+        };
+        setSessions((all) => {
+          const at = all.findIndex((s) => s.id === id);
+          return at < 0 ? [copy, ...all] : [...all.slice(0, at + 1), copy, ...all.slice(at + 1)];
+        });
+        kitCopied(id, copy.id);
+        return copy;
+      },
+      arrangeSessions(order) {
+        setSessions((all) => {
+          const byId = new Map(all.map((s) => [s.id, s]));
+          return [...order.flatMap((id) => byId.get(id) ?? []), ...all.filter((s) => !order.includes(s.id))];
+        });
+      },
       moveSession(id, to) {
         setSessions((all) => {
           const session = all.find((s) => s.id === id);
@@ -726,6 +758,7 @@ export function DecksProvider({ children }: { children: ReactNode }) {
         latest.current = latest.current.filter((d) => d.id !== goneId);
       },
       deleteSession(id) {
+        kitGone(id, sessions);
         setSessions((all) => all.filter((s) => s.id !== id));
         tables.drop((key) => key.startsWith(`${id}:`));
       },

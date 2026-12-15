@@ -16,6 +16,7 @@ const SETTINGS_FILE = 'settings.json';
 const SANDBOXES_FILE = 'sandboxes.json';
 const PREVIOUS_FILE = 'previous.json';
 const TABLE_GROUPS_FILE = 'tableGroups.json';
+const KIT_GROUPS_FILE = 'kitGroups.json';
 
 /** A file's contents, parsed, or undefined if it's missing or can't be read. */
 function parseFile<T>(file: File): T | undefined {
@@ -66,7 +67,7 @@ function writeJson(name: string, value: unknown) {
 }
 
 /** Everything the app keeps: its saved files (by name), and the folder of each deck's pictures. */
-const ALL_FILES = [DECKS_FILE, TABLES_FILE, SESSIONS_FILE, GROUPS_FILE, SETTINGS_FILE, SANDBOXES_FILE, PREVIOUS_FILE, TABLE_GROUPS_FILE];
+const ALL_FILES = [DECKS_FILE, TABLES_FILE, SESSIONS_FILE, GROUPS_FILE, SETTINGS_FILE, SANDBOXES_FILE, PREVIOUS_FILE, TABLE_GROUPS_FILE, KIT_GROUPS_FILE];
 let erasing = false;
 
 /**
@@ -135,6 +136,9 @@ export interface TableGroups {
 }
 export const loadTableGroups = () => readJson<TableGroups>(TABLE_GROUPS_FILE, { groups: [], groupOf: {} });
 export const saveTableGroups = (g: TableGroups) => writeJson(TABLE_GROUPS_FILE, g);
+/** The home screen's kit groups, the same way. */
+export const loadKitGroups = () => readJson<TableGroups>(KIT_GROUPS_FILE, { groups: [], groupOf: {} });
+export const saveKitGroups = (g: TableGroups) => writeJson(KIT_GROUPS_FILE, g);
 
 /** Decks' and tables' versions from before they were updated, replaced or merged into (see previousVersions). */
 export const loadPrevious = <T,>() => readJson<Record<string, T>>(PREVIOUS_FILE, {});
