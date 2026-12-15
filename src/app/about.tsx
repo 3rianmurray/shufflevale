@@ -10,6 +10,8 @@ import { colors } from '../theme';
 const SUPPORT = 'https://3rianmurray.github.io/shufflevale/';
 const PRIVACY = 'https://3rianmurray.github.io/shufflevale/privacy.html';
 const EMAIL = 'shufflevale@gmail.com';
+/** The App Store's page for writing a review (Apple's own rating prompt also shows now and then: see lib/review). */
+const REVIEW = 'itms-apps://apps.apple.com/app/id6823761882?action=write-review';
 
 const IS_PAD = Platform.OS === 'ios' && Platform.isPad;
 /** The iPad window's width at most (the Shufflevale menu's), and the room kept above and below it. */
@@ -22,6 +24,7 @@ export default function AboutScreen() {
   const { width, height } = useWindowDimensions();
   const { version, update } = versionLines();
   const links: [string, string][] = [
+    ['Rate Shufflevale', REVIEW],
     ['Support', SUPPORT],
     ['Privacy Policy', PRIVACY],
     [`Email ${EMAIL}`, `mailto:${EMAIL}`],

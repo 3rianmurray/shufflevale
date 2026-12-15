@@ -12,6 +12,7 @@ import { UndoBar } from '../components/UndoBar';
 import { DecksProvider } from '../lib/DecksContext';
 import { lockPhonePortrait } from '../lib/phoneOrientation';
 import { startPro } from '../lib/pro';
+import { noteDayUsed } from '../lib/review';
 import { colors } from '../theme';
 
 /**
@@ -29,6 +30,8 @@ export default function RootLayout() {
   // The App Store, for Shufflevale Pro: its price, and whether it's owned (see lib/pro).
   useEffect(() => {
     void startPro();
+    // A day of use, toward asking for a rating once the app's clearly useful (see lib/review).
+    noteDayUsed();
     // An iPhone starts upright; only a table turns (see sandbox/[id]).
     lockPhonePortrait();
   }, []);

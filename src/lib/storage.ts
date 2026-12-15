@@ -5,6 +5,7 @@ import { Alert } from 'react-native';
 
 import { newId } from './id';
 import type { DeckGroup } from './groups';
+import type { ReviewState } from './reviewRules';
 import type { PlaygroundArt, SandboxTable } from './sandbox';
 import type { Deck, Session, TableState } from './types';
 
@@ -181,6 +182,8 @@ export interface Settings {
   cameraKind?: 'cutOut';
   /** Duplicate decks the player chose to keep both of (see `pairKey` in deckMatch), so they aren't offered again. */
   keptDuplicates?: string[];
+  /** Days of use and asks for an App Store rating (see lib/reviewRules). */
+  review?: ReviewState;
 }
 export const loadSettings = () => readJson<Settings>(SETTINGS_FILE, {});
 export const saveSettings = (settings: Settings) => writeJson(SETTINGS_FILE, settings);

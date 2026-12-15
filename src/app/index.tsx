@@ -1,5 +1,5 @@
-import { Stack, router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { Stack, router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, StyleSheet, View } from 'react-native';
 import type { AccessibilityActionEvent } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -30,6 +30,7 @@ import { whenText } from '../lib/when';
 import { countTablesByDeck, deleteDeckWarning } from '../lib/deckInUse';
 import { cardRoom, cardsUsed, FREE_CARD_LIMIT } from '../lib/limits';
 import { exampleAllowances, isPlayground, usePro } from '../lib/pro';
+import { maybeAskForReview } from '../lib/review';
 import * as haptics from '../lib/haptics';
 import { buildRows, dropDeck, dropGroup } from '../lib/groups';
 import type { DeckGroup, Row } from '../lib/groups';
@@ -224,6 +225,23 @@ export default function HomeScreen() {
   const kitFileActions = useKitFileActions(menuKit, decks);
 
   const tour = useTourStep();
+
+  // Back on the home screen from a deck, kit or table (not the first time it shows): now and then, a good moment to
+  // ask for a rating (see lib/review). Never during the walkthrough. A moment's pause, so it doesn't land mid-slide.
+  const tourOn = !!tour;
+  const shownBefore = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (!shownBefore.current) {
+        shownBefore.current = true;
+        return;
+      }
+      if (tourOn) return;
+      const timer = setTimeout(() => void maybeAskForReview(used), 1200);
+      return () => clearTimeout(timer);
+    }, [tourOn, used]),
+  );
+
   const newDeck = () => {
     // In the walkthrough, it's the Sample Deck: the one from last time, started again, if it's still here.
     if (tour?.step.until === 'deck-created') {
