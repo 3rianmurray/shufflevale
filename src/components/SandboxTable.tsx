@@ -384,6 +384,7 @@ const TOOLS_HOLD_MS = 200;
 const TOOLS_DRAG_SLOP = 8;
 
 const FLIP_ICON = { ios: 'arrow.trianglehead.2.clockwise.rotate.90', android: 'flip', web: 'flip' } as const;
+const DRAW_ICON = { ios: 'arrow.down.to.line', android: 'download', web: 'download' } as const;
 /** Copy's button, the last in every menu that has it. */
 const COPY_ICON = { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' } as const;
 
@@ -1963,6 +1964,13 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     commit(chosen.length === 1 && !groupMoving ? settleOnto(flipped, chosen[0]) : flipped);
     haptics.tick();
   };
+  /** The draw button, with one stack picked out: its top card into the open hand (as its menu's Draw). */
+  const drawPicked = () => {
+    if (!table || chosen.length !== 1) return;
+    playSound('cardFlip');
+    commit(dealToHand(table, chosen[0], 1, myHand));
+    haptics.drop();
+  };
   /** The trash button, for the selection: all of it off the table (undo brings it back). */
   const trashSelection = () => {
     if (!table || !chosen.length) return;
@@ -1986,6 +1994,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const gridLive = chosen.length + pickedPieces.length > 1;
   /** Exactly one stack of two or more cards is picked out: the search button shows (yellow), to look through it. */
   const searchable = isManager || !rules.noSearch;
+  /**
+   * Exactly one stack of two or more cards picked out (not dragged): the corner button draws from it rather than
+   * flipping it (drawing is what's wanted most; Flip over stays in its ••• and a double-tap). Dragged, it flips.
+   */
+  const canDraw = !handsOff && chosen.length === 1 && (table?.stacks.find((s) => s.id === chosen[0])?.cards.length ?? 0) > 1;
   const canSearch = searchable && chosen.length === 1 && (table?.stacks.find((s) => s.id === chosen[0])?.cards.length ?? 0) > 1;
   const column: ColumnButton[] = [
     ...(chosen.length ? (['flip'] as const) : []),
@@ -2015,11 +2028,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const moreButton = slotOf('more');
   const buttonsLive = !held && !groupMoving && !toolsOpen;
   /** Which of the selection's buttons is at a point on screen, if any (while nothing's carried). */
-  const selectionButtonAt = (x: number, y: number): 'flip' | 'shuffle' | 'search' | 'gather' | 'more' | null => {
+  const selectionButtonAt = (x: number, y: number): 'flip' | 'draw' | 'shuffle' | 'search' | 'gather' | 'more' | null => {
     const on = (b: { x: number; y: number; size: number }) => Math.hypot(x - (b.x + b.size / 2), y - (b.y + b.size / 2)) <= b.size / 2 + 8;
     // Not while the tools are out: they lie over the buttons, which wait, dimmed.
     if (!buttonsLive) return null;
-    if (chosen.length && on(slot(0))) return 'flip';
+    if (chosen.length && on(slot(0))) return canDraw ? 'draw' : 'flip';
     if (canShuffle && on(shuffleButton)) return 'shuffle';
     if (canSearch && on(searchButton)) return 'search';
     if (chosen.length > 1 && on(gatherButton)) return 'gather';
@@ -2130,7 +2143,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       dropGroup: (by: { x: number; y: number }) => void;
       flipGroup: () => void;
       trashSelection: () => void;
-      selectionButtonAt: (x: number, y: number) => 'flip' | 'shuffle' | 'search' | 'gather' | 'more' | null;
+      selectionButtonAt: (x: number, y: number) => 'flip' | 'draw' | 'shuffle' | 'search' | 'gather' | 'more' | null;
+      drawPicked: () => void;
       shuffleSelection: () => void;
       searchPicked: () => void;
       gatherGroup: (lead: string) => string | undefined;
@@ -2208,7 +2222,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     ];
     return things.length ? { things: things.slice(0, MOST_DRAGGED), hide: [] } : null;
   };
-  latest.set({ liveDrag, untouched, theirStack, warnTheirs, table, size, handTop, inTray, trayLeft, trayW, hand, handIndex, handHidden, handCardAt, handInsertAt, maxHandScroll, gridOn, gridStep, setGroupInHand, flyPile, groupToHand, groupHandScale, handScaleOf, selected: chosen, setSelected: selectStacks, setLassoPath, setGroupMoving, stackButton, moreButton, dropGroup, flipGroup, trashSelection, selectionButtonAt, shuffleSelection, searchPicked, gatherGroup, flipFromTap, cameraLocked: !!table?.lockCamera, toolsOpen, showTools, fitAll: () => table && fitView(table), setHandGap: changeGap, flipButton, commit, saveCamera, setHeld, setTarget, setFlyers, setMenu, searchFrom: searching, endSearch, setGroupShift, addPieceToTable, openAddAt: (at) => { setAddAt(at); setMenu({ kind: 'components' }); }, dropIntoBag, setZoneSize, dropZoneSize, setScoreScroll, dropScoreScroll, tapPiece, setPieceDrag, dropPieces, onGridButton, gridPicked, pickedDice, pickedRollables, pickedPieces, setPickedPieces, onRollButton, onDragRollButton, rollDice, openPro, zoomTo: (t) => zoomToTarget(t), viewMid: view ? { x: view.w / 2, y: (insets.top + TOP_BAR_H + handTop - HAND_TAB_H) / 2 } : null });
+  latest.set({ liveDrag, untouched, theirStack, warnTheirs, table, size, handTop, inTray, trayLeft, trayW, hand, handIndex, handHidden, handCardAt, handInsertAt, maxHandScroll, gridOn, gridStep, setGroupInHand, flyPile, groupToHand, groupHandScale, handScaleOf, selected: chosen, setSelected: selectStacks, setLassoPath, setGroupMoving, stackButton, moreButton, dropGroup, flipGroup, trashSelection, selectionButtonAt, shuffleSelection, searchPicked, drawPicked, gatherGroup, flipFromTap, cameraLocked: !!table?.lockCamera, toolsOpen, showTools, fitAll: () => table && fitView(table), setHandGap: changeGap, flipButton, commit, saveCamera, setHeld, setTarget, setFlyers, setMenu, searchFrom: searching, endSearch, setGroupShift, addPieceToTable, openAddAt: (at) => { setAddAt(at); setMenu({ kind: 'components' }); }, dropIntoBag, setZoneSize, dropZoneSize, setScoreScroll, dropScoreScroll, tapPiece, setPieceDrag, dropPieces, onGridButton, gridPicked, pickedDice, pickedRollables, pickedPieces, setPickedPieces, onRollButton, onDragRollButton, rollDice, openPro, zoomTo: (t) => zoomToTarget(t), viewMid: view ? { x: view.w / 2, y: (insets.top + TOP_BAR_H + handTop - HAND_TAB_H) / 2 } : null });
 
   // The gesture in progress (never drawn from, so kept outside React state).
   const [gestureState] = useState(() => {
@@ -2869,7 +2883,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               // After a few times: double-tapping a card does this too.
               offerTipAfterUses('tables-double-tap');
             }
-            else if (b === 'shuffle') L.shuffleSelection();
+            else if (b === 'draw') {
+              L.drawPicked();
+              offerTipAfterUses('tables-drag-to-hand');
+            } else if (b === 'shuffle') L.shuffleSelection();
             else if (b === 'search') L.searchPicked();
             else if (b === 'gather') L.gatherGroup(L.selected[L.selected.length - 1]);
             else openPickedMenu();
@@ -6349,7 +6366,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             <View
               pointerEvents="none"
               style={[styles.flipButton, roundAt(held || groupMoving ? flipButton : slot(0)), toolsOpen && !held && !groupMoving && styles.waiting]}>
-              <SymbolView name={FLIP_ICON} size={28 * (held || groupMoving ? 1 : columnScale)} weight="semibold" tintColor={colors.accentText} />
+              {canDraw && !held && !groupMoving ? (
+                <SymbolView name={DRAW_ICON} size={26 * columnScale} weight="semibold" tintColor={colors.accentText} />
+              ) : (
+                <SymbolView name={FLIP_ICON} size={28 * (held || groupMoving ? 1 : columnScale)} weight="semibold" tintColor={colors.accentText} />
+              )}
             </View>
           ) : null}
 

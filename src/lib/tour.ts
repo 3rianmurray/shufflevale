@@ -179,7 +179,7 @@ export const TOUR: TourStep[] = [
   },
   {
     title: 'Its options',
-    text: 'Tap a card once to pick it out (flip and more buttons show at the bottom left). Tap it again for all its options: draw, shuffle, search, deal and more.',
+    text: 'Tap a card once to pick it out (buttons for it show at the bottom left: draw for a deck, flip for a card). Tap it again for all its options: draw, shuffle, search, deal and more.',
     until: 'tables-options',
     place: 'top',
     dim: false,

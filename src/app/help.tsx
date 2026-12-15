@@ -86,6 +86,7 @@ const TIPS: { title: string; tips: [string, string][] }[] = [
     tips: [
       ['Double-tap, then hold the table', 'Draw a loop round cards and pieces to pick them all out. Do it again to add more. It works on a locked board or deck too.'],
       ['Gone too far with the lasso', 'Trace back over the line: it rubs out, and lets go of what it caught.'],
+      ['Bottom-left button', 'With one deck picked out, it draws its top card into your hand; with single cards or several decks picked out, or while dragging, it flips them.'],
       ['Start the selection over', 'Tap an empty spot on the table to let go of everything picked out.'],
       ['Drag a picked-out card', 'Moves everything picked out together.'],
       ['Groups', 'Picked out together, they can be made a group (Group, in their options): tap any part to pick out all of it, drag one to move it all, and scale it as one. Locked, the group stays put, though each part still works.'],
