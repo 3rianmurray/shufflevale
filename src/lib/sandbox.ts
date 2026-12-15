@@ -166,6 +166,8 @@ export interface TablePiece {
   scale?: number;
   /** Custom art with its drop shadow turned off (none, the default, has one). */
   shadow?: boolean;
+  /** Custom art that moves alone, leaving what's on it (none, the default, carries it: see ridersOf). */
+  carry?: boolean;
   /** A die that rolls where it lies (spinning and bouncing), rather than tumbling across the table. */
   rollInPlace?: boolean;
   /**
@@ -1442,6 +1444,90 @@ export const raiseArt = (t: SandboxTable, ids: string[]): SandboxTable => {
   const top = t.stacks[t.stacks.length - 1]?.id;
   return { ...t, pieces: (t.pieces ?? []).map((p) => (p.kind === 'art' && ids.includes(p.id) ? { ...p, over: top } : p)) };
 };
+
+/** What custom art carries when it's moved (see ridersOf): stacks and pieces. */
+export type Riders = { stackIds: string[]; pieceIds: string[] };
+
+/**
+ * What custom art carries when it's dragged (unless its `carry` is off): everything whose middle lies on it, over it
+ * (cards and other art above it; every other piece lies over all art anyway), and not locked or in a group; and what
+ * lies on any art carried, in turn. Zones and card spots, painted on the cloth, stay with the table.
+ */
+export function ridersOf(t: SandboxTable, artId: string): Riders {
+  const art = t.pieces?.find((p) => p.id === artId);
+  if (!art || art.kind !== 'art' || art.carry === false) return { stackIds: [], pieceIds: [] };
+  const order = flatOrder(t).map((e) => ('stack' in e ? e.stack.id : e.piece.id));
+  const level = (id: string) => order.indexOf(id);
+  const free = (x: { locked?: boolean; group?: string }) => !x.locked && !x.group;
+  const on = (a: TablePiece, x: number, y: number) => {
+    const { w, h } = pieceSizeOf(a);
+    const d = inPiece(a, x, y);
+    return Math.abs(d.x) <= w / 2 && Math.abs(d.y) <= h / 2;
+  };
+  const stackIds = new Set<string>();
+  const pieceIds = new Set<string>();
+  const arts = [art];
+  for (let i = 0; i < arts.length; i++) {
+    const a = arts[i];
+    for (const s of t.stacks) if (!stackIds.has(s.id) && free(s) && level(s.id) > level(a.id) && on(a, s.x, s.y)) stackIds.add(s.id);
+    for (const p of t.pieces ?? []) {
+      if (p.id === artId || pieceIds.has(p.id) || onCloth(p) || !free(p) || !on(a, p.x, p.y)) continue;
+      if (p.kind === 'art') {
+        if (level(p.id) < level(a.id)) continue;
+        arts.push(p);
+      }
+      pieceIds.add(p.id);
+    }
+  }
+  return { stackIds: t.stacks.filter((s) => stackIds.has(s.id)).map((s) => s.id), pieceIds: [...pieceIds] };
+}
+
+/** A table point carried round `pivot` by `turn` degrees (clockwise), then moved `by`. */
+export function carryPoint(p: { x: number; y: number }, pivot: { x: number; y: number }, by: { x: number; y: number }, turn: number) {
+  const r = (turn * Math.PI) / 180;
+  const dx = p.x - pivot.x;
+  const dy = p.y - pivot.y;
+  return { x: pivot.x + dx * Math.cos(r) - dy * Math.sin(r) + by.x, y: pivot.y + dx * Math.sin(r) + dy * Math.cos(r) + by.y };
+}
+
+/**
+ * Custom art's riders (see ridersOf) moved with it: carried round where it was (`pivot`) by its turn, then on by as far
+ * as it went. Then it and they come over every other card, in the order they lay among themselves (as art moved alone
+ * does: see raiseArt), so what was on it still is. (The art itself is already moved, and not yet raised.)
+ */
+export function carryRiders(t: SandboxTable, artId: string, riders: Riders, pivot: { x: number; y: number }, by: { x: number; y: number }, turn: number): SandboxTable {
+  const stackSet = new Set(riders.stackIds);
+  const pieceSet = new Set(riders.pieceIds);
+  const order = flatOrder(t).map((e) => ('stack' in e ? e.stack.id : e.piece.id));
+  const at = (p: { x: number; y: number }) => {
+    const to = carryPoint(p, pivot, by, turn);
+    return { x: Math.round(to.x), y: Math.round(to.y) };
+  };
+  const movedStacks = t.stacks.map((s) => (stackSet.has(s.id) ? { ...s, ...at(s), angle: normalizeAngle(s.angle + turn) } : s));
+  const movedPieces = (t.pieces ?? []).map((p) =>
+    pieceSet.has(p.id) ? { ...p, ...at(p), ...(turnsFreely(p) && turn ? { angle: normalizeAngle((p.angle ?? 0) + turn) } : {}) } : p,
+  );
+  // The layers: the stacks carried on top, in their order; the art carried (it, and any on it) each just over the
+  // nearest carried stack under it, or over every card left behind; art left behind that lay over a carried stack, over
+  // the nearest stack left behind under it.
+  const rest = movedStacks.filter((s) => !stackSet.has(s.id));
+  const carriedStacks = movedStacks.filter((s) => stackSet.has(s.id));
+  const restTop = rest[rest.length - 1]?.id;
+  const flatMoved = new Set([artId, ...riders.pieceIds.filter((id) => movedPieces.find((p) => p.id === id && liesFlat(p)))]);
+  const below = (id: string, keep: (x: string) => boolean) => {
+    for (let k = order.indexOf(id) - 1; k >= 0; k--) if (keep(order[k])) return order[k];
+    return undefined;
+  };
+  const stacksHere = new Set(movedStacks.map((s) => s.id));
+  const layered = movedPieces.map((p) => {
+    if (!liesFlat(p)) return p;
+    if (flatMoved.has(p.id)) return { ...p, over: below(p.id, (x) => stackSet.has(x)) ?? restTop };
+    if (p.over && stackSet.has(p.over)) return { ...p, over: below(p.id, (x) => stacksHere.has(x) && !stackSet.has(x)) };
+    return p;
+  });
+  const pieces = [...layered.filter((p) => !flatMoved.has(p.id)), ...order.flatMap((id) => (flatMoved.has(id) ? layered.filter((p) => p.id === id) : []))];
+  return { ...t, stacks: [...rest, ...carriedStacks], pieces };
+}
 
 /**
  * Custom art (or a zone, or card spot) whose stack has gone (taken up, put into another, off the table) keeps its

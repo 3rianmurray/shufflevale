@@ -672,6 +672,7 @@ function pieceFrom(
   }
   for (const flag of ['square', 'grid', 'labelBelow', 'hideLabel', 'hideNumbers', 'locked', 'vertical', 'reversed', 'rollInPlace'] as const) if (v[flag] === true) p[flag] = true;
   if (v.shadow === false) p.shadow = false;
+  if (kind === 'art' && v.carry === false) p.carry = false;
   if (finite(v.opacity) && v.opacity < 1) p.opacity = Math.max(ZONE_OPACITY_MIN, v.opacity);
   if (v.labelAlign === 'left' || v.labelAlign === 'center' || v.labelAlign === 'right') p.labelAlign = v.labelAlign;
   if (kind === 'score') {
