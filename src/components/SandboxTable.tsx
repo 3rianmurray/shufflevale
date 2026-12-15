@@ -1540,10 +1540,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const landing = [...(table.pieces ?? []).filter((p) => drag.ids.includes(p.id) && !staysPut(table, p)).map((p) => ({ x: p.x + by.x, y: p.y + by.y })), ...riding];
     const back = keepGroupOnTable(landing, gridOn ? gridStep : undefined);
     const all = { x: by.x + back.x, y: by.y + back.y };
-    // Custom art moved comes over every card, as a stack moved does (turned as it was twisted), and what it carries
-    // with it (all of it carried together, the art round its own middle).
+    // Custom art moved alone comes over every card, as a stack moved does (turned as it was twisted). Carrying what's
+    // on it, it all keeps its layers (the art carried round its own middle, with the rest).
     const moved = riders
-      ? carryRiders(table, lead.id, { ...riders, pieceIds: [lead.id, ...riders.pieceIds] }, { x: lead.x, y: lead.y }, all, turnBy)
+      ? carryRiders(table, { ...riders, pieceIds: [lead.id, ...riders.pieceIds] }, { x: lead.x, y: lead.y }, all, turnBy)
       : raiseArt(movePieces(table, drag.ids, all), drag.ids);
     commit(drag.turn !== undefined ? setPiece(moved, lead.id, { angle: normalizeAngle(drag.turn) }) : moved);
     haptics.drop();
@@ -3100,6 +3100,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             dx: w.x - pressed.from.x,
             dy: w.y - pressed.from.y,
             ...(pressed.turn !== undefined ? { turn: pressed.turn } : {}),
+            ...(pressed.riders ? { riders: pressed.riders } : {}),
           });
           touch.piece = null;
           touch.mode = 'button';
@@ -3526,6 +3527,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             dy: w.y - pressed.from.y,
             ...(pressed.out ? { out: pressed.out } : {}),
             ...(pressed.turn !== undefined ? { turn: pressed.turn } : {}),
+            ...(pressed.riders ? { riders: pressed.riders } : {}),
           });
           // Dice dragged a few times: they can be rolled from where they're dragged to.
           if (L.table?.pieces?.some((p) => pressed.group.includes(p.id) && p.kind === 'die')) offerTipAfterUses('tables-drag-roll', undefined, 900);
