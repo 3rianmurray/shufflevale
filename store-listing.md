@@ -8,7 +8,8 @@ Drafted 2026-12-15. The text below is already updated for it; the live listing i
 - [x] App Review notes: entered, with a kits paragraph.
 - [ ] Pro purchase's review note: left as is (accurate, approved; editing could send it back to review).
 - [ ] Build: upload the 2.6.0 build and pick it on the version page.
-- [ ] Screenshots 4 and 9 (iPhone and iPad): they show a session; replace them (see the list below).
+- [x] Build 23 attached to 2.6.0 (saved, not submitted).
+- [ ] Screenshots, checked in App Store Connect 2026-12-15 (the live set is plain app screens, not the headline list below): iPhone #4 (a session's deck tabs) and #5 (home screen with SESSIONS and + Session); iPad #3 (a session's deck tabs). Replace with a kit's page with its tabs, and the home screen with kits.
 - [ ] App preview video, if you make one: shots 11 and 22 now show a kit (see marketing/trailer-storyboard.md).
 - [ ] Promotional text and keywords: no change needed.
 - [ ] Privacy page (docs/privacy.html) says "sessions": change to "kits" the day 2.6.0 goes live.
