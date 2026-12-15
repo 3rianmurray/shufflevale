@@ -1492,13 +1492,12 @@ export function carryPoint(p: { x: number; y: number }, pivot: { x: number; y: n
 
 /**
  * Custom art's riders (see ridersOf) moved with it: carried round where it was (`pivot`) by its turn, then on by as far
- * as it went. Then it and they come over every other card, in the order they lay among themselves (as art moved alone
- * does: see raiseArt), so what was on it still is. (The art itself is already moved, and not yet raised.)
+ * as it went. Every layer stays as it was: a board carried keeps lying under what it lay under (not raised over every
+ * card, as art moved alone is: see raiseArt), and what was on it still is.
  */
-export function carryRiders(t: SandboxTable, artId: string, riders: Riders, pivot: { x: number; y: number }, by: { x: number; y: number }, turn: number): SandboxTable {
+export function carryRiders(t: SandboxTable, riders: Riders, pivot: { x: number; y: number }, by: { x: number; y: number }, turn: number): SandboxTable {
   const stackSet = new Set(riders.stackIds);
   const pieceSet = new Set(riders.pieceIds);
-  const order = flatOrder(t).map((e) => ('stack' in e ? e.stack.id : e.piece.id));
   const at = (p: { x: number; y: number }) => {
     const to = carryPoint(p, pivot, by, turn);
     return { x: Math.round(to.x), y: Math.round(to.y) };
@@ -1507,26 +1506,7 @@ export function carryRiders(t: SandboxTable, artId: string, riders: Riders, pivo
   const movedPieces = (t.pieces ?? []).map((p) =>
     pieceSet.has(p.id) ? { ...p, ...at(p), ...(turnsFreely(p) && turn ? { angle: normalizeAngle((p.angle ?? 0) + turn) } : {}) } : p,
   );
-  // The layers: the stacks carried on top, in their order; the art carried (it, and any on it) each just over the
-  // nearest carried stack under it, or over every card left behind; art left behind that lay over a carried stack, over
-  // the nearest stack left behind under it.
-  const rest = movedStacks.filter((s) => !stackSet.has(s.id));
-  const carriedStacks = movedStacks.filter((s) => stackSet.has(s.id));
-  const restTop = rest[rest.length - 1]?.id;
-  const flatMoved = new Set([artId, ...riders.pieceIds.filter((id) => movedPieces.find((p) => p.id === id && liesFlat(p)))]);
-  const below = (id: string, keep: (x: string) => boolean) => {
-    for (let k = order.indexOf(id) - 1; k >= 0; k--) if (keep(order[k])) return order[k];
-    return undefined;
-  };
-  const stacksHere = new Set(movedStacks.map((s) => s.id));
-  const layered = movedPieces.map((p) => {
-    if (!liesFlat(p)) return p;
-    if (flatMoved.has(p.id)) return { ...p, over: below(p.id, (x) => stackSet.has(x)) ?? restTop };
-    if (p.over && stackSet.has(p.over)) return { ...p, over: below(p.id, (x) => stacksHere.has(x) && !stackSet.has(x)) };
-    return p;
-  });
-  const pieces = [...layered.filter((p) => !flatMoved.has(p.id)), ...order.flatMap((id) => (flatMoved.has(id) ? layered.filter((p) => p.id === id) : []))];
-  return { ...t, stacks: [...rest, ...carriedStacks], pieces };
+  return { ...t, stacks: movedStacks, pieces: movedPieces };
 }
 
 /**
