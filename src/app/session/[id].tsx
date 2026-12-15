@@ -18,6 +18,7 @@ import type { KitTool, KitToolKind } from '../../lib/types';
 import { TabletopSurface } from '../../components/Tabletop';
 import { Text } from '../../components/Text';
 import * as haptics from '../../lib/haptics';
+import { useKitFileActions } from '../../lib/kitActions';
 import { useDecks } from '../../lib/DecksContext';
 import { buildRows } from '../../lib/groups';
 import { newId } from '../../lib/id';
@@ -105,6 +106,7 @@ export default function SessionScreen() {
   });
 
   const session = getSession(id);
+  const fileActions = useKitFileActions(session, allDecks);
   const theme = themeOf(usePlayTheme(playThemeKey('', id)));
   const tools = session?.tools ?? [];
   const pages = (session ? pageOrder(session) : []).flatMap((pageId): { id: string; name: string; tool?: KitTool }[] => {
@@ -268,7 +270,7 @@ export default function SessionScreen() {
             },
           ]
         : menu?.kind === 'kit'
-          ? [rename, drop]
+          ? [rename, ...fileActions, drop]
           : [];
 
   return (

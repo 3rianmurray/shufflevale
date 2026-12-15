@@ -259,6 +259,8 @@ export interface Session {
   tools?: KitTool[];
   /** The pages' order: deck and tool ids (see `pageOrder` in lib/kit, which fills any gaps). */
   order?: string[];
+  /** The kit it is, for one that came from a file: where it was first made (see `Deck.origin`). */
+  origin?: string;
   createdAt: number;
   updatedAt: number;
 }

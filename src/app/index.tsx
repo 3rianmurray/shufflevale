@@ -19,6 +19,7 @@ import { everythingFile, pickDeckFiles, readDeckFile, tableFile } from '../lib/d
 import type { FileContents } from '../lib/deckExport';
 import { whileBusy } from '../lib/busy';
 import { backUpWithNotice, shareWithNotice } from '../lib/fileActions';
+import { chosenPlayTheme, playThemeKey } from '../lib/playThemes';
 import { anyMatches, holdFile, useFileImport } from '../lib/useFileImport';
 import { findDuplicates } from '../lib/deckMatch';
 import { pictureComparer } from '../lib/pictureCompare';
@@ -251,11 +252,13 @@ export default function HomeScreen() {
   const backupContents = (): FileContents => {
     const own = sandboxes.filter((t) => !isExampleTable(t.id));
     const used = new Set(own.flatMap((t) => [...deckIdsOn(t)]));
+    const inKits = new Set(sessions.flatMap((s) => s.deckIds));
     return everythingFile(
-      decks.filter((d) => !isExampleDeck(d) || used.has(d.id)),
+      decks.filter((d) => !isExampleDeck(d) || used.has(d.id) || inKits.has(d.id)),
       own,
       groups,
       tableGrouping,
+      sessions.map((s) => ({ ...s, theme: chosenPlayTheme(playThemeKey('', s.id)) })),
     );
   };
   /**
@@ -810,7 +813,7 @@ export default function HomeScreen() {
           // (Free: opening a file someone's shared.)
           { label: 'Import decks or tables', opensModal: true, groupStart: true, onPress: importFromFile },
           ...(decks.length > 1 ? [{ label: 'Find duplicate decks', opensModal: true, onPress: findDuplicateDecks }] : []),
-          ...(decks.length
+          ...(decks.length || sessions.length
             ? [
                 {
                   label: 'Back up everything',

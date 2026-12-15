@@ -20,7 +20,7 @@ const SHOW_MS = 10_000;
 export function UndoBar() {
   const change = useUndoChange();
   const insets = useSafeAreaInsets();
-  const { decks, deleteDeck, deleteGroup, undoUpdate, restorePrevious } = useDecks();
+  const { decks, deleteDeck, deleteGroup, undoUpdate, restorePrevious, deleteSession, updateSession } = useDecks();
 
   useEffect(() => {
     if (!change) return;
@@ -39,6 +39,8 @@ export function UndoBar() {
     for (const id of change.addedTables ?? []) deleteSandbox(id);
     for (const id of change.updatedDecks ?? []) undoUpdate(id);
     for (const id of change.replacedTables ?? []) undoReplaceSandbox(id);
+    for (const id of change.addedKits ?? []) deleteSession(id);
+    for (const { id, name, deckIds, tools, order, origin } of change.replacedKits ?? []) updateSession(id, { name, deckIds, tools, order, origin });
     if (change.mergedInto) restorePrevious(change.mergedInto);
     haptics.success();
   };
