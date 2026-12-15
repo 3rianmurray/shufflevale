@@ -17,6 +17,9 @@ const subscribe = (l: () => void) => {
 /** The theme key for a session's tables, or a deck played on its own. */
 export const playThemeKey = (deckId: string, sessionId?: string) => (sessionId ? `session:${sessionId}` : `deck:${deckId}`);
 
+/** The theme picked for these tables, if one has been (to go in a file with a kit). */
+export const chosenPlayTheme = (key: string): string | undefined => all()[key];
+
 /** The theme chosen for these tables (a key of TABLE_THEMES). Redraws when it changes. */
 export const usePlayTheme = (key: string) => useSyncExternalStore(subscribe, () => all()[key] ?? DEFAULT);
 

@@ -101,8 +101,8 @@ interface DecksApi {
   setTable: (deckId: string, sessionId: string | undefined, table: TableState) => void;
   sessions: Session[];
   getSession: (id: string) => Session | undefined;
-  createSession: (name: string, deckIds: string[], tools?: Session['tools'], order?: string[]) => Session;
-  updateSession: (id: string, changes: Partial<Pick<Session, 'name' | 'deckIds' | 'tools' | 'order'>>) => void;
+  createSession: (name: string, deckIds: string[], tools?: Session['tools'], order?: string[], origin?: string) => Session;
+  updateSession: (id: string, changes: Partial<Pick<Session, 'name' | 'deckIds' | 'tools' | 'order' | 'origin'>>) => void;
   deleteSession: (id: string) => void;
   /** Moves a session to another place in the list: `to` is its index once moved. */
   moveSession: (id: string, to: number) => void;
@@ -566,9 +566,9 @@ export function DecksProvider({ children }: { children: ReactNode }) {
       },
       sessions,
       getSession: (id) => sessions.find((s) => s.id === id),
-      createSession(name, deckIds, tools, order) {
+      createSession(name, deckIds, tools, order, origin) {
         const now = Date.now();
-        const session: Session = { id: newId(), name, deckIds, ...(tools?.length ? { tools } : {}), ...(order ? { order } : {}), createdAt: now, updatedAt: now };
+        const session: Session = { id: newId(), name, deckIds, ...(tools?.length ? { tools } : {}), ...(order ? { order } : {}), ...(origin ? { origin } : {}), createdAt: now, updatedAt: now };
         setSessions((all) => [session, ...all]);
         return session;
       },

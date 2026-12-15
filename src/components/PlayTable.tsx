@@ -30,6 +30,7 @@ import { leanAt, leanOffset } from './viewpoint';
 import type { Lean } from './viewpoint';
 import { useDecks } from '../lib/DecksContext';
 import * as haptics from '../lib/haptics';
+import { useKitFileActions } from '../lib/kitActions';
 import { playSound } from '../lib/sounds';
 import * as T from '../lib/table';
 import { fitTilt, project, tiltTransform, unproject } from '../lib/tilt';
@@ -390,6 +391,8 @@ export const DeckTable = memo(function DeckTable({
   // Cards left in the hand or on the table from when decks had a table mode would be out of sight in reveal mode,
   // so they start on the discard pile, face up.
   const [table, setTable] = useState<TableState | undefined>(() => revealOnly(decks.getTable(deckId, sessionId)));
+  // In a kit, this page's menu shares and backs up the kit, as its tool pages' does.
+  const kitActions = useKitFileActions(sessionId ? decks.getSession(sessionId) : undefined, decks.decks);
 
   useEffect(() => {
     if (table) decks.setTable(deckId, sessionId, table);
@@ -413,6 +416,7 @@ export const DeckTable = memo(function DeckTable({
         setHandFolded={(folded) => decks.setHandFolded(deck.id, folded)}
         themeKey={playThemeKey(deck.id, sessionId)}
         renameLabel={sessionId ? 'Rename kit' : 'Rename deck'}
+        kitActions={kitActions}
         // What the top bar names: the session (renamed here as on its edit screen), or the deck played alone.
         rename={() => {
           const session = sessionId ? decks.getSession(sessionId) : undefined;
@@ -435,6 +439,7 @@ function Table({
   themeKey,
   rename,
   renameLabel,
+  kitActions,
   active,
   onTouchingCard,
   onControls,
@@ -447,6 +452,7 @@ function Table({
   themeKey: string;
   rename: () => void;
   renameLabel: string;
+  kitActions: ReturnType<typeof useKitFileActions>;
 }) {
   const themeName = usePlayTheme(themeKey);
   const theme = themeOf(themeName);
@@ -2373,6 +2379,7 @@ function Table({
             // As on Tables: its look, and its name.
             { label: 'Table theme…', opensModal: true, onPress: () => open({ kind: 'theme' }) },
             { label: renameLabel, opensModal: true, onPress: rename },
+            ...kitActions,
             { label: 'Reset table', destructive: true, opensModal: true, onPress: confirmReset },
           ],
         };

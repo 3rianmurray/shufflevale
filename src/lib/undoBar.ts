@@ -3,6 +3,8 @@
 // are by then.
 import { useSyncExternalStore } from 'react';
 
+import type { Session } from './types';
+
 export interface UndoChange {
   /** What changed, as the bar says it: "Updated “Monsters”". */
   label: string;
@@ -12,6 +14,9 @@ export interface UndoChange {
   /** Decks it updated and tables it replaced (their previous versions come back). */
   updatedDecks?: string[];
   replacedTables?: string[];
+  /** Kits it added (they go), and those it replaced, as they were (they come back). */
+  addedKits?: string[];
+  replacedKits?: Session[];
   /** A deck another was merged into (that one comes back). */
   mergedInto?: string;
 }
