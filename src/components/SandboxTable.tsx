@@ -1960,7 +1960,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   /** The selection, as it stands (stacks since gone, or gathered, drop out of it). */
   const chosen = selected.filter((id) => table?.stacks.some((s) => s.id === id));
   // ---- Scale and Rotate, on an iPhone: docked at the bottom, the table still live above it (slide and zoom it to see the result) ----
-  const docked = !IS_PAD && (menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'align' || menu?.kind === 'dieValue');
+  const docked = !IS_PAD && (menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'align');
   // What was picked out as it opened: another thing picked out (or the selection let go) puts it away.
   const dockKey = `${chosen.join(',')}|${pickedPieces.join(',')}`;
   const [dockWas, setDockWas] = useState<string | null>(null);
@@ -4290,7 +4290,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const box: { before: Camera | null; to: Camera | null } = { before: null, to: null };
     return { get: () => box, set: (next: Partial<typeof box>) => Object.assign(box, next) };
   });
-  const spotPiece = menu?.kind === 'piece' ? table?.pieces?.find((p) => p.id === menu.id) : undefined;
+  // (A die's number: the same spot as its options, so the view stays and the die stays lit.)
+  const spotPiece = menu?.kind === 'piece' || menu?.kind === 'dieValue' ? table?.pieces?.find((p) => p.id === menu.id) : undefined;
   /** What's lit up: where it lies, how big, and its turn on the table. */
   const spot = (() => {
     if (menuStack) {
@@ -4300,14 +4301,6 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     if (spotPiece) {
       const { w, h } = pieceSizeOf(spotPiece);
       return { key: `p:${spotPiece.id}`, x: spotPiece.x, y: spotPiece.y, w, h, angle: turnsFreely(spotPiece) ? (spotPiece.angle ?? 0) : 0 };
-    }
-    // A die's number, docked: the die stays framed just as its options had it (same spot, so the view doesn't move).
-    if (docked && menu?.kind === 'dieValue') {
-      const die = table?.pieces?.find((p) => p.id === menu.id);
-      if (die) {
-        const { w, h } = pieceSizeOf(die);
-        return { key: `p:${die.id}`, x: die.x, y: die.y, w, h, angle: turnsFreely(die) ? (die.angle ?? 0) : 0 };
-      }
     }
     // Scale or Rotate docked on an iPhone: everything being changed, framed in the room above the panel (no darkening).
     if (docked && menu && (menu.kind === 'scale' || menu.kind === 'rotate' || menu.kind === 'align') && table) {
@@ -4365,12 +4358,15 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     // (On iPad the camera's left be: the options float beside it instead.)
     if (IS_PAD) return;
     if (!spot) {
-      // Closed: back to where the camera was, unless something chosen has moved it since.
-      const { before, to } = glide.get();
-      glide.set({ before: null, to: null });
-      const now = readCamera();
-      if (before && to && Math.abs(now.tx - to.tx) < 2 && Math.abs(now.ty - to.ty) < 2 && Math.abs(now.a - to.a) < 0.01) glideCamera(before);
-      return;
+      // Closed: back to where the camera was, unless something chosen has moved it since. A moment's wait first: a
+      // choice that opens another menu (Scale, Number) closes this one, and the view shouldn't zoom out and back in.
+      const timer = setTimeout(() => {
+        const { before, to } = glide.get();
+        glide.set({ before: null, to: null });
+        const now = readCamera();
+        if (before && to && Math.abs(now.tx - to.tx) < 2 && Math.abs(now.ty - to.ty) < 2 && Math.abs(now.a - to.a) < 0.01) glideCamera(before);
+      }, 450);
+      return () => clearTimeout(timer);
     }
     if (optionsAt === null) return;
     const cam = glide.get().before ?? readCamera();
@@ -7046,8 +7042,6 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             onLayout={(e) => {
               // Where the panel starts (its top, or its left edge turned on its side): the room above it is where the item is framed.
               const { height, width } = e.nativeEvent.layout;
-              // (A die's number leaves the view as its options set it.)
-              if (menu?.kind === 'dieValue') return;
               setOptionsAt(sideways ? { x: screenW - insets.right - 8 - width, y: 0 } : { x: 0, y: screenH - insets.bottom - 8 - height });
             }}>
             <View style={styles.dockHead}>
@@ -7240,6 +7234,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         moreTiles={sheet && 'moreTiles' in sheet ? sheet.moreTiles : undefined}
         moreLocked={sheet && 'moreLocked' in sheet ? sheet.moreLocked : undefined}
         actions={sheet?.actions ?? []}
+        // A die's number: the die lit up over the darkened table, as its options had it.
+        overlay={menu?.kind === 'dieValue' ? spotlight : undefined}
         // Scaling is kept as it's made: put away, it's done (and one undo).
         closeLabel={
           menu?.kind === 'settings' || menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'align'
