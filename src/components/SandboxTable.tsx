@@ -5193,10 +5193,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         // (The symbol is only a stand-in: the icon is drawn.)
         icon: { ios: 'rectangle', android: 'crop_square', web: 'crop_square' } as SheetTile['icon'],
         drawn: how,
+        // The menu stays open to line up some more; Done (or a tap outside) puts it away.
+        keepsOpen: true,
         onPress: () => {
           commit(alignItems(table, chosen, pickedPieces, how, size));
           haptics.drop();
-          setMenu(null);
         },
       });
       return {
@@ -7002,7 +7003,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         moreLocked={sheet && 'moreLocked' in sheet ? sheet.moreLocked : undefined}
         actions={sheet?.actions ?? []}
         // Scaling is kept as it's made: put away, it's done (and one undo).
-        closeLabel={menu?.kind === 'settings' || menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' ? 'Done' : undefined}
+        closeLabel={
+          menu?.kind === 'settings' || menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'align'
+            ? 'Done'
+            : undefined
+        }
         // The table's settings (and its theme, chosen from them) dropped from the top, by its name, on iPad and iPhone.
         // Every other menu: on iPad a window where the finger was, on iPhone a sheet from the bottom.
         place={
