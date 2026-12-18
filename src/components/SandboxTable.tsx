@@ -1453,6 +1453,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         return;
       }
       if (area !== 'name' && area !== 'add') return;
+      if (area === 'add') haptics.tick();
       if (area === 'name') {
         askName('Player’s name', who, (named) => commit(setPiece(table, id, { names: scoreNames(piece).map((n, i) => (i === player ? named : n)) })));
         return;

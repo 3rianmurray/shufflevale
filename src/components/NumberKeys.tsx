@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 
+import * as haptics from '../lib/haptics';
 import { colors } from '../theme';
 import { MAX_TEXT_SCALE, Text } from './Text';
 
@@ -28,7 +29,10 @@ export function NumberKeys({ onKey, extra = '' }: { onKey: (key: string) => void
         key ? (
           <Pressable
             key={i}
-            onPress={() => onKey(key)}
+            onPress={() => {
+              haptics.tick();
+              onKey(key);
+            }}
             accessibilityRole="button"
             accessibilityLabel={key === DELETE_KEY ? 'Delete' : key === '-' ? 'Plus or minus' : key}
             style={({ pressed }) => [styles.key, size, pressed && styles.pressed]}>
