@@ -1738,7 +1738,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   /** The selection, as it stands (stacks since gone, or gathered, drop out of it). */
   const chosen = selected.filter((id) => table?.stacks.some((s) => s.id === id));
   // ---- Scale and Rotate, on an iPhone: docked at the bottom, the table still live above it (slide and zoom it to see the result) ----
-  const docked = !IS_PAD && (menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'align');
+  const docked = !IS_PAD && (menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'align' || menu?.kind === 'dieValue');
   // What was picked out as it opened: another thing picked out (or the selection let go) puts it away.
   const dockKey = `${chosen.join(',')}|${pickedPieces.join(',')}`;
   const [dockWas, setDockWas] = useState<string | null>(null);
@@ -3965,6 +3965,14 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     if (spotPiece) {
       const { w, h } = pieceSizeOf(spotPiece);
       return { key: `p:${spotPiece.id}`, x: spotPiece.x, y: spotPiece.y, w, h, angle: turnsFreely(spotPiece) ? (spotPiece.angle ?? 0) : 0 };
+    }
+    // A die's number, docked: the die stays framed just as its options had it (same spot, so the view doesn't move).
+    if (docked && menu?.kind === 'dieValue') {
+      const die = table?.pieces?.find((p) => p.id === menu.id);
+      if (die) {
+        const { w, h } = pieceSizeOf(die);
+        return { key: `p:${die.id}`, x: die.x, y: die.y, w, h, angle: turnsFreely(die) ? (die.angle ?? 0) : 0 };
+      }
     }
     // Scale or Rotate docked on an iPhone: everything being changed, framed in the room above the panel (no darkening).
     if (docked && menu && (menu.kind === 'scale' || menu.kind === 'rotate' || menu.kind === 'align') && table) {
@@ -6233,6 +6241,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             onLayout={(e) => {
               // Where the panel starts (its top, or its left edge turned on its side): the room above it is where the item is framed.
               const { height, width } = e.nativeEvent.layout;
+              // (A die's number leaves the view as its options set it.)
+              if (menu?.kind === 'dieValue') return;
               setOptionsAt(sideways ? { x: screenW - insets.right - 8 - width, y: 0 } : { x: 0, y: screenH - insets.bottom - 8 - height });
             }}>
             <View style={styles.dockHead}>
