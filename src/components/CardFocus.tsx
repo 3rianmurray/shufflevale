@@ -269,6 +269,8 @@ export function CardFocus(props: Props) {
   );
 
   const compact = compactAt(panelH ?? 0);
+  // At the bottom, like every other menu: when something's lit up, or when there's no card to show (several picked out).
+  const bottomed = !!spotlight || !card;
   if (compact) {
     // Beside it (see compactSpot), or placed as asked.
     const { x, y } = compact;
@@ -320,19 +322,19 @@ export function CardFocus(props: Props) {
         style={[
           styles.middle,
           sideways && styles.sideways,
-          !!spotlight && styles.bottom,
+          bottomed && styles.bottom,
           {
             paddingTop: insets.top + 12,
             paddingBottom: insets.bottom + 16,
             paddingLeft: insets.left,
-            paddingRight: sideways && spotlight ? insets.right + 16 : insets.right,
+            paddingRight: sideways && bottomed ? insets.right + 16 : insets.right,
           },
           {
             opacity: anim.shown,
             transform: [{ scale: anim.shown.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) }],
           },
         ]}>
-        {spotlight ? null : (
+        {bottomed ? null : (
           <View pointerEvents="box-none" style={styles.cardSide}>
             {title ? <Text style={styles.title}>{title}</Text> : null}
             <Animated.View {...cardTouches.panHandlers} style={{ transform: anim.pan.getTranslateTransform() }}>
@@ -348,7 +350,7 @@ export function CardFocus(props: Props) {
             { maxHeight: height - insets.top - insets.bottom - 28 },
           ]}
           onLayout={(e) => visible && onOptionsAt?.({ x: e.nativeEvent.layout.x, y: e.nativeEvent.layout.y })}>
-        {spotlight && title ? <Text style={styles.title}>{title}</Text> : null}
+        {bottomed && title ? <Text style={styles.title}>{title}</Text> : null}
         {/* In a solid panel, as the iPad's windows are, so nothing behind it gets in the way of its buttons. */}
         <View style={[styles.optionsPanel, sideways && styles.panelSideways]}>
           <ScrollView
