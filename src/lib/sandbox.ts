@@ -2507,8 +2507,8 @@ export interface PlaygroundArt {
   dieColors: string[];
 }
 
-/** How big a square of the Playground's chessboard is (table units). */
-const CHESS_SQUARE = 64;
+/** How big a square of the Playground's chessboard is (table units): a square of the table's grid, at its large size. */
+const CHESS_SQUARE = GRID_SIZES.large;
 /** Where the board's squares are in its picture (pixels, measured from assets/chess/board.png): the first's corner, and their size. */
 const CHESS_GRID = { left: 89, top: 95.5, square: 116.5 };
 /** A side's back row, left to right as white sees it. */
@@ -2517,11 +2517,18 @@ const BACK_ROW = ['rook', 'knight', 'bishop', 'queen', 'king', 'bishop', 'knight
 /**
  * A chess set, as custom art: the board (locked, so a drag on it moves the table, not it), and every piece on its
  * square ready to play, white nearest. The pieces keep their sizes to one another, the king nine tenths of a square
- * tall. Its middle at `mid`.
+ * tall. Its middle near `near`, moved to where its squares are the table's grid's (at its large size, each piece on
+ * the middle of one, where snapping would put it).
  */
-function chessSet(art: ChessArt, mid: { x: number; y: number }, ids: () => string): TablePiece[] {
+function chessSet(art: ChessArt, near: { x: number; y: number }, ids: () => string): TablePiece[] {
   const board = art.board;
   const k = CHESS_SQUARE / CHESS_GRID.square;
+  // Its first square's corner on a crossing of the grid's lines, near where it's wanted.
+  const corner = {
+    x: Math.round((near.x - 4 * CHESS_SQUARE) / CHESS_SQUARE) * CHESS_SQUARE,
+    y: Math.round((near.y - 4 * CHESS_SQUARE) / CHESS_SQUARE) * CHESS_SQUARE,
+  };
+  const mid = { x: corner.x + (board.w / 2 - CHESS_GRID.left) * k, y: corner.y + (board.h / 2 - CHESS_GRID.top) * k };
   const k2 = (CHESS_SQUARE * 0.9) / Math.max(art['white-king'].h, art['black-king'].h);
   const drawn = (picture: { image: string; w: number; h: number }, at: { x: number; y: number }, scale: number): TablePiece => ({
     id: ids(),
@@ -2565,7 +2572,7 @@ export function playground(
   const chess = art?.chess;
   // How far it all reaches round its own middle (to the chessboard's foot, with its chess set), so all of it lies
   // in the middle of the table.
-  const reach = { left: -580, right: 600, top: -480, bottom: chess ? CHESS_Y + Math.round((chess.board.h * CHESS_SQUARE) / CHESS_GRID.square / 2) + 30 : 470 };
+  const reach = { left: -580, right: 600, top: -480, bottom: chess ? CHESS_Y + Math.round((chess.board.h * CHESS_SQUARE) / CHESS_GRID.square / 2) + 60 : 470 };
   const cx = Math.round(TABLE_W / 2 - (reach.left + reach.right) / 2);
   const cy = Math.round(TABLE_H / 2 - (reach.top + reach.bottom) / 2);
   const at = (dx: number, dy: number) => ({ x: cx + dx, y: cy + dy });
@@ -2579,6 +2586,8 @@ export function playground(
   const market = { x: 40, w: MARKET_CARDS * step + 24, h: Math.round((CARD_W * 88.9) / 63.5) + 36 };
   let table: SandboxTable = {
     ...t,
+    // The large grid, snapping on: the chess set's pieces sit on its squares (see chessSet).
+    ...(chess ? { gridStep: GRID_SIZES.large, snapToGrid: true } : {}),
     pieces: [
       piece('spot', -500, cardsY, { label: 'Draw' }),
       piece('zone', -340, cardsY, { label: 'Discard', look: 'dashed', w: 150, h: 200 }),
@@ -2629,10 +2638,10 @@ const CHESS_Y = 820;
 
 /**
  * The Playground's layout: raised each time it changes (2: the card spot and the score pad; 3: laid out in rows,
- * with a market zone; 4: a chess set of custom art; 5: a custom d6; 6: all of it in the middle of the table), so a
- * Playground made before is laid out again, once.
+ * with a market zone; 4: a chess set of custom art; 5: a custom d6; 6: all of it in the middle of the table; 7: the
+ * chess set on the large grid), so a Playground made before is laid out again, once.
  */
-export const PLAYGROUND_VERSION = 6;
+export const PLAYGROUND_VERSION = 7;
 
 /** The table with only the cards that pass keep (on the table, in the hands and in the trash; empty stacks go). */
 export function keepCards(t: SandboxTable, keep: (c: SandboxCard) => boolean): SandboxTable {
