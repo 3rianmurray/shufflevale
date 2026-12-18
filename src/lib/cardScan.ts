@@ -46,17 +46,34 @@ export const turnCorners = (q: Quad): Quad => [q[3], q[0], q[1], q[2]];
 
 const length = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
-/**
- * Whether the corners (top left first, clockwise) still make a plain four-sided shape: every turn the same way round,
- * and none so flat as to be nearly a line (`least`: the smallest area a turn may span). A picture can't be stretched
- * onto a folded or flattened one.
- */
-export const keepsShape = (q: Quad, least = 1) =>
-  q.every((a, i) => {
-    const b = q[(i + 1) % 4];
-    const c = q[(i + 2) % 4];
-    return (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x) >= least;
-  });
+/** What the straightening sliders are set to (custom art): each from -1 to 1, 0 leaving the picture as it is. */
+export interface Adjust {
+  /** Turned, to 45 degrees either way. */
+  rotate: number;
+  /** Leaned back or forward: above 0 the top is widened. */
+  tiltY: number;
+  /** Swung left or right: above 0 the left side is made taller. */
+  tiltX: number;
+  /** Above 0 wider and shorter, below it narrower and taller. */
+  stretch: number;
+}
+
+/** Where a picture's corners go with the sliders set so: turned, then tilted, then stretched, all about its middle. */
+export function adjustedCorners(width: number, height: number, { rotate, tiltY, tiltX, stretch }: Adjust): Quad {
+  const cx = width / 2;
+  const cy = height / 2;
+  const reach = Math.hypot(cx, cy) || 1;
+  const turn = (rotate * Math.PI) / 4;
+  const wide = 2 ** (stretch / 2);
+  const at = (dx: number, dy: number): Point => {
+    const x = dx * Math.cos(turn) - dy * Math.sin(turn);
+    const y = dx * Math.sin(turn) + dy * Math.cos(turn);
+    // (Perspective: what's on one side grows as the other shrinks. Never reaching zero: see the 0.45.)
+    const depth = 1 + (0.45 * (tiltY * y + tiltX * x)) / reach;
+    return { x: cx + (x / depth) * wide, y: cy + y / depth / wide };
+  };
+  return [at(-cx, -cy), at(cx, -cy), at(cx, cy), at(-cx, cy)];
+}
 
 /** Whether a point is inside those corners (or on their edge, within `slack`). */
 export const insideQuad = (q: Quad, p: Point, slack = 0.5) =>

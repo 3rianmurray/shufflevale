@@ -1,6 +1,6 @@
-// Straightening custom art by eye: the picture's own corners are dragged about over a grid till it lines up, and what
-// a frame round it takes in is saved. (The other way round from a card's corner pin, where the corners are put on the
-// card in the photo: see cardWarp.ts.)
+// Straightening custom art by eye: the picture is turned, tilted and stretched by sliders over a grid till it lines
+// up, and the whole of it saved. (A card's corner pin, where the corners are put on the card in the photo, is in
+// cardWarp.ts.)
 import { FilterMode, ImageFormat, MipmapMode, Skia } from '@shopify/react-native-skia';
 import { File, Paths } from 'expo-file-system';
 
