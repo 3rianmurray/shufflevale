@@ -98,6 +98,7 @@ const TIPS: { title: string; tips: [string, string][] }[] = [
       ['Start the selection over', 'Tap an empty spot on the table to let go of everything picked out.'],
       ['Drag a picked-out card', 'Moves everything picked out together. Twist with a second finger to turn it all.'],
       ['Aligning', 'Hold anything picked out, then tap Align: line it all up by its left, right, top or bottom edges or its middles, or space it evenly across or down. Locked things stay put.'],
+      ['Taking things off the table', 'Cards and custom pieces (art, tokens, dice with your own faces) go to the table’s Trash, in its menu. A message says so, with View to look. Tick some there to put them back, or to delete just those for good.'],
       ['Groups','Picked out together, they can be made a group (Group, in their options): tap any part to pick out all of it, drag one to move it all, and scale it as one. Locked, the group stays put, though each part still works.'],
       ['Locked things', 'Dragging a locked piece or card moves the table instead (a locked deck still gives its top card). Locked custom art, like a board, works like the table under it; hold it for its options.'],
     ],
