@@ -259,14 +259,11 @@ export const CardView = memo(function CardView({
   );
 });
 
+/** The back a deck has until it's given one: a misty mountain valley (cropped to the card, its corners squarer than any card's). */
+const DEFAULT_BACK = require('../../assets/default-back.jpg');
+
 function DefaultBack({ radius }: { radius: number }) {
-  return (
-    <View style={[StyleSheet.absoluteFill, styles.back, { borderRadius: radius }]}>
-      <View style={[styles.backInner, { borderRadius: radius * 0.6 }]}>
-        <Text style={styles.backMark}>✦</Text>
-      </View>
-    </View>
-  );
+  return <Image source={DEFAULT_BACK} style={[StyleSheet.absoluteFill, { borderRadius: radius }]} contentFit="cover" cachePolicy="memory-disk" />;
 }
 
 /** A pile at least this big shows its full thickness; smaller piles thin out toward a single flat card. */
@@ -418,15 +415,6 @@ const styles = StyleSheet.create({
     borderRightColor: 'rgba(0,0,0,0.25)',
     borderBottomColor: 'rgba(0,0,0,0.35)',
   },
-  back: { backgroundColor: '#5b2a3c', padding: '8%' },
-  backInner: {
-    flex: 1,
-    borderWidth: 1.5,
-    borderColor: colors.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  backMark: { color: colors.accent, fontSize: 18 },
   // Paper-colored card edges with a dark line between each, like the side of a real deck.
   edge: {
     position: 'absolute',
