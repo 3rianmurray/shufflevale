@@ -5,7 +5,7 @@ import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useState, useSyncE
 import { ActionSheetIOS, Alert, Animated as RNAnimated, Easing, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, View, useWindowDimensions } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { Easing as ReEasing, LinearTransition, useAnimatedStyle, useDerivedValue, useSharedValue, withDelay, withSequence, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { Easing as ReEasing, FadeInDown, FadeOutDown, LinearTransition, useAnimatedStyle, useDerivedValue, useSharedValue, withDelay, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -843,6 +843,22 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     } else if (online && table) editOnline(table, next, undone);
     else saveSandbox(next);
   };
+  /** What just went to the trash, said for a few seconds with a way to look. */
+  const [trashNote, setTrashNote] = useState<{ key: number; text: string } | null>(null);
+  // How much the trash held when last looked at: more now means something was just taken off the table.
+  const [trashSeen, setTrashSeen] = useState<{ id: string; n: number } | null>(null);
+  const trashCount = table ? (table.trash?.length ?? 0) + (table.trashPieces?.length ?? 0) : 0;
+  if (table && (trashSeen?.id !== id || trashSeen.n !== trashCount)) {
+    // (Set while drawing, React's way for state that follows state.)
+    const grew = trashSeen?.id === id ? trashCount - trashSeen.n : 0;
+    setTrashSeen({ id, n: trashCount });
+    if (grew > 0) setTrashNote({ key: (trashNote?.key ?? 0) + 1, text: grew === 1 ? 'Moved to trash' : `Moved ${grew} to trash` });
+  }
+  useEffect(() => {
+    if (!trashNote) return;
+    const timer = setTimeout(() => setTrashNote(null), 4000);
+    return () => clearTimeout(timer);
+  }, [trashNote]);
 
   const decksById = useMemo(() => new Map(decks.map((d) => [d.id, d])), [decks]);
   const cardOf = (c: SandboxCard) => decksById.get(c.deckId)?.cards.find((k) => k.id === c.cardId);
@@ -6938,6 +6954,28 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           ) : undefined
         }
       />
+      {trashNote && !trashOpen ? (
+        <Animated.View
+          key={trashNote.key}
+          entering={FadeInDown.duration(200)}
+          exiting={FadeOutDown.duration(160)}
+          pointerEvents="box-none"
+          style={[styles.trashNoteWrap, { top: barBottom + 8 }]}>
+          <View style={styles.trashNote}>
+            <Text style={styles.trashNoteText}>{trashNote.text}</Text>
+            <Pressable
+              onPress={() => {
+                setTrashNote(null);
+                setTrashOpen(true);
+              }}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="View the trash">
+              <Text style={styles.trashNoteView}>View</Text>
+            </Pressable>
+          </View>
+        </Animated.View>
+      ) : null}
       <TrashModal
         visible={trashOpen}
         cards={table.trash ?? []}
@@ -7591,6 +7629,22 @@ const styles = StyleSheet.create({
   // The grid's lines, shown for now (for trying the grid out).
   gridLine: { position: 'absolute', backgroundColor: 'rgba(255,255,255,0.13)' },
   // The tools drawer: a panel off the left (or right) edge, with a tab on its inner edge to pull it out by.
+  // "Moved to trash", with View, under the top bar.
+  trashNoteWrap: { position: 'absolute', left: 12, right: 12, alignItems: 'center', zIndex: 30 },
+  trashNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    backgroundColor: 'rgba(16,22,30,0.96)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(224,179,84,0.45)',
+    boxShadow: '0px 4px 10px rgba(0, 0, 0, 0.35)',
+  },
+  trashNoteText: { color: colors.text, fontSize: 15 },
+  trashNoteView: { color: colors.accent, fontSize: 15, fontWeight: '700' },
   tools: { position: 'absolute', width: TOOLS_W + TOOLS_TAB_W },
   toolsPanel: {
     position: 'absolute',
