@@ -41,6 +41,7 @@ import { thicknessOf, tokenOutline, tokenShapeOf } from '../lib/tokenShapes';
 import type { TokenShape } from '../lib/tokenShapes';
 import { colors } from '../theme';
 import { prefersReducedMotion } from './CardView';
+import { SelectionRing, useRingWidth } from './selectionRing';
 import { COIN_HEADS, COIN_MS, COIN_TAILS, CoinBody, useCoinMotion } from './coin';
 import type { CoinFace, CoinMotion } from './coin';
 
@@ -422,9 +423,9 @@ function Counter({ piece, color, selected, k }: { piece: TablePiece; color: stri
       style={[
         styles.counter,
         { backgroundColor: color, borderColor: shade(color, isLight(color) ? -0.25 : 0.3), paddingHorizontal: z(8), borderRadius: z(30), borderWidth: z(1) },
-        // Picked out with the lasso: outlined in gold.
-        selected && { borderColor: colors.accent, borderWidth: z(3) },
       ]}>
+      {/* Picked out with the lasso: outlined in gold. */}
+      {selected ? <SelectionRing radius={z(30)} /> : null}
       <View style={[styles.counterButton, button, { backgroundColor: shade(color, isLight(color) ? -0.12 : 0.16) }]}>
         <Text allowFontScaling={false} style={[styles.counterSign, { color: ink, fontSize: z(26), marginTop: z(-2) }]}>
           −
@@ -473,6 +474,7 @@ function Die({
   angle: number;
 }) {
   const OS = useContext(OversampleContext);
+  const rim = useRingWidth(OS);
   const sides = piece.sides ?? 6;
   /**
    * In 3D, tumbling over its real faces as it's rolled: a d6 as a cube (see lib/cube3d), the rest but the d100 (a
@@ -636,10 +638,10 @@ function Die({
           transform: [{ scale: 1 / OS }],
         }}>
         {solid ? (
-          <SolidD6 rest={rest} spin={spin} spun={spun} color={color} ink={ink} arts={faceArts} px={px} size={size} OS={OS} rimmed={selected && !rolling} shadow={shadow} />
+          <SolidD6 rest={rest} spin={spin} spun={spun} color={color} ink={ink} arts={faceArts} px={px} size={size} OS={OS} rim={rim} rimmed={selected && !rolling} shadow={shadow} />
         ) : model ? (
           // Keyed by its kind: changed from a d10 to a d12, it starts fresh rather than keeping the d10's drawing state.
-          <SolidPoly key={sides} model={model} rest={rest} spin={spin} spun={spun} color={color} ink={ink} px={px} OS={OS} rimmed={selected && !rolling} shadow={shadow} />
+          <SolidPoly key={sides} model={model} rest={rest} spin={spin} spun={spun} color={color} ink={ink} px={px} OS={OS} rim={rim} rimmed={selected && !rolling} shadow={shadow} />
         ) : sides === 6 ? (
           <>
             {/*
@@ -659,7 +661,7 @@ function Die({
             <Path path={rounded(cube.top, CUBE_ROUND)} color={shade(color, 0.04)} />
             {/* The light catching the top face's edge. */}
             <Path path={rounded(cube.top, CUBE_ROUND)} color={shade(color, 0.35)} style="stroke" strokeWidth={0.8 * OS} opacity={0.5} />
-            {selected && !rolling ? <Path path={rounded(cube.outline, CUBE_ROUND)} color={colors.accent} style="stroke" strokeWidth={3 * OS} /> : null}
+            {selected && !rolling ? <Path path={rounded(cube.outline, CUBE_ROUND)} color={colors.accent} style="stroke" strokeWidth={rim} /> : null}
             {/* The player's own art for the face it shows, filling its top face, its corners rounded as the face's are, turned with it. */}
             {artImage ? (
               <Group transform={[{ rotate: (angle * Math.PI) / 180 }]} origin={vec(...at([CUBE_FACE.x + CUBE_FACE.size / 2, CUBE_FACE.y + CUBE_FACE.size / 2]))}>
@@ -703,7 +705,7 @@ function Die({
             {shape.faces.map((f, i) => (
               <Path key={`e${i}`} path={path(f.pts)} color={edge} style="stroke" strokeWidth={0.6 * OS} opacity={0.35} />
             ))}
-            {selected && !rolling ? <Path path={path(shape.outline)} color={colors.accent} style="stroke" strokeWidth={3 * OS} /> : null}
+            {selected && !rolling ? <Path path={path(shape.outline)} color={colors.accent} style="stroke" strokeWidth={rim} /> : null}
           </>
         )}
       </Canvas>
@@ -746,6 +748,7 @@ function SolidD6({
   px,
   size,
   OS,
+  rim,
   rimmed,
   shadow,
 }: {
@@ -759,6 +762,8 @@ function SolidD6({
   px: number;
   size: number;
   OS: number;
+  /** The gold rim's width (see useRingWidth). */
+  rim: SharedValue<number>;
   /** Its gold rim (picked out, and settled). */
   rimmed: boolean;
   shadow: ReactElement;
@@ -802,7 +807,7 @@ function SolidD6({
       {SIDE_VALUES.map((value, i) => (
         <SolidSide key={value} view={view} front={front} i={i} value={value} color={color} ink={ink} art={arts[value - 1]} px={px} size={size} />
       ))}
-      {rimmed ? <Path path={outline} color={colors.accent} style="stroke" strokeWidth={3 * OS} /> : null}
+      {rimmed ? <Path path={outline} color={colors.accent} style="stroke" strokeWidth={rim} /> : null}
     </>
   );
 }
@@ -836,6 +841,7 @@ function SolidPoly({
   ink,
   px,
   OS,
+  rim,
   rimmed,
   shadow,
 }: {
@@ -847,6 +853,7 @@ function SolidPoly({
   ink: string;
   px: number;
   OS: number;
+  rim: SharedValue<number>;
   rimmed: boolean;
   shadow: ReactElement;
 }) {
@@ -865,7 +872,7 @@ function SolidPoly({
       {model.faces.map((f, i) => (
         <SolidPolyFace key={i} view={view} i={i} labels={f.labels} sides={model.sides} color={color} ink={ink} px={px} OS={OS} />
       ))}
-      {rimmed ? <Path path={outline} color={colors.accent} style="stroke" strokeWidth={3 * OS} /> : null}
+      {rimmed ? <Path path={outline} color={colors.accent} style="stroke" strokeWidth={rim} /> : null}
     </>
   );
 }
@@ -1116,6 +1123,7 @@ function Coin({
   angle: number;
 }) {
   const OS = useContext(OversampleContext);
+  const rim = useRingWidth(OS);
   // Only once it's where it lands (as a die waits: see Die).
   const landed = !rollFrom?.to || (rollFrom.to.x === piece.x && rollFrom.to.y === piece.y);
   const motion = useCoinMotion(piece.value, rollKey, landed, rollFrom, COIN_LEAD);
@@ -1154,7 +1162,7 @@ function Coin({
           <Circle cx={c[0]} cy={c[1]} r={r} color="#000">
             {pieceShadow(OS)}
           </Circle>
-          <CoinBody r={r} cx={c[0]} cy={c[1]} motion={motion} heads={heads} tails={tails} angle={angle} ring={selected ? { color: colors.accent, width: 3 * OS } : undefined} />
+          <CoinBody r={r} cx={c[0]} cy={c[1]} motion={motion} heads={heads} tails={tails} angle={angle} ring={selected ? { color: colors.accent, width: rim } : undefined} />
         </Canvas>
       </View>
       {tossing ? <TossedCoin key={key} size={size} motion={motion} heads={heads} tails={tails} angle={angle} selected={selected} /> : null}
@@ -1196,6 +1204,7 @@ function TossedCoin({
   const os = Math.max(1, Math.min(TOSS_OVERSAMPLE, MAX_CANVAS / Math.max(w, h)));
   const rest = [(size / 2 - x0) * os, (size / 2 - y0) * os] as const;
   const r = 0.49 * size * os;
+  const rim = useRingWidth(os);
   // Carried across to where it lands, up off the table and back, coming a little closer at the top.
   const flight = useDerivedValue(() => {
     const left = (1 - time.value) ** 3;
@@ -1221,7 +1230,7 @@ function TossedCoin({
         </Circle>
       </Group>
       <Group transform={flight}>
-        <CoinBody r={r} cx={rest[0]} cy={rest[1]} motion={motion} heads={heads} tails={tails} angle={angle} ring={selected ? { color: colors.accent, width: 3 * os } : undefined} />
+        <CoinBody r={r} cx={rest[0]} cy={rest[1]} motion={motion} heads={heads} tails={tails} angle={angle} ring={selected ? { color: colors.accent, width: rim } : undefined} />
       </Group>
     </Canvas>
   );
@@ -1233,7 +1242,8 @@ const TOSS_OVERSAMPLE = 4.5;
 /** Words on the table: in its color, with a soft shadow so they read on any cloth. */
 function TextLabel({ piece, color, selected, k }: { piece: TablePiece; color: string; selected: boolean; k: number }) {
   return (
-    <View style={[styles.textBox, { borderRadius: 8 * k }, selected && [styles.textBoxOn, { borderWidth: 2 * k }]]}>
+    <View style={[styles.textBox, { borderRadius: 8 * k }]}>
+      {selected ? <SelectionRing radius={8 * k} dashed /> : null}
       {/* (Free to run past the box, whose width is only worked out, rather than be cut short.) */}
       <Text allowFontScaling={false} numberOfLines={1} style={[styles.text, { color, marginHorizontal: -60 * k, fontSize: TEXT_SIZE * k, textShadowRadius: 4 * k, textShadowOffset: { width: k, height: 2 * k } }]}>
         {piece.label || ' '}
@@ -1245,6 +1255,7 @@ function TextLabel({ piece, color, selected, k }: { piece: TablePiece; color: st
 /** A first-player (or any) marker: a raised gold disc with a star, and its word on it. */
 function Marker({ piece, color, size, selected }: { piece: TablePiece; color: string; size: number; selected: boolean }) {
   const OS = useContext(OversampleContext);
+  const rim = useRingWidth(OS);
   const art = artFrame(size, size, OS);
   const c = art.at([0.5, 0.5]);
   const star = ring(10, 0.42, [0.5, 0.5]).map((p, i) => (i % 2 ? ([0.5 + (p[0] - 0.5) * 0.45, 0.5 + (p[1] - 0.5) * 0.45] as Pt) : p));
@@ -1259,7 +1270,7 @@ function Marker({ piece, color, size, selected }: { piece: TablePiece; color: st
         <Circle cx={c[0]} cy={c[1]} r={art.len(0.5)} color={color} />
         <Path path={art.poly(star)} color={shade(color, 0.3)} />
         <Path path={art.poly(star)} color={shade(color, -0.3)} style="stroke" strokeWidth={art.len(0.015)} opacity={0.6} />
-        {selected ? <Circle cx={c[0]} cy={c[1]} r={art.len(0.52)} color={colors.accent} style="stroke" strokeWidth={3 * OS} /> : null}
+        {selected ? <Circle cx={c[0]} cy={c[1]} r={art.len(0.52)} color={colors.accent} style="stroke" strokeWidth={rim} /> : null}
       </Canvas>
       {piece.label ? (
         <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit style={[styles.markerText, { color: ink, fontSize: size * 0.26, lineHeight: size, width: size }]}>
@@ -1276,6 +1287,7 @@ const SPIN_TURNS = 3;
 /** A spinner: a dial with an arrow. Spun, the arrow whirls round a few times and slows to where it points. */
 function Spinner({ piece, color, rollKey, size, selected }: { piece: TablePiece; color: string; rollKey: number; size: number; selected: boolean }) {
   const OS = useContext(OversampleContext);
+  const rim = useRingWidth(OS);
   const [turn] = useState(() => new Animated.Value(piece.value));
   // Where the arrow's turned to so far, in whole degrees round and round (it only ever goes clockwise).
   const total = useRef(piece.value);
@@ -1315,7 +1327,7 @@ function Spinner({ piece, color, rollKey, size, selected }: { piece: TablePiece;
           const q = art.at(p);
           return <Circle key={i} cx={q[0]} cy={q[1]} r={art.len(0.025)} color={shade(color, -0.45)} />;
         })}
-        {selected ? <Circle cx={c[0]} cy={c[1]} r={art.len(0.52)} color={colors.accent} style="stroke" strokeWidth={3 * OS} /> : null}
+        {selected ? <Circle cx={c[0]} cy={c[1]} r={art.len(0.52)} color={colors.accent} style="stroke" strokeWidth={rim} /> : null}
       </Canvas>
       <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ rotate }] }]}>
         <Canvas style={art.style}>
@@ -1336,6 +1348,7 @@ const PIECE_DEPTH: Pt = [0.06, 0.07];
 /** A meeple, pawn, cube or disc: its shape raised a little off the cloth, its side showing below and to the right. */
 function PlayingPiece({ piece, color, w, h, selected }: { piece: TablePiece; color: string; w: number; h: number; selected: boolean }) {
   const OS = useContext(OversampleContext);
+  const rim = useRingWidth(OS);
   const art = artFrame(w, h, OS);
   const shift = (pts: Pt[]): Pt[] => pts.map((p) => [p[0] + PIECE_DEPTH[0], p[1] + PIECE_DEPTH[1]]);
   const shape = piece.shape ?? 'meeple';
@@ -1425,7 +1438,7 @@ function PlayingPiece({ piece, color, w, h, selected }: { piece: TablePiece; col
             <Circle cx={c[0]} cy={c[1]} r={art.len(0.42)} color={shade(color, 0.3)} style="stroke" strokeWidth={art.len(0.02)} opacity={0.55} />
           )}
           {/* (Round the outside only: a disc's body is its two circles and their join, overlapping.) */}
-          {selected ? <Path path={outsideOf(body)} color={colors.accent} style="stroke" strokeWidth={3 * OS} /> : null}
+          {selected ? <Path path={outsideOf(body)} color={colors.accent} style="stroke" strokeWidth={rim} /> : null}
         </Canvas>
       </View>
     );
@@ -1451,7 +1464,7 @@ function PlayingPiece({ piece, color, w, h, selected }: { piece: TablePiece; col
         </Group>
         {draw(sideColor, true)}
         {draw(color, false)}
-        {selected ? <Path path={silhouette()} color={colors.accent} style="stroke" strokeWidth={3 * OS} /> : null}
+        {selected ? <Path path={silhouette()} color={colors.accent} style="stroke" strokeWidth={rim} /> : null}
       </Canvas>
     </View>
   );
@@ -1469,6 +1482,7 @@ function Token(props: { piece: TablePiece; color: string; size: number; selected
 /** A round token (or a rounded square one). */
 function RoundToken({ piece, color, size, selected, k, square }: { piece: TablePiece; color: string; size: number; selected: boolean; k: number; square: boolean }) {
   const OS = useContext(OversampleContext);
+  const rim = useRingWidth(OS);
   const art = artFrame(size, size, OS);
   const c = art.at([0.5, 0.5]);
   // Its side, as thick as it's set (none at all, flat).
@@ -1518,9 +1532,9 @@ function RoundToken({ piece, color, size, selected, k, square }: { piece: TableP
         ) : null}
         {selected ? (
           square ? (
-            <Path path={roundedPath(art, outline, 0.14)} color={colors.accent} style="stroke" strokeWidth={3 * OS} />
+            <Path path={roundedPath(art, outline, 0.14)} color={colors.accent} style="stroke" strokeWidth={rim} />
           ) : (
-            <Circle cx={c[0]} cy={c[1]} r={art.len(0.5)} color={colors.accent} style="stroke" strokeWidth={3 * OS} />
+            <Circle cx={c[0]} cy={c[1]} r={art.len(0.5)} color={colors.accent} style="stroke" strokeWidth={rim} />
           )
         ) : null}
       </Canvas>
@@ -1561,6 +1575,7 @@ const TOKEN_SIDE_STEPS = 6;
  */
 function ShapedToken({ piece, shape, color, size, selected, k }: { piece: TablePiece; shape: TokenShape; color: string; size: number; selected: boolean; k: number }) {
   const OS = useContext(OversampleContext);
+  const rim = useRingWidth(OS);
   const picture = useImage(piece.image ? imageUri(piece.image) : null);
   const art = artFrame(size, size, OS);
   // Its top inside the box, room left for its sides down and right of it; its picture a little inside that.
@@ -1599,7 +1614,7 @@ function ShapedToken({ piece, shape, color, size, selected, k }: { piece: TableP
             <SkImage image={picture} x={x0} y={y0} width={x1 - x0} height={y1 - y0} fit={seeThrough ? 'contain' : 'cover'} sampling={SMOOTH} />
           </Group>
         ) : null}
-        {selected ? <Path path={face} color={colors.accent} style="stroke" strokeWidth={3 * OS} /> : null}
+        {selected ? <Path path={face} color={colors.accent} style="stroke" strokeWidth={rim} /> : null}
       </Canvas>
       <TokenCount n={piece.value} k={k} />
     </View>
@@ -1612,6 +1627,7 @@ function ShapedToken({ piece, shape, color, size, selected, k }: { piece: TableP
  */
 function Timer({ piece, color, size, selected, k }: { piece: TablePiece; color: string; size: number; selected: boolean; k: number }) {
   const OS = useContext(OversampleContext);
+  const rim = useRingWidth(OS);
   const running = piece.endsAt !== undefined;
   // The time now, only while it's running (it's read on a clock, never while drawing).
   const [now, setNow] = useState(0);
@@ -1662,7 +1678,7 @@ function Timer({ piece, color, size, selected, k }: { piece: TablePiece; color: 
         <Circle cx={c[0]} cy={c[1]} r={art.len(0.5)} color={color} />
         <Circle cx={c[0]} cy={c[1]} r={r} color={shade(color, isLight(color) ? -0.15 : 0.18)} style="stroke" strokeWidth={art.len(0.07)} />
         <Path path={runDown.build()} color={done ? '#e24b4a' : colors.accent} style="stroke" strokeWidth={art.len(0.07)} strokeCap="round" />
-        {selected ? <Circle cx={c[0]} cy={c[1]} r={art.len(0.52)} color={colors.accent} style="stroke" strokeWidth={3 * OS} /> : null}
+        {selected ? <Circle cx={c[0]} cy={c[1]} r={art.len(0.52)} color={colors.accent} style="stroke" strokeWidth={rim} /> : null}
       </Canvas>
       <Text allowFontScaling={false} style={[styles.timerText, { color: done ? '#e24b4a' : ink, fontSize: size * 0.22, lineHeight: size, width: size }]}>
         {timerText(left)}
@@ -1738,8 +1754,8 @@ function ScorePad({ piece, color, selected, k }: { piece: TablePiece; color: str
         // A little see-through, as it's always on top (so the cards under it still show, faintly).
         { backgroundColor: color, borderRadius: 8 * k, borderWidth: k, borderColor: shade(color, isLight(color) ? -0.2 : 0.3), padding: (SCORE_PAD - 1) * k, opacity: 0.95 },
         // (Its edge is inside its room: the columns fill the rest exactly.)
-        selected && { borderColor: colors.accent, borderWidth: 3 * k, padding: (SCORE_PAD - 3) * k },
       ]}>
+      {selected ? <SelectionRing radius={8 * k} /> : null}
       <View style={styles.scoreColumns}>
         {names.map((name, i) => (
           <View
@@ -1795,6 +1811,7 @@ function ScorePad({ piece, color, selected, k }: { piece: TablePiece; color: str
 /** A drawstring bag: a pouch, tied at its neck, raised a little off the cloth; how many cards are in it on a badge. */
 function Bag({ piece, color, w, h, selected, k }: { piece: TablePiece; color: string; w: number; h: number; selected: boolean; k: number }) {
   const OS = useContext(OversampleContext);
+  const rim = useRingWidth(OS);
   const art = artFrame(w, h, OS);
   const shift = (pts: Pt[]): Pt[] => pts.map((p) => [p[0] + PIECE_DEPTH[0], p[1] + PIECE_DEPTH[1]]);
   const body: Pt[] = [
@@ -1833,7 +1850,7 @@ function Bag({ piece, color, w, h, selected, k }: { piece: TablePiece; color: st
         {/* The light catching its upper left. */}
         <Circle cx={art.at([0.36, 0.55])[0]} cy={art.at([0.36, 0.55])[1]} r={art.len(0.2)} color={shade(color, 0.18)} opacity={0.5} />
         <Path path={roundedPath(art, tie, 0.04)} color={shade(color, -0.5)} />
-        {selected ? <Path path={roundedPath(art, body, 0.14)} color={colors.accent} style="stroke" strokeWidth={3 * OS} /> : null}
+        {selected ? <Path path={roundedPath(art, body, 0.14)} color={colors.accent} style="stroke" strokeWidth={rim} /> : null}
       </Canvas>
       {n ? (
         <View style={[styles.tokenCount, { right: -6 * k, top: -6 * k, minWidth: 24 * k, height: 24 * k, borderRadius: 12 * k, paddingHorizontal: 5 * k }]}>
@@ -1857,11 +1874,11 @@ function Track({ piece, color, selected, k }: { piece: TablePiece; color: string
     <View
       style={[
         styles.track,
-        { backgroundColor: color, borderColor: selected ? colors.accent : shade(color, isLight(color) ? -0.25 : 0.3), borderRadius: 12 * k, borderWidth: k },
+        { backgroundColor: color, borderColor: shade(color, isLight(color) ? -0.25 : 0.3), borderRadius: 12 * k, borderWidth: k },
         // Across, or standing up; its spaces in the order its numbers run (the other way, if flipped).
         piece.vertical ? { flexDirection: piece.reversed ? 'column-reverse' : 'column', paddingVertical: 8 * k } : { flexDirection: piece.reversed ? 'row-reverse' : 'row', paddingHorizontal: 8 * k },
-        selected && { borderWidth: 3 * k },
       ]}>
+      {selected ? <SelectionRing radius={12 * k} /> : null}
       {Array.from({ length: spaces }, (_, i) => (
         <View
           key={i}
@@ -1888,7 +1905,7 @@ function Track({ piece, color, selected, k }: { piece: TablePiece; color: string
  * full picture, not one shrunk to its size on the table: zoomed in, it stays sharp (as cards' art does).
  */
 function Art({ piece, w, h, selected, k }: { piece: TablePiece; w: number; h: number; selected: boolean; k: number }) {
-  if (!piece.image) return <View style={[styles.artMissing, selected && styles.artSelected]} />;
+  if (!piece.image) return <View style={styles.artMissing}>{selected ? <SelectionRing radius={6} dashed /> : null}</View>;
   const uri = imageUri(piece.image);
   const shadow = piece.shadow !== false;
   if (isSeeThrough(piece.image)) {
@@ -1897,13 +1914,14 @@ function Art({ piece, w, h, selected, k }: { piece: TablePiece; w: number; h: nu
         {/* Its shadow (if it has one): the same picture, darkened to a silhouette, a little down and right. */}
         {shadow ? <Image source={{ uri }} style={[StyleSheet.absoluteFill, styles.artShadow, { transform: [{ translateX: 2 * k }, { translateY: 4 * k }] }]} contentFit="contain" tintColor="#000" cachePolicy="memory-disk" allowDownscaling={false} /> : null}
         <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="contain" cachePolicy="memory-disk" allowDownscaling={false} />
-        {selected ? <View style={[StyleSheet.absoluteFill, styles.artSelected]} /> : null}
+        {selected ? <SelectionRing radius={8 * k} dashed /> : null}
       </View>
     );
   }
   return (
-    <View style={[styles.artPrint, { width: w, height: h, borderRadius: 6 * k }, !shadow && styles.artNoShadow, selected && styles.artSelected]}>
+    <View style={[styles.artPrint, { width: w, height: h, borderRadius: 6 * k }, !shadow && styles.artNoShadow]}>
       <Image source={{ uri }} style={[StyleSheet.absoluteFill, styles.artPrintImage, { borderRadius: 6 * k }]} contentFit="cover" cachePolicy="memory-disk" allowDownscaling={false} />
+      {selected ? <SelectionRing radius={6 * k} dashed /> : null}
     </View>
   );
 }
@@ -1972,7 +1990,6 @@ const styles = StyleSheet.create({
   artPrint: { borderRadius: 6, boxShadow: '1px 3px 8px rgba(0, 0, 0, 0.45)' },
   artNoShadow: { boxShadow: 'none' },
   artPrintImage: { borderRadius: 6 },
-  artSelected: { borderWidth: 3, borderColor: colors.accent, borderRadius: 8, borderStyle: 'dashed' },
   artMissing: { flex: 1, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.12)' },
   track: { flex: 1, alignItems: 'center', justifyContent: 'center', boxShadow: '1px 3px 8px rgba(0, 0, 0, 0.45)' },
   trackSpace: { width: 40, height: 40, marginHorizontal: 2, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
@@ -1983,6 +2000,5 @@ const styles = StyleSheet.create({
   zoneGrip: { position: 'absolute', right: 4, bottom: 4, width: 18, height: 18, borderRightWidth: 3, borderBottomWidth: 3, borderBottomRightRadius: 6 },
   markerText: { position: 'absolute', left: 0, top: 0, textAlign: 'center', fontWeight: '800', paddingHorizontal: 8 },
   textBox: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
-  textBoxOn: { borderWidth: 2, borderColor: colors.accent, borderStyle: 'dashed' },
   text: { alignSelf: 'stretch', textAlign: 'center', fontSize: TEXT_SIZE, fontWeight: '700', textShadowColor: 'rgba(0,0,0,0.7)', textShadowRadius: 4, textShadowOffset: { width: 1, height: 2 } },
 });
