@@ -670,8 +670,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const [riffling, setRiffling] = useState<{ stackIds: string[]; key: number; started: boolean } | null>(null);
   const [zoomed, setZoomed] = useState<SandboxCard | null>(null);
   /** A score pad's + just tapped, to light it. */
-  const [addPress, setAddPress] = useState<{ id: string; player: number; key: number } | null>(null);
-  const [view, setView] = useState<{ w: number; h: number } | null>(null);
+  const [addPress, setAddPress] = useState<{ id: string; player: number; key: number } | null>(null);  const [view, setView] = useState<{ w: number; h: number } | null>(null);
 
   // Cards of decks since deleted (or cards since removed from them) quietly leave the table.
   const table = useMemo(() => (stored ? prune(stored, decks) : undefined), [stored, decks]);
@@ -4790,10 +4789,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         // (The symbol is only a stand-in: the icon is drawn.)
         icon: { ios: 'rectangle', android: 'crop_square', web: 'crop_square' } as SheetTile['icon'],
         drawn: how,
+        // The menu stays open to line up some more; Done (or a tap outside) puts it away.
+        keepsOpen: true,
         onPress: () => {
           commit(alignItems(table, chosen, pickedPieces, how, size));
           haptics.drop();
-          setMenu(null);
         },
       });
       return {
@@ -6197,7 +6197,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         moreLocked={sheet && 'moreLocked' in sheet ? sheet.moreLocked : undefined}
         actions={sheet?.actions ?? []}
         // Scaling is kept as it's made: put away, it's done (and one undo).
-        closeLabel={menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' ? 'Done' : undefined}
+        closeLabel={
+          menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'align'
+            ? 'Done'
+            : undefined
+        }
         // The table's settings (and its theme, chosen from them) dropped from the top, by its name, on iPad and iPhone.
         // Every other menu: on iPad a window where the finger was, on iPhone a sheet from the bottom.
         place={
