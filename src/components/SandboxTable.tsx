@@ -4784,8 +4784,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     if (menu.kind === 'align') {
       const total = chosen.length + pickedPieces.length;
       if (total < 2) return null;
-      const line = (how: Alignment, label: string) => ({
+      // Each is the usual align icon, drawn (see AlignIcon), with a short name under it.
+      const line = (how: Alignment, label: string): SheetTile => ({
         label,
+        // (The symbol is only a stand-in: the icon is drawn.)
+        icon: { ios: 'rectangle', android: 'crop_square', web: 'crop_square' } as SheetTile['icon'],
+        drawn: how,
         onPress: () => {
           commit(alignItems(table, chosen, pickedPieces, how, size));
           haptics.drop();
@@ -4794,16 +4798,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       });
       return {
         title: 'Align',
-        tiles: [],
-        actions: [
-          line('left', 'Left edges'),
-          line('center', 'Centers, across'),
-          line('right', 'Right edges'),
-          line('top', 'Top edges'),
-          line('middle', 'Middles, down'),
-          line('bottom', 'Bottom edges'),
-          ...(total > 2 ? [line('spreadAcross', 'Space evenly across'), line('spreadDown', 'Space evenly down')] : []),
-        ],
+        tiles: [line('left', 'Left'), line('center', 'Center'), line('right', 'Right'), line('top', 'Top'), line('middle', 'Middle'), line('bottom', 'Bottom')],
+        // Spacing out needs three or more things.
+        ...(total > 2 ? { moreTiles: [line('spreadAcross', 'Across'), line('spreadDown', 'Down')] } : {}),
+        actions: [],
       };
     }
     if (menu.kind === 'dieKind') {
