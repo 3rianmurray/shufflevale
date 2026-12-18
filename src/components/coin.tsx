@@ -109,7 +109,7 @@ export function CoinBody({
   tails: CoinFace;
   angle?: number;
   /** Outlined, when it's picked out. */
-  ring?: { color: string; width: number };
+  ring?: { color: string; width: number | SharedValue<number> };
 }) {
   const { turn, settle } = motion;
   // How far it's tipped as it rocks: up quickly from the landing, then dying away.

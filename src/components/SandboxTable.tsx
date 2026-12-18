@@ -5,7 +5,7 @@ import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useState, useSyncE
 import { ActionSheetIOS, Alert, Animated as RNAnimated, Easing, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, View, useWindowDimensions } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { Easing as ReEasing, LinearTransition, useAnimatedStyle, useSharedValue, withDelay, withSequence, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { Easing as ReEasing, LinearTransition, useAnimatedStyle, useDerivedValue, useSharedValue, withDelay, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -229,6 +229,7 @@ import { DealPanel } from './DealPanel';
 import { RIFFLE_MS, Riffle } from './Riffle';
 import { StackSearchPanel } from './StackSearchPanel';
 import { Dice3DContext, ROLL_MS, TablePieceView, faceShape } from './TablePieceView';
+import { ScreenPointContext, SelectionRing } from './selectionRing';
 import { NumberSlider } from './NumberSlider';
 import { ScaleControl } from './ScaleControl';
 import { RotationControl } from './RotationControl';
@@ -869,6 +870,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       { scale: Math.hypot(camA.value, camB.value) },
     ],
   }));
+
+  /** The table's units in one screen point: what keeps the gold outlines one width however zoomed (see selectionRing). */
+  const screenPoint = useDerivedValue(() => 1 / Math.max(0.01, Math.hypot(camA.value, camB.value)));
 
   // ---- The card being carried: where it's drawn on screen (its middle), its turn and its size. ----
   const heldX = useSharedValue(0);
@@ -5929,7 +5933,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         <View style={StyleSheet.absoluteFill} onLayout={layOut}>
           {/* The table, seen through the camera. */}
           <Animated.View style={[styles.world, worldStyle]} pointerEvents="none">
-            <View style={[styles.tableEdge, { backgroundColor: theme.rim }]} />
+            <ScreenPointContext.Provider value={screenPoint}>
+            <View style={[styles.tableEdge,{ backgroundColor: theme.rim }]} />
             {/* The theme's cloth, under a lighter weave (or, classic, the felt itself). */}
             {theme.cloth ? <View style={[styles.cloth, { backgroundColor: theme.cloth }]} /> : null}
             <Image source={require('../../assets/textures/felt.png')} resizeMode="repeat" style={[styles.felt, theme.cloth && styles.feltOverCloth]} />
@@ -6023,8 +6028,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               <View
                 key={group}
                 pointerEvents="none"
-                style={[styles.groupBox, { left: box.x - GROUP_BOX_ROOM, top: box.y - GROUP_BOX_ROOM, width: box.w + GROUP_BOX_ROOM * 2, height: box.h + GROUP_BOX_ROOM * 2 }]}
-              />
+                // (The outline grows outward from a box just inside it: GROUP_BOX_ROOM round, at its width of 3.)
+                style={[styles.groupBox, { left: box.x - GROUP_BOX_ROOM + 3, top: box.y - GROUP_BOX_ROOM + 3, width: box.w + (GROUP_BOX_ROOM - 3) * 2, height: box.h + (GROUP_BOX_ROOM - 3) * 2 }]}>
+                <SelectionRing radius={9} dashed />
+              </View>
             ))}
             {/* A piece just taken out of a bag, under the finger (it's on the table once it's put down). */}
             {pieceDrag?.out ? (
@@ -6120,6 +6127,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                 })}
               </View>
             ) : null}
+            </ScreenPointContext.Provider>
           </Animated.View>
 
           {/*
@@ -7322,7 +7330,7 @@ const StackView = memo(function StackView({
           <Text style={styles.badgeText}>{shown.length}</Text>
         </View>
       ) : null}
-      {target || selected ? <View style={[styles.target, { borderRadius: radius + 5 }]} /> : null}
+      {target || selected ? <SelectionRing radius={radius} gap={2} /> : null}
       {/* Locked in place: a small padlock on its corner, but only while it's picked out (not on every locked card). */}
       {stack.locked && selected ? (
         <View style={styles.lockBadge}>
@@ -7353,9 +7361,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#3b2414',
   },
   stack: { position: 'absolute' },
-  target: { position: 'absolute', left: -5, top: -5, right: -5, bottom: -5, borderWidth: 3, borderColor: colors.accent },
   // A group picked out: one box round all of it, as a single thing's outline is drawn (but dashed: it's several).
-  groupBox: { position: 'absolute', borderWidth: 3, borderColor: colors.accent, borderStyle: 'dashed', borderRadius: 12 },
+  groupBox: { position: 'absolute' },
   badge: {
     position: 'absolute',
     top: -8,
