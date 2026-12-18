@@ -21,9 +21,10 @@ const SQUARE = 32;
 /** How far a pinch can zoom in or out from where it starts. */
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 5;
-/** A slider's knob, and how near its middle it snaps there. */
+/** A slider's knob. */
 const KNOB = 24;
-const SNAP = 0.03;
+/** How long before a finger leaves a slider (ms) its setting is taken from: as it lifts, it moves a little. */
+const LIFT = 90;
 
 const FLAT: Adjust = { rotate: 0, tiltY: 0, tiltX: 0, stretch: 0 };
 const SLIDERS: { key: keyof Adjust; label: string }[] = [
@@ -41,23 +42,32 @@ type View2D = { s: number; tx: number; ty: number };
 function Slider({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
   const [width, setWidth] = useState(0);
   const [latest] = useState(() => {
-    const live = { value: 0, width: 0, from: 0, onChange: (() => {}) as (v: number) => void };
+    const live = { value: 0, width: 0, from: 0, trail: [] as { t: number; v: number }[], onChange: (() => {}) as (v: number) => void };
     return { set: (next: Partial<typeof live>) => Object.assign(live, next), get: () => live };
   });
   latest.set({ value, width, onChange });
+  // Where it was a moment before the finger left (the lift nudges it: see LIFT).
+  const settle = () => {
+    const { trail, onChange: change } = latest.get();
+    const before = trail.filter((s) => s.t <= Date.now() - LIFT);
+    if (before.length && trail.length) change(before[before.length - 1].v);
+    latest.set({ trail: [] });
+  };
   const [responder] = useState(() =>
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: () => latest.set({ from: latest.get().value }),
+      onPanResponderGrant: () => latest.set({ from: latest.get().value, trail: [] }),
       onPanResponderMove: (_, g) => {
-        const { from, width: w, value: was, onChange: change } = latest.get();
+        const { from, width: w, trail, onChange: change } = latest.get();
         if (w <= KNOB) return;
-        let next = Math.max(-1, Math.min(1, from + (g.dx * 2) / (w - KNOB)));
-        if (Math.abs(next) < SNAP) next = 0;
-        if (next === 0 && was !== 0) haptics.tick();
+        const next = Math.max(-1, Math.min(1, from + (g.dx * 2) / (w - KNOB)));
+        const now = Date.now();
+        latest.set({ trail: [...trail.filter((s) => s.t > now - 500), { t: now, v: next }] });
         change(next);
       },
+      onPanResponderRelease: settle,
+      onPanResponderTerminate: settle,
     }),
   );
   const at = ((value + 1) / 2) * Math.max(0, width - KNOB);
