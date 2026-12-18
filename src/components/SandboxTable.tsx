@@ -1464,9 +1464,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       const fresh = latest.get();
       if (!fresh.table) return;
       const image = importImage(TOKEN_PICTURES, art.uri);
-      const size = artSize(art.width, art.height);
-      if (target.id) fresh.commit(setPiece(fresh.table, target.id, { image, ...size }));
-      else fresh.addPieceToTable('art', undefined, undefined, { image, ...size });
+      if (target.id) {
+        // A changed picture stays as big as the one it replaces (its longest side), in the new one's shape.
+        const old = fresh.table.pieces?.find((p) => p.id === target.id);
+        const side = Math.max(old?.w ?? PIECE_SIZE.art.w, old?.h ?? PIECE_SIZE.art.h);
+        fresh.commit(setPiece(fresh.table, target.id, { image, ...artSize(art.width, art.height, side) }));
+      } else fresh.addPieceToTable('art', undefined, undefined, { image, ...artSize(art.width, art.height) });
     } catch (e) {
       Alert.alert('Couldn’t use that picture', e instanceof Error ? e.message : String(e));
     }
