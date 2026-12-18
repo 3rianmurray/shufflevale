@@ -990,7 +990,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   };
   const previewRotate = (deg: number) => {
     if (!scaleBase || menu?.kind !== 'rotate') return;
-    updateSandbox(rotateItems(scaleBase, menu.stacks, menu.pieces, deg));
+    updateSandbox({ ...rotateItems(scaleBase, menu.stacks, menu.pieces, deg), camera: readCamera() });
   };
   /** A die's face set as the number slider moves: one undo, as scaling is. */
   const openDieValue = (id: string) => {
@@ -1014,7 +1014,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   };
   const previewScale = (k: number) => {
     if (!scaleBase || menu?.kind !== 'scale') return;
-    updateSandbox(scaleItems(scaleBase, menu.stacks, menu.pieces, k, size));
+    // (The camera as it is now: the view may have been moved while the controls were open.)
+    updateSandbox({ ...scaleItems(scaleBase, menu.stacks, menu.pieces, k, size), camera: readCamera() });
   };
   const finishScale = () => {
     if (!scaleBase) return;
@@ -1956,6 +1957,19 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const stackButton = { x: flipButton.x, y: flipButton.y - FLIP_SIZE - 12, size: FLIP_SIZE };
   /** The selection, as it stands (stacks since gone, or gathered, drop out of it). */
   const chosen = selected.filter((id) => table?.stacks.some((s) => s.id === id));
+  // ---- Scale and Rotate, on an iPhone: docked at the bottom, the table still live above it (slide and zoom it to see the result) ----
+  const docked = !IS_PAD && (menu?.kind === 'scale' || menu?.kind === 'rotate');
+  // What was picked out as it opened: another thing picked out (or the selection let go) puts it away.
+  const dockKey = `${chosen.join(',')}|${pickedPieces.join(',')}`;
+  const [dockWas, setDockWas] = useState<string | null>(null);
+  if (docked !== (dockWas !== null)) {
+    // (Set while drawing, React's way for state that follows state.) Put away, by whatever means: it's done, as one undo.
+    setDockWas(docked ? dockKey : null);
+    if (!docked) finishScale();
+  }
+  useEffect(() => {
+    if (docked && dockWas !== null && dockWas !== dockKey) setMenu(null);
+  }, [docked, dockWas, dockKey, setMenu]);
   /** The group let go: each stack moved as far as the finger went (and snapped to the grid, if it's on). */
   const dropGroup = (by: { x: number; y: number }) => {
     setGroupMoving(false);
@@ -2300,6 +2314,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       setTarget: (id: string | null) => void;
       setFlyers: (f: Flyer[]) => void;
       setMenu: (m: Menu) => void;
+      /** Puts away the docked Scale or Rotate controls, if they're open. */
+      closeDock: () => void;
       searchFrom: string | null;
       endSearch: () => void;
       tapPiece: (id: string, part: PiecePart, at?: { x: number; y: number }) => void;
@@ -2369,7 +2385,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     ];
     return things.length ? { things: things.slice(0, MOST_DRAGGED), hide: [] } : null;
   };
-  latest.set({ liveDrag, untouched, theirStack, warnTheirs, table, size, handTop, inTray, trayLeft, trayW, hand, handIndex, handHidden, handCardAt, handInsertAt, maxHandScroll, gridOn, gridStep, setGroupInHand, flyPile, groupToHand, groupHandScale, handScaleOf, selected: chosen, setSelected: selectStacks, setLassoPath, setGroupMoving, stackButton, moreButton, dropGroup, flipGroup, trashSelection, selectionButtonAt, shuffleSelection, searchPicked, drawPicked, gatherGroup, flipFromTap, cameraLocked: !!table?.lockCamera, toolsOpen, showTools, fitAll: () => table && fitView(table), setHandGap: changeGap, flipButton, commit, saveCamera, setHeld, setTarget, setFlyers, setMenu, searchFrom: searching, endSearch, setGroupShift, addPieceToTable, openAddAt: (at) => { setAddAt(at); setMenu({ kind: 'components' }); }, dropIntoBag, setZoneSize, dropZoneSize, setScoreScroll, dropScoreScroll, tapPiece, setPieceDrag, dropPieces, onGridButton, gridPicked, pickedDice, pickedRollables, pickedPieces, setPickedPieces, onRollButton, onDragRollButton, rollDice, openPro, zoomTo: (t) => zoomToTarget(t), viewMid: view ? { x: view.w / 2, y: (insets.top + TOP_BAR_H + handTop - HAND_TAB_H) / 2 } : null });
+  latest.set({ liveDrag, untouched, theirStack, warnTheirs, table, size, handTop, inTray, trayLeft, trayW, hand, handIndex, handHidden, handCardAt, handInsertAt, maxHandScroll, gridOn, gridStep, setGroupInHand, flyPile, groupToHand, groupHandScale, handScaleOf, selected: chosen, setSelected: selectStacks, setLassoPath, setGroupMoving, stackButton, moreButton, dropGroup, flipGroup, trashSelection, selectionButtonAt, shuffleSelection, searchPicked, drawPicked, gatherGroup, flipFromTap, cameraLocked: !!table?.lockCamera, toolsOpen, showTools, fitAll: () => table && fitView(table), setHandGap: changeGap, flipButton, commit, saveCamera, setHeld, setTarget, setFlyers, setMenu, closeDock: () => docked && setMenu(null), searchFrom: searching, endSearch, setGroupShift, addPieceToTable, openAddAt: (at) => { setAddAt(at); setMenu({ kind: 'components' }); }, dropIntoBag, setZoneSize, dropZoneSize, setScoreScroll, dropScoreScroll, tapPiece, setPieceDrag, dropPieces, onGridButton, gridPicked, pickedDice, pickedRollables, pickedPieces, setPickedPieces, onRollButton, onDragRollButton, rollDice, openPro, zoomTo: (t) => zoomToTarget(t), viewMid: view ? { x: view.w / 2, y: (insets.top + TOP_BAR_H + handTop - HAND_TAB_H) / 2 } : null });
 
   // The gesture in progress (never drawn from, so kept outside React state).
   const [gestureState] = useState(() => {
@@ -3703,6 +3719,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       if (touch.onEmpty && lifted.includes(touch.first)) {
         const f = touch.fingers.get(touch.first);
         if (f && Math.hypot(f.now.x - f.start.x, f.now.y - f.start.y) < TAP_SLOP && Date.now() - touch.firstDownAt < TAP_MS) {
+          // (A tap, not a slide or pinch: the docked Scale or Rotate controls go away.)
+          L.closeDock();
           if (L.selected.length || L.pickedPieces.length) {
             if (touch.clearTimer) clearTimeout(touch.clearTimer);
             touch.clearTimer = setTimeout(() => {
@@ -6981,6 +6999,28 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           ) : undefined
         }
       />
+      {/*
+        Scale or Rotate on an iPhone: a slim panel at the bottom (at the side, turned on its side) with no backdrop, so the
+        table above stays live: slide and zoom it to see the result. Done, a tap on the table, or picking out something
+        else puts it away.
+      */}
+      {docked && sheet ? (
+        <Animated.View
+          entering={FadeInDown.duration(180)}
+          exiting={FadeOutDown.duration(140)}
+          pointerEvents="box-none"
+          style={sideways ? [styles.dockWrap, { right: insets.right + 8, bottom: insets.bottom + 8, width: 320 }] : [styles.dockWrap, { left: 12, right: 12, bottom: insets.bottom + 8 }]}>
+          <View style={styles.dock}>
+            <View style={styles.dockHead}>
+              <Text style={styles.dockTitle}>{sheet.title}</Text>
+              <Pressable onPress={() => setMenu(null)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Done">
+                <Text style={styles.dockDone}>Done</Text>
+              </Pressable>
+            </View>
+            {'banner' in sheet ? sheet.banner : null}
+          </View>
+        </Animated.View>
+      ) : null}
       {trashNote && !trashOpen ? (
         <Animated.View
           key={trashNote.key}
@@ -7135,7 +7175,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       />
       {/* The table's menu, and choosing a deck to add. */}
       <ActionSheet
-        visible={!!sheet && (menu?.kind === 'table' || menu?.kind === 'settings' || menu?.kind === 'addDeck' || menu?.kind === 'color' || menu?.kind === 'dieKind' || menu?.kind === 'pieceColor' || menu?.kind === 'components' || menu?.kind === 'addDie' || menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'pieceShape' || menu?.kind === 'align' || menu?.kind === 'addShape' || menu?.kind === 'tokenShape' || menu?.kind === 'tokenThickness' || menu?.kind === 'zoneOpacity' ||menu?.kind === 'scorePlayers' || menu?.kind === 'scoreList' || menu?.kind === 'scoreEntry' || menu?.kind === 'number')}
+        visible={!!sheet && !docked && (menu?.kind === 'table' || menu?.kind === 'settings' || menu?.kind === 'addDeck' || menu?.kind === 'color' || menu?.kind === 'dieKind' || menu?.kind === 'pieceColor' || menu?.kind === 'components' || menu?.kind === 'addDie' || menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'pieceShape' || menu?.kind === 'align' || menu?.kind === 'addShape' || menu?.kind === 'tokenShape' || menu?.kind === 'tokenThickness' || menu?.kind === 'zoneOpacity' ||menu?.kind === 'scorePlayers' || menu?.kind === 'scoreList' || menu?.kind === 'scoreEntry' || menu?.kind === 'number')}
         title={sheet?.title}
         banner={sheet && 'banner' in sheet ? sheet.banner : undefined}
         wideTile={sheet && 'wideTile' in sheet ? sheet.wideTile : undefined}
@@ -7656,6 +7696,22 @@ const styles = StyleSheet.create({
   // The grid's lines, shown for now (for trying the grid out).
   gridLine: { position: 'absolute', backgroundColor: 'rgba(255,255,255,0.13)' },
   // The tools drawer: a panel off the left (or right) edge, with a tab on its inner edge to pull it out by.
+  // Scale and Rotate docked on an iPhone: a slim panel over the bottom of the table.
+  dockWrap: { position: 'absolute', alignItems: 'center', zIndex: 40 },
+  dock: {
+    width: '100%',
+    maxWidth: 520,
+    borderRadius: 18,
+    backgroundColor: 'rgba(16,22,30,0.96)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.22)',
+    boxShadow: '0px 6px 16px rgba(0, 0, 0, 0.4)',
+    paddingTop: 12,
+    paddingBottom: 6,
+  },
+  dockHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18 },
+  dockTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
+  dockDone: { color: colors.accent, fontSize: 16, fontWeight: '700' },
   // The Align menu's Undo and Redo: round buttons side by side, centered.
   alignHistory: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 16, paddingBottom: 10 },
   alignHistoryButton: { width: 52, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceRaised },
