@@ -1784,18 +1784,12 @@ export function gridSpots(sizes: { w: number; h: number }[], mid: { x: number; y
 }
 
 /**
- * Whatever's picked out (stacks and pieces) laid out in an even grid, sized to fit each (see gridSpots) so none
- * overlaps another, in the order they lay (top to bottom, left to right), round where they were on the whole; each
- * set straight. A group's laid out as one thing, as it is (see groupItems). Dice alone line up tight, as dice (see
- * gridDice). Locked ones (and zones) stay where they are.
+ * What's laid out as one thing each: every stack and piece on its own (its box as it lies, or, with `flat`, upright),
+ * or all of a group together (its box round all of it). Each with its box, middle, and the stacks and pieces in it.
  */
-export function gridItems(t: SandboxTable, stackIds: string[], pieceIds: string[], size: CardSize): SandboxTable {
-  const stacks = t.stacks.filter((s) => stackIds.includes(s.id) && !staysPut(t, s));
-  const pieces = (t.pieces ?? []).filter((p) => pieceIds.includes(p.id) && !staysPut(t, p) && !onCloth(p));
+function layoutUnits(t: SandboxTable, stacks: SandboxStack[], pieces: TablePiece[], size: CardSize, flat: boolean) {
   const live = liveGroups(t);
   const groupOf = (g: string | undefined) => (g && live.has(g) ? g : undefined);
-  if (!stacks.length && pieces.every((p) => p.kind === 'die' && !groupOf(p.group))) return gridDice(t, pieces.map((p) => p.id));
-  // Each thing's own (set straight), or each group's (all of it, as it lies).
   const units = new Map<string, { box: Box; stackIds: string[]; pieceIds: string[]; straighten: boolean }>();
   const add = (key: string, box: Box, stack: string | null, piece: string | null, straighten: boolean) => {
     const u = units.get(key);
@@ -1808,14 +1802,76 @@ export function gridItems(t: SandboxTable, stackIds: string[], pieceIds: string[
   for (const s of stacks) {
     const g = groupOf(s.group);
     const { w, h } = cardSizeOf(s.cards[s.cards.length - 1], size);
-    add(g ?? s.id, g ? stackBox(s, size) : { x: s.x - w / 2, y: s.y - h / 2, w, h }, s.id, null, !g);
+    add(g ?? s.id, g || !flat ? stackBox(s, size) : { x: s.x - w / 2, y: s.y - h / 2, w, h }, s.id, null, !g);
   }
   for (const p of pieces) {
     const g = groupOf(p.group);
     const { w, h } = pieceSizeOf(p);
-    add(g ?? p.id, g ? pieceBox(p) : { x: p.x - w / 2, y: p.y - h / 2, w, h }, null, p.id, !g);
+    add(g ?? p.id, g || !flat ? pieceBox(p) : { x: p.x - w / 2, y: p.y - h / 2, w, h }, null, p.id, !g);
   }
-  const items = [...units.values()].map((u) => ({ ...u, x: u.box.x + u.box.w / 2, y: u.box.y + u.box.h / 2, w: u.box.w, h: u.box.h }));
+  return [...units.values()].map((u) => ({ ...u, x: u.box.x + u.box.w / 2, y: u.box.y + u.box.h / 2, w: u.box.w, h: u.box.h }));
+}
+
+/** The ways what's picked out can be lined up (see alignItems). */
+export type Alignment = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'spreadAcross' | 'spreadDown';
+
+/**
+ * Whatever's picked out lined up with the others: by its left edges, its centers (across), its right edges, its top
+ * edges, its middles (down) or its bottom edges, all to the box round them all; or (three or more) spread so the
+ * room between each is the same, the outer two staying put. Each as it lies (a turned one by the box round it), none
+ * turned; a group goes as one. Locked ones stay where they are.
+ */
+export function alignItems(t: SandboxTable, stackIds: string[], pieceIds: string[], how: Alignment, size: CardSize): SandboxTable {
+  const stacks = t.stacks.filter((s) => stackIds.includes(s.id) && !staysPut(t, s));
+  const pieces = (t.pieces ?? []).filter((p) => pieceIds.includes(p.id) && !staysPut(t, p));
+  const items = layoutUnits(t, stacks, pieces, size, false);
+  if (items.length < 2 || ((how === 'spreadAcross' || how === 'spreadDown') && items.length < 3)) return t;
+  const across = how === 'spreadAcross';
+  const all = unionOfBoxes(items.map((i) => i.box));
+  const moves = new Map<string, { dx: number; dy: number }>();
+  const send = (u: (typeof items)[number], dx: number, dy: number) => {
+    for (const id of [...u.stackIds, ...u.pieceIds]) moves.set(id, { dx, dy });
+  };
+  if (how === 'spreadAcross' || how === 'spreadDown') {
+    // In order along the line, the room left over shared out between them.
+    const along = (i: (typeof items)[number]) => (across ? i.box.x : i.box.y);
+    const length = (i: (typeof items)[number]) => (across ? i.box.w : i.box.h);
+    const order = [...items].sort((a, b) => along(a) + length(a) / 2 - (along(b) + length(b) / 2));
+    const first = along(order[0]);
+    const last = along(order[order.length - 1]) + length(order[order.length - 1]);
+    const gap = (last - first - order.reduce((n, i) => n + length(i), 0)) / (order.length - 1);
+    let at = first;
+    for (const u of order) {
+      send(u, across ? at - u.box.x : 0, across ? 0 : at - u.box.y);
+      at += length(u) + gap;
+    }
+  } else {
+    for (const u of items) {
+      const dx = how === 'left' ? all.x - u.box.x : how === 'right' ? all.x + all.w - (u.box.x + u.box.w) : how === 'center' ? all.x + all.w / 2 - u.x : 0;
+      const dy = how === 'top' ? all.y - u.box.y : how === 'bottom' ? all.y + all.h - (u.box.y + u.box.h) : how === 'middle' ? all.y + all.h / 2 - u.y : 0;
+      send(u, dx, dy);
+    }
+  }
+  const moved = <T extends { id: string; x: number; y: number }>(item: T): T => {
+    const m = moves.get(item.id);
+    return m ? { ...item, x: Math.round(item.x + m.dx), y: Math.round(item.y + m.dy) } : item;
+  };
+  return { ...t, stacks: t.stacks.map(moved), pieces: (t.pieces ?? []).map(moved) };
+}
+
+/**
+ * Whatever's picked out (stacks and pieces) laid out in an even grid, sized to fit each (see gridSpots) so none
+ * overlaps another, in the order they lay (top to bottom, left to right), round where they were on the whole; each
+ * set straight. A group's laid out as one thing, as it is (see groupItems). Dice alone line up tight, as dice (see
+ * gridDice). Locked ones (and zones) stay where they are.
+ */
+export function gridItems(t: SandboxTable, stackIds: string[], pieceIds: string[], size: CardSize): SandboxTable {
+  const stacks = t.stacks.filter((s) => stackIds.includes(s.id) && !staysPut(t, s));
+  const pieces = (t.pieces ?? []).filter((p) => pieceIds.includes(p.id) && !staysPut(t, p) && !onCloth(p));
+  const live = liveGroups(t);
+  const groupOf = (g: string | undefined) => (g && live.has(g) ? g : undefined);
+  if (!stacks.length && pieces.every((p) => p.kind === 'die' && !groupOf(p.group))) return gridDice(t, pieces.map((p) => p.id));
+  const items = layoutUnits(t, stacks, pieces, size, true);
   if (items.length < 2) return t;
   const mid = { x: items.reduce((s, i) => s + i.x, 0) / items.length, y: items.reduce((s, i) => s + i.y, 0) / items.length };
   // Read in rows: those within half a typical height of each other count as one row.

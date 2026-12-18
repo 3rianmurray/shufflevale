@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { addPiece, clearTable, movePiece, snapToGrid, newPiece, pieceAt, piecesInShape, removePiece, rollDie, setPiece, newSandbox, PIECE_SIZE, THROW_MAX, THROW_MIN, throwDice, separateDice, movePieces, gridDice, DICE_SPACE, toggleTimer, parseTimerText, timerText, zoneAt, spotAt, zoneGripAt, resizeZone, ZONE_MIN, putInBag, drawFromBag, emptyBag, tableCardCount, prune, bagItems, itemKey, reorderBag, shuffleBag, allAlike, bagTakes, endSupply, raiseArt, artLevel, layerFlat, keepArtLevels, copyItems, pasteItems, clipCards, fitZone, trackSize, trackSpaceAt, pieceSizeOf, playground, keepCards, upgradeTable, fitSpots, settleStacks, zoneCellAt, labelAt, addScore, scoreColumns, scoreSize, scoreSpotAt, setScorePlayers, setScore, SCORE_PAD, SCORE_HEAD, SCORE_ROW, scoreWindow, resizeScore, faceCount, withFace, inDrawOrder, gridItems, pasteCopies, groupItems, ungroupItems, withGroups, groupMembers, groupBoxes, liesOver, lockGroups, staysPut, moveStacks, centerOnTable, TABLE_W, TABLE_H } from './sandbox.ts';
+import { alignItems, addPiece, clearTable, movePiece, snapToGrid, newPiece, pieceAt, piecesInShape, removePiece, rollDie, setPiece, newSandbox, PIECE_SIZE, THROW_MAX, THROW_MIN, throwDice, separateDice, movePieces, gridDice, DICE_SPACE, toggleTimer, parseTimerText, timerText, zoneAt, spotAt, zoneGripAt, resizeZone, ZONE_MIN, putInBag, drawFromBag, emptyBag, tableCardCount, prune, bagItems, itemKey, reorderBag, shuffleBag, allAlike, bagTakes, endSupply, raiseArt, artLevel, layerFlat, keepArtLevels, copyItems, pasteItems, clipCards, fitZone, trackSize, trackSpaceAt, pieceSizeOf, playground, keepCards, upgradeTable, fitSpots, settleStacks, zoneCellAt, labelAt, addScore, scoreColumns, scoreSize, scoreSpotAt, setScorePlayers, setScore, SCORE_PAD, SCORE_HEAD, SCORE_ROW, scoreWindow, resizeScore, faceCount, withFace, inDrawOrder, gridItems, pasteCopies, groupItems, ungroupItems, withGroups, groupMembers, groupBoxes, liesOver, lockGroups, staysPut, moveStacks, centerOnTable, TABLE_W, TABLE_H } from './sandbox.ts';
 import type { TablePiece } from './sandbox.ts';
 
 test('dice are drawn (and found) the one further down and right in front; other pieces keep their places', () => {
@@ -634,4 +634,33 @@ test('keepCards leaves only the cards that pass, everywhere, and drops emptied s
   assert.deepEqual(kept.stacks.map((s) => [s.id, s.cards.map((x) => x.iid)]), [['k', ['2']]]);
   assert.deepEqual(kept.hands.map((h) => h.length), [0, 1, 0, 0]);
   assert.equal(kept.trash?.length, 0);
+});
+
+test('picked-out things lined up by an edge or a middle, or spread evenly; locked ones and turns left alone', () => {
+  const cardSize = () => ({ w: 100, h: 140 });
+  let t = table();
+  t = addPiece(t, { ...newPiece('art', 'a', { x: 100, y: 300 }), w: 200, h: 100 });
+  t = addPiece(t, { ...newPiece('art', 'b', { x: 500, y: 200 }), w: 100, h: 60 });
+  t = addPiece(t, { ...newPiece('art', 'c', { x: 380, y: 520 }), w: 60, h: 160 });
+  t = addPiece(t, { ...newPiece('art', 'pinned', { x: 900, y: 900 }), w: 60, h: 60, locked: true });
+  const ids = ['a', 'b', 'c', 'pinned'];
+  const at = (tt: typeof t, id: string) => tt.pieces!.find((p) => p.id === id)!;
+  // Left edges to the leftmost one's (a's: 0), the locked piece staying where it is.
+  const left = alignItems(t, [], ids, 'left', cardSize);
+  assert.deepEqual([at(left, 'a').x - 100, at(left, 'b').x - 50, at(left, 'c').x - 30], [0, 0, 0]);
+  assert.deepEqual([at(left, 'pinned').x, at(left, 'pinned').y], [900, 900]);
+  // Bottom edges to the lowest (c's: 600).
+  const bottom = alignItems(t, [], ids, 'bottom', cardSize);
+  assert.deepEqual(['a', 'b', 'c'].map((id) => at(bottom, id).y + pieceSizeOf(at(bottom, id)).h / 2), [600, 600, 600]);
+  // Centers across: all on the middle of the box round them (0 to 550: 275).
+  const center = alignItems(t, [], ids, 'center', cardSize);
+  assert.deepEqual(['a', 'b', 'c'].map((id) => at(center, id).x), [275, 275, 275]);
+  // Spread across: the outer two stay, the room between each the same.
+  const spread = alignItems(t, [], ids, 'spreadAcross', cardSize);
+  const box = (id: string) => ({ l: at(spread, id).x - pieceSizeOf(at(spread, id)).w / 2, r: at(spread, id).x + pieceSizeOf(at(spread, id)).w / 2 });
+  assert.equal(at(spread, 'a').x, 100);
+  assert.equal(at(spread, 'b').x, 500);
+  assert.ok(Math.abs(box('c').l - box('a').r - (box('b').l - box('c').r)) <= 1);
+  // Two things can't be spread.
+  assert.equal(alignItems(t, [], ['a', 'b'], 'spreadAcross', cardSize), t);
 });
