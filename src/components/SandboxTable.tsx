@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useDecks } from '../lib/DecksContext';
 import { askName, askText } from '../lib/names';
+import { ArtStraightenModal } from './ArtStraightenModal';
 import { NumberKeys, typeKey } from './NumberKeys';
 import * as haptics from '../lib/haptics';
 import { playSound, setSoundsOn, soundsOn } from '../lib/sounds';
@@ -796,6 +797,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const [faceSheet, setFaceSheet] = useState<{ uri: string; id: string } | null>(null);
   /** A picture chosen for a token (a new one, or the one with `id`), being cropped to its shape (see TOKEN_SHAPES). */
   const [tokenCrop, setTokenCrop] = useState<{ uri: string; id?: string } | null>(null);
+  /** Custom art's picture being straightened: the picture, and the art it's for (none: new art). */
+  const [straightening, setStraightening] = useState<{ uri: string; id?: string } | null>(null);
   /** The shape a token's being cropped to (the last chosen, for the next new one). */
   const [cropTokenShape, setCropTokenShape] = useState<TokenShape>('circle');
   /** The grid shown for a moment (its size just chosen), even with its lines off. */
@@ -1696,19 +1699,32 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       }
       // Several pictures of custom art: each its own piece, laid out and grouped (see addArtGroup).
       if (several && uris.length > 1) return addArtGroup(uris);
-      const art = await artPicture(uri);
-      const fresh = latest.get();
-      if (!fresh.table) return;
-      const image = importImage(TOKEN_PICTURES, art.uri);
-      if (target.id) {
-        // A changed picture stays as big as the one it replaces (its longest side), in the new one's shape.
-        const old = fresh.table.pieces?.find((p) => p.id === target.id);
-        const side = Math.max(old?.w ?? PIECE_SIZE.art.w, old?.h ?? PIECE_SIZE.art.h);
-        fresh.commit(setPiece(fresh.table, target.id, { image, ...artSize(art.width, art.height, side) }));
-      } else fresh.addPieceToTable('art', undefined, undefined, { image, ...artSize(art.width, art.height) });
+      // A photo just taken: straightened first (see ArtStraightenModal), where it can be.
+      if (source === 'camera' && target.kind === 'art') return setStraightening({ uri, id: target.id });
+      await placeArt(uri, target.id);
     } catch (e) {
       Alert.alert('Couldn’t use that picture', e instanceof Error ? e.message : String(e));
     }
+  };
+  /** Puts a picture on the table as custom art, or gives it to art already there (`id`). */
+  const placeArt = async (uri: string, id?: string) => {
+    const art = await artPicture(uri);
+    const fresh = latest.get();
+    if (!fresh.table) return;
+    const image = importImage(TOKEN_PICTURES, art.uri);
+    if (id) {
+      // A changed picture stays as big as the one it replaces (its longest side), in the new one's shape.
+      const old = fresh.table.pieces?.find((p) => p.id === id);
+      const side = Math.max(old?.w ?? PIECE_SIZE.art.w, old?.h ?? PIECE_SIZE.art.h);
+      fresh.commit(setPiece(fresh.table, id, { image, ...artSize(art.width, art.height, side) }));
+    } else fresh.addPieceToTable('art', undefined, undefined, { image, ...artSize(art.width, art.height) });
+  };
+  /** Art already on the table, its picture to be straightened. */
+  const straightenArt = (id: string) => {
+    // Changing its picture is part of Pro (but on the Playground, to try it).
+    if (!pro && !playgroundHere) return openPro();
+    const image = latest.get().table?.pieces?.find((p) => p.id === id && p.kind === 'art')?.image;
+    if (image) setStraightening({ uri: imageUri(image), id });
   };
   /**
    * Several pictures of custom art, picked at once: each its own piece (its size as any one's), laid out in an even
@@ -5075,6 +5091,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               scaleTile,
               // The system's menu, once this has gone (see choosePicture).
               tile('Picture', 'photo', 'image', () => setTimeout(() => choosePicture({ kind: 'art', id }), 450)),
+              ...(piece.image ? [tile('Straighten', 'perspective', 'crop_rotate', () => setTimeout(() => straightenArt(id), 450))] : []),
               // Its subject out of its background (where this iPhone can; not once it's see-through already).
               ...(canCutOut() && piece.image && !isSeeThrough(piece.image) ? [tile('Cut out', 'scissors', 'content_cut', () => void cutOutArt(id))] : []),
             ],
@@ -6875,6 +6892,17 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         }}
       />
       {/* A token's picture, cropped to the shape chosen under it (the token takes that shape). */}
+      <ArtStraightenModal
+        uri={straightening?.uri ?? null}
+        onDone={(uri) => {
+          const art = straightening;
+          setStraightening(null);
+          // Used as it was on art already there: nothing to change.
+          if (!art || (art.id && uri === art.uri)) return;
+          placeArt(uri, art.id).catch((e) => Alert.alert('Couldn’t use that picture', e instanceof Error ? e.message : String(e)));
+        }}
+        onCancel={() => setStraightening(null)}
+      />
       <CropModal
         uris={tokenCrop ? [tokenCrop.uri] : []}
         ratio={1}
