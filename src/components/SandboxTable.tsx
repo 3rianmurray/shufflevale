@@ -663,6 +663,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   /** A stack being riffle shuffled (as in a deck's play screen): which, a fresh key each time, and whether it's started. */
   const [riffling, setRiffling] = useState<{ stackIds: string[]; key: number; started: boolean } | null>(null);
   const [zoomed, setZoomed] = useState<SandboxCard | null>(null);
+  /** A score pad's + just tapped, to light it. */
+  const [addPress, setAddPress] = useState<{ id: string; player: number; key: number } | null>(null);
   const [view, setView] = useState<{ w: number; h: number } | null>(null);
 
   // Cards of decks since deleted (or cards since removed from them) quietly leave the table.
@@ -1231,23 +1233,31 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         return;
       }
       if (area !== 'name' && area !== 'add') return;
-      if (area === 'add') haptics.tick();
+      if (area === 'add') {
+        haptics.tick();
+        setAddPress((last) => ({ id, player, key: (last?.key ?? 0) + 1 }));
+      }
       if (area === 'name') {
         askName('Player’s name', who, (named) => commit(setPiece(table, id, { names: scoreNames(piece).map((n, i) => (i === player ? named : n)) })));
         return;
       }
-      askHere(
-        `Points for ${who}`,
-        '',
-        (text) => {
-          const n = parseInt(text.replace(/[^\d-]/g, ''), 10);
-          // (0 too: a round that scored nothing.)
-          if (Number.isFinite(n)) {
-            commit(addScore(table, id, player, n));
-            haptics.tick();
-          }
-        },
-        'signed',
+      // (A moment first, so the + is seen to light before the prompt comes over it.)
+      setTimeout(
+        () =>
+          askHere(
+            `Points for ${who}`,
+            '',
+            (text) => {
+              const n = parseInt(text.replace(/[^\d-]/g, ''), 10);
+              // (0 too: a round that scored nothing.)
+              if (Number.isFinite(n)) {
+                commit(addScore(table, id, player, n));
+                haptics.tick();
+              }
+            },
+            'signed',
+          ),
+        150,
       );
       return;
     }
@@ -5217,6 +5227,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         rollKey={rolls[p.id]?.key}
         rollFrom={rolls[p.id]}
         selected={pickedPieces.includes(p.id) && !boxed.has(p.id)}
+        flash={addPress?.id === p.id ? addPress : undefined}
         layer={layer}
       />
     );

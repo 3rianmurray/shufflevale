@@ -1,6 +1,6 @@
 import { Canvas, Circle, FilterMode, Group, Image as SkImage, matchFont, MipmapMode, Path, PathOp, Shadow, Skia, Text as SkText, useImage, vec } from '@shopify/react-native-skia';
 import type { SamplingOptions, SkFont, SkImage as SkiaImage, SkPath } from '@shopify/react-native-skia';
-import Reanimated, { Easing as ReEasing, interpolate, makeMutable, useAnimatedStyle, useDerivedValue, withTiming } from 'react-native-reanimated';
+import Reanimated, { Easing as ReEasing, interpolate, makeMutable, useAnimatedStyle, useDerivedValue, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
 import { drawCubeSlots, restingTurn, SIDE_VALUES, tumbleFor, tumblingTurn } from '../lib/cube3d';
 import type { Mat, SideSlot, Tumble } from '../lib/cube3d';
@@ -342,6 +342,7 @@ export const TablePieceView = memo(function TablePieceView({
   selected = false,
   turn,
   layer,
+  flash,
 }: {
   piece: TablePiece;
   /** Where it lies among the pieces drawn with it (higher over lower), its view kept in its place among theirs. */
@@ -355,6 +356,8 @@ export const TablePieceView = memo(function TablePieceView({
   lifted?: boolean;
   /** Picked out with the lasso: outlined in gold. */
   selected?: boolean;
+  /** A score pad's + just tapped. */
+  flash?: AddPress;
 }) {
   // Laid out at its scaled size, and drawn at that size (its parts and lettering sized to match): drawn at its own
   // size and scaled afterward instead, it went soft, scaled up or down.
@@ -396,7 +399,7 @@ export const TablePieceView = memo(function TablePieceView({
       ) : piece.kind === 'zone' || piece.kind === 'spot' ? (
         <Zone piece={piece} color={color} k={laidOut} />
       ) : piece.kind === 'score' ? (
-        <ScorePad piece={piece} color={color} selected={selected} k={laidOut} />
+        <ScorePad piece={piece} color={color} selected={selected} k={laidOut} flash={flash} />
       ) : piece.kind === 'bag' ? (
         <Bag piece={piece} color={color} w={w} h={h} selected={selected} k={laidOut} />
       ) : piece.kind === 'track' ? (
@@ -1737,7 +1740,7 @@ function Zone({ piece, color, k }: { piece: TablePiece; color: string; k: number
  * each one's total, and a + under it to add points. Unlocked, a grip in its bottom-right corner makes it taller or
  * shorter.
  */
-function ScorePad({ piece, color, selected, k }: { piece: TablePiece; color: string; selected: boolean; k: number }) {
+function ScorePad({ piece, color, selected, k, flash }: { piece: TablePiece; color: string; selected: boolean; k: number; flash?: AddPress }) {
   const ink = isLight(color) ? '#2c2c2a' : '#ffffff';
   const rule = isLight(color) ? 'rgba(44,44,42,0.28)' : 'rgba(255,255,255,0.3)';
   const names = scoreNames(piece);
@@ -1789,6 +1792,8 @@ function ScorePad({ piece, color, selected, k }: { piece: TablePiece; color: str
         {names.map((_, i) => (
           <View key={i} style={[styles.scoreCell, { width: SCORE_COLUMN * k, paddingHorizontal: 3 * k, paddingTop: 5 * k }]}>
             <View style={[styles.scoreAdd, { alignSelf: 'stretch', height: 26 * k, borderRadius: 6 * k, backgroundColor: shade(color, isLight(color) ? -0.1 : 0.12) }]}>
+              {/* Tapped: lit gold, fading away. */}
+              {flash?.player === i ? <AddFlash key={flash.key} radius={6 * k} /> : null}
               {/* The +: two lines crossing, so it's exactly in the middle (a typed + sits on its font's line). */}
               <View style={{ width: 12 * k, height: 12 * k }}>
                 <View style={[styles.scorePlusLine, { left: 0, top: 5 * k, width: 12 * k, height: 2 * k, borderRadius: k, backgroundColor: ink }]} />
@@ -1806,6 +1811,22 @@ function ScorePad({ piece, color, selected, k }: { piece: TablePiece; color: str
       )}
     </View>
   );
+}
+
+/** A tap on a score pad's +: whose, and which tap it is (each one lights it afresh). */
+export interface AddPress {
+  player: number;
+  key: number;
+}
+
+/** A tapped + lit gold, held a moment and fading away. */
+function AddFlash({ radius }: { radius: number }) {
+  const lit = useSharedValue(1);
+  useEffect(() => {
+    lit.set(withDelay(150, withTiming(0, { duration: 400 })));
+  }, [lit]);
+  const style = useAnimatedStyle(() => ({ opacity: lit.value }));
+  return <Reanimated.View style={[StyleSheet.absoluteFill, { borderRadius: radius, backgroundColor: colors.accent }, style]} />;
 }
 
 /** A drawstring bag: a pouch, tied at its neck, raised a little off the cloth; how many cards are in it on a badge. */
