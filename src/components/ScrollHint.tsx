@@ -27,7 +27,7 @@ export function ScrollHint({ edge, color = 'rgba(8,18,26,0.96)', style }: { edge
 }
 
 const styles = StyleSheet.create({
-  box: { position: 'absolute', height: FADE, alignItems: 'center', zIndex: 2 },
+  box: { position: 'absolute', height: FADE, alignItems: 'center', zIndex: 2, overflow: 'hidden' },
   top: { justifyContent: 'flex-start' },
   bottom: { justifyContent: 'flex-end' },
   chevronTop: { width: 20, height: 14, marginTop: 2, opacity: 0.8 },
