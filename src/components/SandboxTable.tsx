@@ -198,6 +198,8 @@ import { cardRadius, cardRatio, cardSizeMm, copiesOf, deckSize, PRESET_SIZES_MM 
 import type { Deck } from '../lib/types';
 import { colors } from '../theme';
 import { ActionSheet } from './ActionSheet';
+import { AlignIcon } from './AlignIcon';
+import { inTileRows } from '../lib/tileRows';
 import { buildRows } from '../lib/groups';
 import { CropModal } from './CropModal';
 import { SpriteSheetModal } from './SpriteSheetModal';
@@ -1736,7 +1738,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   /** The selection, as it stands (stacks since gone, or gathered, drop out of it). */
   const chosen = selected.filter((id) => table?.stacks.some((s) => s.id === id));
   // ---- Scale and Rotate, on an iPhone: docked at the bottom, the table still live above it (slide and zoom it to see the result) ----
-  const docked = !IS_PAD && (menu?.kind === 'scale' || menu?.kind === 'rotate');
+  const docked = !IS_PAD && (menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'align');
   // What was picked out as it opened: another thing picked out (or the selection let go) puts it away.
   const dockKey = `${chosen.join(',')}|${pickedPieces.join(',')}`;
   const [dockWas, setDockWas] = useState<string | null>(null);
@@ -3965,23 +3967,25 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       return { key: `p:${spotPiece.id}`, x: spotPiece.x, y: spotPiece.y, w, h, angle: turnsFreely(spotPiece) ? (spotPiece.angle ?? 0) : 0 };
     }
     // Scale or Rotate docked on an iPhone: everything being changed, framed in the room above the panel (no darkening).
-    if (docked && (menu?.kind === 'scale' || menu?.kind === 'rotate') && table) {
+    if (docked && menu && (menu.kind === 'scale' || menu.kind === 'rotate' || menu.kind === 'align') && table) {
+      // (Align: the ones picked out.)
+      const ids = menu.kind === 'align' ? { stacks: chosen, pieces: pickedPieces } : menu;
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       const grow = (x: number, y: number, w: number, h: number) => {
         const r = Math.hypot(w, h) / 2;
         x0 = Math.min(x0, x - r); y0 = Math.min(y0, y - r); x1 = Math.max(x1, x + r); y1 = Math.max(y1, y + r);
       };
       for (const s of table.stacks) {
-        if (!menu.stacks.includes(s.id)) continue;
+        if (!ids.stacks.includes(s.id)) continue;
         const c = cardSizeOf(s.cards[s.cards.length - 1], size);
         grow(s.x, s.y, c.w, c.h);
       }
       for (const p of table.pieces ?? []) {
-        if (!menu.pieces.includes(p.id)) continue;
+        if (!ids.pieces.includes(p.id)) continue;
         const c = pieceSizeOf(p);
         grow(p.x, p.y, c.w, c.h);
       }
-      if (x1 > x0) return { key: `d:${menu.stacks.join(',')}|${menu.pieces.join(',')}`, x: (x0 + x1) / 2, y: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0, angle: 0 };
+      if (x1 > x0) return { key: `d:${menu.kind}:${ids.stacks.join(',')}|${ids.pieces.join(',')}`, x: (x0 + x1) / 2, y: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0, angle: 0 };
     }
     return null;
   })();
@@ -6238,6 +6242,24 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               </Pressable>
             </View>
             {'banner' in sheet ? sheet.banner : null}
+            {/* Align: its buttons, in even rows. */}
+            {sheet.tiles?.length
+              ? inTileRows([...sheet.tiles, ...('moreTiles' in sheet && sheet.moreTiles ? sheet.moreTiles : [])]).map((row, r) => (
+                  <View key={r} style={styles.dockTileRow}>
+                    {row.map((t) => (
+                      <Pressable
+                        key={t.label}
+                        onPress={t.onPress}
+                        accessibilityRole="button"
+                        accessibilityLabel={t.label}
+                        style={({ pressed }) => [styles.dockTile, pressed && { opacity: 0.6 }]}>
+                        {t.drawn && t.drawn !== 'shapes' ? <AlignIcon how={t.drawn} size={22} color={colors.text} /> : null}
+                        <Text style={styles.dockTileText} numberOfLines={1}>{t.label}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                ))
+              : null}
           </View>
         </Animated.View>
       ) : null}
@@ -6868,6 +6890,9 @@ const styles = StyleSheet.create({
   },
   dockHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18 },
   dockTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
+  dockTileRow: { flexDirection: 'row', justifyContent: 'center', paddingHorizontal: 12, paddingTop: 6 },
+  dockTile: { flex: 1, maxWidth: 96, alignItems: 'center', gap: 4, paddingVertical: 8, borderRadius: 12 },
+  dockTileText: { color: colors.text, fontSize: 12 },
   dockDone: { color: colors.accent, fontSize: 16, fontWeight: '700' },
   // The Align menu's Undo and Redo: round buttons side by side, centered.
   alignHistory: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 16, paddingBottom: 10 },
