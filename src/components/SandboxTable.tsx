@@ -670,7 +670,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const [riffling, setRiffling] = useState<{ stackIds: string[]; key: number; started: boolean } | null>(null);
   const [zoomed, setZoomed] = useState<SandboxCard | null>(null);
   /** A score pad's + just tapped, to light it. */
-  const [addPress, setAddPress] = useState<{ id: string; player: number; key: number } | null>(null);  const [view, setView] = useState<{ w: number; h: number } | null>(null);
+  const [addPress, setAddPress] = useState<{ id: string; player: number; key: number } | null>(null);
+  const [view, setView] = useState<{ w: number; h: number } | null>(null);
 
   // Cards of decks since deleted (or cards since removed from them) quietly leave the table.
   const table = useMemo(() => (stored ? prune(stored, decks) : undefined), [stored, decks]);
