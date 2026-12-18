@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 
+import * as haptics from '../lib/haptics';
 import { answerName, MAX_NAME_LENGTH, useNameRequest } from '../lib/names';
 import { colors } from '../theme';
 import { Button } from './Button';
@@ -75,6 +76,8 @@ export function NamePrompt() {
             value={draft}
             maxLength={MAX_NAME_LENGTH}
             onChangeText={(t) => {
+              // A small tap for each key of a number (as the app's own number keys give).
+              if (kind !== 'name') haptics.tick();
               setSelectAll(false);
               setDraft(t);
             }}
