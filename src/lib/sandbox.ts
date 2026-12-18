@@ -2633,9 +2633,9 @@ const CHESS_Y = 820;
 /**
  * The Playground's layout: raised each time it changes (2: the card spot and the score pad; 3: laid out in rows,
  * with a market zone; 4: a chess set of custom art; 5: a custom d6; 6: all of it in the middle of the table; 7: the
- * chess set on the large grid), so a Playground made before is laid out again, once.
+ * chess set on the large grid; 8: its pieces' bottoms in line), so a Playground made before is laid out again, once.
  */
-export const PLAYGROUND_VERSION = 7;
+export const PLAYGROUND_VERSION = 8;
 
 /** The table with only the cards that pass keep (on the table, in the hands and in the trash; empty stacks go). */
 export function keepCards(t: SandboxTable, keep: (c: SandboxCard) => boolean): SandboxTable {
