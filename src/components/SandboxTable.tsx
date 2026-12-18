@@ -48,6 +48,7 @@ import {
   PIECE_COLORS,
   movePieces,
   gridDice,
+  alignItems,
   gridItems,
   groupBoxes,
   groupItems,
@@ -179,7 +180,7 @@ import {
   withFace,
   inDrawOrder,
 } from '../lib/sandbox';
-import type { BagItem, Camera, CardSize, PieceKind, PiecePart, PieceShape, Riders, SandboxCard, SandboxStack, SandboxTable, Source, TablePiece } from '../lib/sandbox';
+import type { Alignment, BagItem, Camera, CardSize, PieceKind, PiecePart, PieceShape, Riders, SandboxCard, SandboxStack, SandboxTable, Source, TablePiece } from '../lib/sandbox';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { artPicture, faceArtColor, facePicture, hasTransparency, loadUpright, tokenPicture } from '../lib/images';
@@ -412,6 +413,8 @@ type Menu =
   | { kind: 'addDeck' }
   | { kind: 'color' }
   | { kind: 'selection' }
+  /** How to line up what's picked out (see alignItems). */
+  | { kind: 'align' }
   | { kind: 'piece'; id: string }
   | { kind: 'components' }
   | { kind: 'addDie' }
@@ -4341,7 +4344,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     else if (menu.kind === 'scale' || menu.kind === 'rotate') {
       stackIds = menu.stacks;
       pieceIds = menu.pieces;
-    } else if (menu.kind === 'selection') {
+    } else if (menu.kind === 'selection' || menu.kind === 'align') {
       stackIds = chosen;
       pieceIds = pickedPieces;
     }
@@ -4722,6 +4725,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               },
             ]
           : []),
+        // Lined up with one another, by an edge or a middle (see alignItems).
+        ...(total > 1 ? [{ kind: 'action' as const, label: 'Align', more: true, onPress: () => setTimeout(() => setMenu({ kind: 'align' }), 250) }] : []),
         // Made one group (picked out and moved as one, in one box), unless it's one already; or let go of its groups.
         // (Everything stays picked out either way.)
         ...(total > 1 && !(boxes.length === 1 && boxed.size === total)
@@ -5177,6 +5182,31 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           label: `${name}${shapes.size === 1 && shapes.has(shape) ? '  ✓' : ''}`,
           onPress: () => commit(targets.reduce((t, p) => setPiece(t, p.id, { shape }), table)),
         })),
+      };
+    }
+    if (menu.kind === 'align') {
+      const total = chosen.length + pickedPieces.length;
+      if (total < 2) return null;
+      const line = (how: Alignment, label: string) => ({
+        label,
+        onPress: () => {
+          commit(alignItems(table, chosen, pickedPieces, how, size));
+          haptics.drop();
+          setMenu(null);
+        },
+      });
+      return {
+        title: 'Align',
+        tiles: [],
+        actions: [
+          line('left', 'Left edges'),
+          line('center', 'Centers, across'),
+          line('right', 'Right edges'),
+          line('top', 'Top edges'),
+          line('middle', 'Middles, down'),
+          line('bottom', 'Bottom edges'),
+          ...(total > 2 ? [line('spreadAcross', 'Space evenly across'), line('spreadDown', 'Space evenly down')] : []),
+        ],
       };
     }
     if (menu.kind === 'dieKind') {
