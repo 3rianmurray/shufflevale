@@ -4293,7 +4293,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   // (A die's number: the same spot as its options, so the view stays and the die stays lit.)
   const spotPiece = menu?.kind === 'piece' || menu?.kind === 'dieValue' ? table?.pieces?.find((p) => p.id === menu.id) : undefined;
   /** What's lit up: where it lies, how big, and its turn on the table. */
-  const spot = (() => {
+  const spot: { key: string; x: number; y: number; w: number; h: number; angle: number; panOnly?: boolean } | null = (() => {
     if (menuStack) {
       const { w, h } = cardSizeOf(menuStack.cards[menuStack.cards.length - 1], size);
       return { key: `s:${menuStack.id}`, x: menuStack.x, y: menuStack.y, w, h, angle: menuStack.angle };
@@ -4303,9 +4303,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       return { key: `p:${spotPiece.id}`, x: spotPiece.x, y: spotPiece.y, w, h, angle: turnsFreely(spotPiece) ? (spotPiece.angle ?? 0) : 0 };
     }
     // Scale or Rotate docked on an iPhone: everything being changed, framed in the room above the panel (no darkening).
-    if (docked && menu && (menu.kind === 'scale' || menu.kind === 'rotate' || menu.kind === 'align') && table) {
-      // (Align: the ones picked out.)
-      const ids = menu.kind === 'align' ? { stacks: chosen, pieces: pickedPieces } : menu;
+    // Several picked out, with their options: the same, but only panned into the open area (zoomed out only if they don't fit).
+    if (menu && ((docked && (menu.kind === 'scale' || menu.kind === 'rotate' || menu.kind === 'align')) || menu.kind === 'selection') && table) {
+      // (Align and the selection's options: the ones picked out.)
+      const ids = menu.kind === 'scale' || menu.kind === 'rotate' ? menu : { stacks: chosen, pieces: pickedPieces };
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       const grow = (x: number, y: number, w: number, h: number) => {
         const r = Math.hypot(w, h) / 2;
@@ -4321,7 +4322,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         const c = pieceSizeOf(p);
         grow(p.x, p.y, c.w, c.h);
       }
-      if (x1 > x0) return { key: `d:${menu.kind}:${ids.stacks.join(',')}|${ids.pieces.join(',')}`, x: (x0 + x1) / 2, y: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0, angle: 0 };
+      if (x1 > x0) return { key: `d:${menu.kind}:${ids.stacks.join(',')}|${ids.pieces.join(',')}`, x: (x0 + x1) / 2, y: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0, angle: 0, panOnly: menu.kind === 'selection' };
     }
     return null;
   })();
@@ -4380,7 +4381,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const room = sideways
       ? { w: Math.max(80, optionsAt.x - roomLeft - 16), h: screenH - roomTop - insets.bottom - 16 }
       : { w: screenW - 64, h: Math.max(80, optionsAt.y - roomTop - 16) };
-    const z = Math.min(SPOT_MAX_ZOOM, Math.max(MIN_ZOOM, SPOT_FILL * Math.min(room.w / Math.max(1, bw), room.h / Math.max(1, bh))));
+    const fits = Math.min(SPOT_MAX_ZOOM, Math.max(MIN_ZOOM, SPOT_FILL * Math.min(room.w / Math.max(1, bw), room.h / Math.max(1, bh))));
+    // (Panned only: kept as zoomed, unless they wouldn't fit.)
+    const z = spot.panOnly ? Math.min(fits, Math.hypot(cam.a, cam.b)) : fits;
     const at = sideways ? { x: roomLeft + room.w / 2, y: roomTop + room.h / 2 } : { x: screenW / 2, y: roomTop + room.h / 2 };
     const a = z * Math.cos(turn);
     const b = z * Math.sin(turn);
@@ -4465,7 +4468,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   // The deck groups opened in the add-a-deck menu: all closed again each time it opens.
   const [openDeckGroups, setOpenDeckGroups] = useState<string[]>([]);
   if (menu?.kind !== 'addDeck' && openDeckGroups.length) setOpenDeckGroups([]);
-  const spotlight =spot && !IS_PAD ? (
+  const spotlight = spot && !IS_PAD && (menuStack || spotPiece) ? (
     <Animated.View style={[styles.world, spotStyle]} pointerEvents="none">
       {menuStack ? (
         <StackView
