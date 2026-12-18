@@ -3964,6 +3964,25 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       const { w, h } = pieceSizeOf(spotPiece);
       return { key: `p:${spotPiece.id}`, x: spotPiece.x, y: spotPiece.y, w, h, angle: turnsFreely(spotPiece) ? (spotPiece.angle ?? 0) : 0 };
     }
+    // Scale or Rotate docked on an iPhone: everything being changed, framed in the room above the panel (no darkening).
+    if (docked && (menu?.kind === 'scale' || menu?.kind === 'rotate') && table) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      const grow = (x: number, y: number, w: number, h: number) => {
+        const r = Math.hypot(w, h) / 2;
+        x0 = Math.min(x0, x - r); y0 = Math.min(y0, y - r); x1 = Math.max(x1, x + r); y1 = Math.max(y1, y + r);
+      };
+      for (const s of table.stacks) {
+        if (!menu.stacks.includes(s.id)) continue;
+        const c = cardSizeOf(s.cards[s.cards.length - 1], size);
+        grow(s.x, s.y, c.w, c.h);
+      }
+      for (const p of table.pieces ?? []) {
+        if (!menu.pieces.includes(p.id)) continue;
+        const c = pieceSizeOf(p);
+        grow(p.x, p.y, c.w, c.h);
+      }
+      if (x1 > x0) return { key: `d:${menu.stacks.join(',')}|${menu.pieces.join(',')}`, x: (x0 + x1) / 2, y: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0, angle: 0 };
+    }
     return null;
   })();
   const spotKey = spot?.key ?? null;
@@ -6205,7 +6224,13 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           exiting={FadeOutDown.duration(140)}
           pointerEvents="box-none"
           style={sideways ? [styles.dockWrap, { right: insets.right + 8, bottom: insets.bottom + 8, width: 320 }] : [styles.dockWrap, { left: 12, right: 12, bottom: insets.bottom + 8 }]}>
-          <View style={styles.dock}>
+          <View
+            style={styles.dock}
+            onLayout={(e) => {
+              // Where the panel starts (its top, or its left edge turned on its side): the room above it is where the item is framed.
+              const { height, width } = e.nativeEvent.layout;
+              setOptionsAt(sideways ? { x: screenW - insets.right - 8 - width, y: 0 } : { x: 0, y: screenH - insets.bottom - 8 - height });
+            }}>
             <View style={styles.dockHead}>
               <Text style={styles.dockTitle}>{sheet.title}</Text>
               <Pressable onPress={() => setMenu(null)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Done">
