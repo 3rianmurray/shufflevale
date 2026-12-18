@@ -109,6 +109,11 @@ export interface TablePiece {
    * before there were shapes is square if `square`, round otherwise).
    */
   image?: string;
+  /**
+   * Custom art cut out of its picture: what it was before (its picture, its size, and how far its middle moved, in
+   * the art's own units before its scale and turn), so it can be restored.
+   */
+  cutFrom?: { image: string; w: number; h: number; lx: number; ly: number };
   square?: boolean;
   tokenShape?: TokenShape;
   /** How thick a token is, as a share of the usual (0 for flat, see TOKEN_THICKNESSES); none for the usual. */
@@ -255,6 +260,8 @@ export interface SandboxTable {
   lockedGroups?: string[];
   /** Cards taken off the table, kept to put back (newest last). */
   trash?: SandboxCard[];
+  /** Custom things (art, tokens, dice with their own faces) taken off the table, kept with the trash to be put back. Newest last. */
+  trashPieces?: TablePiece[];
   /** Counters and dice, in drawing order (later ones on top), above every card. */
   pieces?: TablePiece[];
   /** The camera as it was left, or none yet (it starts looking at the middle of the table). */
@@ -262,7 +269,7 @@ export interface SandboxTable {
   /** The part of the table a ready-made layout lies in: the camera starts on it (and goes back to it on reset). */
   focus?: Area;
   /** A save point: everything on it as it was then, to go back to. Kept on this phone only (not in files). */
-  savePoint?: Pick<SandboxTable, 'stacks' | 'hands' | 'pieces' | 'trash' | 'lockedGroups'>;
+  savePoint?: Pick<SandboxTable, 'stacks' | 'hands' | 'pieces' | 'trash' | 'trashPieces' | 'lockedGroups'>;
   /** The table it is (from a file): that table's own id where it was made, as a deck's `origin`. */
   origin?: string;
   createdAt: number;
@@ -1610,12 +1617,30 @@ export function layerFlat(t: SandboxTable, id: string, to: 'back' | 'down' | 'up
 /** Takes a piece off the table. */
 export const removePiece = (t: SandboxTable, id: string): SandboxTable => ({ ...t, pieces: (t.pieces ?? []).filter((p) => p.id !== id) });
 
+/** Whether a piece carries the player's own pictures (custom art, a token's picture, a die's or coin's own faces): the kind the trash keeps. */
+export const isCustomPiece = (p: TablePiece): boolean => p.kind === 'art' || !!p.image || !!p.faces?.some(Boolean);
+
+/**
+ * Takes a piece off the table: a custom one (see isCustomPiece) goes into the trash, with the cards, to be put back;
+ * anything else just goes.
+ */
+export function trashPiece(t: SandboxTable, id: string): SandboxTable {
+  const piece = (t.pieces ?? []).find((p) => p.id === id);
+  const gone = removePiece(t, id);
+  if (!piece || !isCustomPiece(piece)) return gone;
+  const { group: _g, over: _o, ...kept } = piece;
+  return { ...gone, trashPieces: [...(t.trashPieces ?? []), kept] };
+}
+
+/** Takes pieces out of the trash (by id), e.g. to put them back on the table. */
+export const takePiecesFromTrash = (t: SandboxTable, ids: string[]): SandboxTable => ({ ...t, trashPieces: (t.trashPieces ?? []).filter((p) => !ids.includes(p.id)) });
+
 /**
  * The table as if brand new: no cards (on it, in hands or in the trash), no pieces, nothing locked. What it's called,
  * how it looks and its settings stay, and so does its save point.
  */
 export function clearTable(t: SandboxTable): SandboxTable {
-  const { pieces: _p, trash: _t, lockedGroups: _l, ...rest } = t;
+  const { pieces: _p, trash: _t, trashPieces: _tp, lockedGroups: _l, ...rest } = t;
   return { ...rest, stacks: [], hands: t.hands.map(() => []) };
 }
 

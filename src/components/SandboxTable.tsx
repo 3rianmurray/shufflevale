@@ -121,6 +121,8 @@ import {
   scaleOf,
   piecesInShape,
   removePiece,
+  takePiecesFromTrash,
+  trashPiece,
   clearTable,
   throwDice,
   setPiece,
@@ -1500,7 +1502,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       // A changed picture stays as big as the one it replaces (its longest side), in the new one's shape.
       const old = fresh.table.pieces?.find((p) => p.id === id);
       const side = Math.max(old?.w ?? PIECE_SIZE.art.w, old?.h ?? PIECE_SIZE.art.h);
-      fresh.commit(setPiece(fresh.table, id, { image, ...artSize(art.width, art.height, side) }));
+      // (A new picture isn't one that was cut out: nothing to restore.)
+      fresh.commit(setPiece(fresh.table, id, { image, cutFrom: undefined, ...artSize(art.width, art.height, side) }));
     } else fresh.addPieceToTable('art', undefined, undefined, { image, ...artSize(art.width, art.height) });
     return image;
   };
@@ -1587,6 +1590,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       const r = ((now.angle ?? 0) * Math.PI) / 180;
       fresh.commit(
         setPiece(fresh.table, id, {
+          // What it was, to restore (its middle's move kept in the art's own units, before its scale and turn).
+          cutFrom: now.cutFrom ?? { image: art.image, w, h, lx: dx / k, ly: dy / k },
           image: importImage(TOKEN_PICTURES, picture.uri),
           w: Math.max(20, Math.round(w * lifted.w)),
           h: Math.max(20, Math.round(h * lifted.h)),
@@ -1598,6 +1603,28 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     } catch (e) {
       Alert.alert('Couldn’t cut it out', e instanceof Error ? e.message : String(e));
     }
+  };
+  /** Custom art that was cut out, as it was before: its picture, its size, and its middle where it was (one undo cuts it out again). */
+  const restoreArt = (id: string) => {
+    const fresh = latest.get();
+    const now = fresh.table?.pieces?.find((p) => p.id === id && p.kind === 'art');
+    if (!fresh.table || !now?.cutFrom) return;
+    const { image, w, h, lx, ly } = now.cutFrom;
+    const k = now.scale ?? 1;
+    const r = ((now.angle ?? 0) * Math.PI) / 180;
+    const dx = lx * k;
+    const dy = ly * k;
+    fresh.commit(
+      setPiece(fresh.table, id, {
+        cutFrom: undefined,
+        image,
+        w,
+        h,
+        x: Math.round(now.x - (dx * Math.cos(r) - dy * Math.sin(r))),
+        y: Math.round(now.y - (dx * Math.sin(r) + dy * Math.cos(r))),
+      }),
+    );
+    haptics.success();
   };
   /** A zone (or score pad) being resized by its grip: its own size for now (see resizeZone and resizeScore). */
   const [zoneSize, setZoneSize] = useState<{ id: string; w: number; h: number } | null>(null);
@@ -4193,8 +4220,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             opensModal: !!table.savePoint,
             onPress: () => {
               const save = () => {
-                const { stacks, hands, pieces, trash, lockedGroups } = table;
-                updateSandbox({ ...table, savePoint: { stacks, hands, pieces, trash, lockedGroups } });
+                const { stacks, hands, pieces, trash, trashPieces, lockedGroups } = table;
+                updateSandbox({ ...table, savePoint: { stacks, hands, pieces, trash, trashPieces, lockedGroups } });
                 haptics.success();
               };
               if (!table.savePoint) return save();
@@ -4283,7 +4310,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       const allLocked = chosen.every((id) => table.stacks.find((s) => s.id === id)?.locked) && pieces.every((p) => p.locked);
       const shufflable = chosen.filter((id) => (table.stacks.find((s) => s.id === id)?.cards.length ?? 0) > 1);
       const takeAllOff = () => {
-        commit(pieces.reduce((t, p) => removePiece(t, p.id), n ? removeStacks(table, chosen) : table));
+        commit(pieces.reduce((t, p) => trashPiece(t, p.id), n ? removeStacks(table, chosen) : table));
         selectStacks([]);
         haptics.drop();
       };
@@ -4419,7 +4446,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               : setPiece(table, id, { locked: on || undefined }),
           ),
       };
-      const takeOffRow: FocusRow = { kind: 'action', label: 'Take off the table', destructive: true, onPress: () => commit(removePiece(table, id)) };
+      const takeOffRow: FocusRow = { kind: 'action', label: 'Take off the table', destructive: true, onPress: () => commit(trashPiece(table, id)) };
       // Custom art, a zone or a card spot among the cards (and each other), as a stack's Layer: under or over those
       // it overlaps.
       const layerRow: FocusRow = {
@@ -4726,7 +4753,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               ...(piece.image ? [tile('Straighten', 'perspective', 'crop_rotate', () => setTimeout(() => straightenArt(id), 450))] : []),
               // Its subject out of its background (where this iPhone can). Offered for see-through pictures too:
               // straightening one leaves its edges clear, its background still to cut away.
-              ...(canCutOut() && piece.image ? [tile('Cut out', 'scissors', 'content_cut', () => void cutOutArt(id))] : []),
+              // Once cut out, the same place restores it (it can't be cut out twice).
+              ...(piece.cutFrom
+                ? [tile('Restore', 'arrow.uturn.backward', 'undo', () => restoreArt(id))]
+                : canCutOut() && piece.image
+                  ? [tile('Cut out', 'scissors', 'content_cut', () => void cutOutArt(id))]
+                  : []),
             ],
             [
               layerRow,
@@ -5764,7 +5796,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                   ...(clip ? ([['doc.on.clipboard', 'content_paste', 'Paste', () => pasteClip(true)]] as const) : []),
                   ['wand.and.stars', 'auto_fix_high', 'Clean Up', cleanUp],
                   ['rectangle.stack', 'layers', 'Gather by Deck', gatherUp],
-                  ['trash', 'delete', `Trash${table.trash?.length ? ` (${table.trash.length})` : ''}`, () => setTrashOpen(true)],
+                  ['trash', 'delete', `Trash${(table.trash?.length ?? 0) + (table.trashPieces?.length ?? 0) ? ` (${(table.trash?.length ?? 0) + (table.trashPieces?.length ?? 0)})` : ''}`, () => setTrashOpen(true)],
                 ] as const
               ).map(([ios, android, label, run]) => (
                 <Pressable
@@ -6077,12 +6109,28 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       <TrashModal
         visible={trashOpen}
         cards={table.trash ?? []}
+        pieces={table.trashPieces ?? []}
         decks={decksById}
-        onPutBack={(iids) => {
+        onPutBack={(iids, pieceIds) => {
           const back = (table.trash ?? []).filter((c) => iids.includes(c.iid)).map((c) => ({ ...c, faceUp: true }));
-          arrive(putOnTable(takeFromTrash(table, iids), back, { ...viewMiddle(), angle: 0 }, newId()));
+          // Custom things back first, a little apart from each other, in the middle of the view; then the cards, as one stack.
+          const mid = viewMiddle();
+          const things = (table.trashPieces ?? []).filter((p) => pieceIds.includes(p.id));
+          const ids = things.map((p) => p.id);
+          const withPieces = things.reduce(
+            (t, p, i) => addPiece(t, { ...p, x: Math.round(mid.x + i * 24), y: Math.round(mid.y + i * 24) }),
+            takeFromTrash(takePiecesFromTrash(table, ids), iids),
+          );
+          const placed = ids.length ? raiseArt(separateDice(withPieces, ids), ids) : withPieces;
+          if (back.length) {
+            arrive(putOnTable(placed, back, { ...mid, angle: 0 }, newId()));
+          } else {
+            commit(placed);
+            setPickedPieces(ids);
+            haptics.drop();
+          }
         }}
-        onEmpty={() => commit({ ...table, trash: [] })}
+        onEmpty={() => commit({ ...table, trash: [], trashPieces: [] })}
         onClose={() => setTrashOpen(false)}
       />
       <AddCardsModal visible={addingCards} decks={decks} onAdd={addCardsToTable} onClose={() => setAddingCards(false)} />

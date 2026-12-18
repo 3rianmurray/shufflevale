@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { alignItems, addPiece, clearTable, movePiece, snapToGrid, newPiece, pieceAt, piecesInShape, removePiece, rollDie, setPiece, newSandbox, PIECE_SIZE, THROW_MAX, THROW_MIN, throwDice, separateDice, movePieces, gridDice, DICE_SPACE, toggleTimer, parseTimerText, timerText, zoneAt, spotAt, zoneGripAt, resizeZone, ZONE_MIN, putInBag, drawFromBag, emptyBag, tableCardCount, prune, bagItems, itemKey, reorderBag, shuffleBag, allAlike, bagTakes, endSupply, raiseArt, artLevel, layerFlat, keepArtLevels, copyItems, pasteItems, clipCards, fitZone, trackSize, trackSpaceAt, pieceSizeOf, playground, keepCards, upgradeTable, fitSpots, settleStacks, zoneCellAt, labelAt, addScore, scoreColumns, scoreSize, scoreSpotAt, setScorePlayers, setScore, SCORE_PAD, SCORE_HEAD, SCORE_ROW, scoreWindow, resizeScore, faceCount, withFace, inDrawOrder, gridItems, pasteCopies, groupItems, ungroupItems, withGroups, groupMembers, groupBoxes, liesOver, lockGroups, staysPut, moveStacks, centerOnTable, TABLE_W, TABLE_H } from './sandbox.ts';
+import { alignItems, trashPiece, takePiecesFromTrash, addPiece, clearTable, movePiece, snapToGrid, newPiece, pieceAt, piecesInShape, removePiece, rollDie, setPiece, newSandbox, PIECE_SIZE, THROW_MAX, THROW_MIN, throwDice, separateDice, movePieces, gridDice, DICE_SPACE, toggleTimer, parseTimerText, timerText, zoneAt, spotAt, zoneGripAt, resizeZone, ZONE_MIN, putInBag, drawFromBag, emptyBag, tableCardCount, prune, bagItems, itemKey, reorderBag, shuffleBag, allAlike, bagTakes, endSupply, raiseArt, artLevel, layerFlat, keepArtLevels, copyItems, pasteItems, clipCards, fitZone, trackSize, trackSpaceAt, pieceSizeOf, playground, keepCards, upgradeTable, fitSpots, settleStacks, zoneCellAt, labelAt, addScore, scoreColumns, scoreSize, scoreSpotAt, setScorePlayers, setScore, SCORE_PAD, SCORE_HEAD, SCORE_ROW, scoreWindow, resizeScore, faceCount, withFace, inDrawOrder, gridItems, pasteCopies, groupItems, ungroupItems, withGroups, groupMembers, groupBoxes, liesOver, lockGroups, staysPut, moveStacks, centerOnTable, TABLE_W, TABLE_H } from './sandbox.ts';
 import type { TablePiece } from './sandbox.ts';
 
 test('dice are drawn (and found) the one further down and right in front; other pieces keep their places', () => {
@@ -663,4 +663,19 @@ test('picked-out things lined up by an edge or a middle, or spread evenly; locke
   assert.ok(Math.abs(box('c').l - box('a').r - (box('b').l - box('c').r)) <= 1);
   // Two things can't be spread.
   assert.equal(alignItems(t, [], ['a', 'b'], 'spreadAcross', cardSize), t);
+});
+
+test('custom things taken off the table are kept in the trash to put back; plain ones just go', () => {
+  let t = addPiece(table(), { ...newPiece('art', 'a', { x: 100, y: 100 }), image: 'pictures/a.png', group: 'g', over: 's' });
+  t = addPiece(t, { ...newPiece('die', 'faces', { x: 200, y: 200 }), faces: [null, 'pictures/f.png', null, null, null, null] });
+  t = addPiece(t, newPiece('die', 'plain', { x: 300, y: 300 }));
+  t = addPiece(t, { ...newPiece('token', 'tok', { x: 400, y: 400 }), image: 'pictures/t.png' });
+  for (const id of ['a', 'faces', 'plain', 'tok']) t = trashPiece(t, id);
+  assert.deepEqual(t.pieces, []);
+  assert.deepEqual(t.trashPieces!.map((p) => p.id), ['a', 'faces', 'tok']);
+  // Out of its group, and no longer over a stack that's gone.
+  assert.equal(t.trashPieces![0].group, undefined);
+  assert.equal(t.trashPieces![0].over, undefined);
+  assert.deepEqual(takePiecesFromTrash(t, ['faces']).trashPieces!.map((p) => p.id), ['a', 'tok']);
+  assert.equal(clearTable(t).trashPieces, undefined);
 });
