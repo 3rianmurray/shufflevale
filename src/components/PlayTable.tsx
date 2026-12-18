@@ -738,6 +738,9 @@ function Table({
     tourEvent('undone');
   };
 
+  /** A deck of one card: there's nothing to shuffle, wherever the card is (so no shuffling it back in either). */
+  const onlyOneCard = deck.cards.reduce((n, c) => n + (c.copies ?? 1), 0) < 2;
+
   /**
    * Shuffles the deck (or does something else that ends with it shuffled, e.g. shuffling the discard pile back
    * in) and plays a riffle over it. With motion turned down there's just a tap to feel it happen.
@@ -854,7 +857,7 @@ function Table({
 
   const confirmReset = () =>
     Alert.alert('Reset the table?', 'Every card goes back into the deck, face down.', [
-      { text: 'Shuffled', onPress: () => shuffleDeck(T.resetTable, 'Shuffled') },
+      ...(onlyOneCard ? [] : [{ text: 'Shuffled', onPress: () => shuffleDeck(T.resetTable, 'Shuffled') }]),
       {
         text: 'In deck order',
         onPress: () => {
@@ -2321,10 +2324,14 @@ function Table({
                   { label: 'Play top card to table', onPress: () => moveCards((t) => T.takeTopOfDiscard(t, 'table')) },
                 ]),
             { label: 'Search discard pile', opensModal: true, onPress: () => setSearchZone('discard') },
-            {
-              label: 'Shuffle discard pile into deck',
-              onPress: () => shuffleDeck(T.shuffleDiscardIntoDeck, 'Shuffled into deck'),
-            },
+            ...(onlyOneCard
+              ? []
+              : [
+                  {
+                    label: 'Shuffle discard pile into deck',
+                    onPress: () => shuffleDeck(T.shuffleDiscardIntoDeck, 'Shuffled into deck'),
+                  },
+                ]),
           ],
         };
       case 'place': {
@@ -2363,7 +2370,7 @@ function Table({
                     },
                   },
                 ]),
-            { label: 'Shuffle discard pile into deck', onPress: () => shuffleDeck(T.shuffleDiscardIntoDeck, 'Shuffled into deck') },
+            ...(onlyOneCard ? [] : [{ label: 'Shuffle discard pile into deck', onPress: () => shuffleDeck(T.shuffleDiscardIntoDeck, 'Shuffled into deck') }]),
             ...(table.trash.length
               ? [{ label: `Look in the trash (${table.trash.length})`, onPress: () => setSearchZone('trash' as const) }]
               : []),
@@ -2515,7 +2522,7 @@ function Table({
     </>
   );
   // Reveal mode's way to start over once every card has been turned up.
-  const canReshuffle = reveal && table.deck.length === 0 && table.discard.length > 0;
+  const canReshuffle = reveal && !onlyOneCard && table.deck.length === 0 && table.discard.length > 0;
   const reshuffle = () => shuffleDeck(T.shuffleDiscardIntoDeck, 'Shuffled into deck');
 
   const deckPile = (
