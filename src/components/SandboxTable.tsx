@@ -182,7 +182,7 @@ import {
 import type { BagItem, Camera, CardSize, PieceKind, PiecePart, PieceShape, Riders, SandboxCard, SandboxStack, SandboxTable, Source, TablePiece } from '../lib/sandbox';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
-import { artPicture, faceArtColor, facePicture, loadUpright, tokenPicture } from '../lib/images';
+import { artPicture, faceArtColor, facePicture, hasTransparency, loadUpright, tokenPicture } from '../lib/images';
 import { thicknessOf, TOKEN_SHAPES, TOKEN_THICKNESSES, tokenOutline, tokenShapeOf } from '../lib/tokenShapes';
 import type { TokenShape } from '../lib/tokenShapes';
 import { isPlayground, isProPiece, usePro } from '../lib/pro';
@@ -646,7 +646,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   /** A picture chosen for a token (a new one, or the one with `id`), being cropped to its shape (see TOKEN_SHAPES). */
   const [tokenCrop, setTokenCrop] = useState<{ uri: string; id?: string } | null>(null);
   /** Custom art's picture being straightened: the picture, and the art it's for (none: new art). */
-  const [straightening, setStraightening] = useState<{ uri: string; id?: string } | null>(null);
+  const [straightening, setStraightening] = useState<{ uri: string; id?: string; fresh: boolean } | null>(null);
   /** The shape a token's being cropped to (the last chosen, for the next new one). */
   const [cropTokenShape, setCropTokenShape] = useState<TokenShape>('circle');
   /** The grid shown for a moment (its size just chosen), even with its lines off. */
@@ -1474,8 +1474,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       // Several pictures of custom art: each its own piece, laid out and grouped (see addArtGroup).
       if (several && uris.length > 1) return addArtGroup(uris);
       // A photo just taken: straightened first (see ArtStraightenModal), where it can be.
-      if (source === 'camera' && target.kind === 'art') return setStraightening({ uri, id: target.id });
-      await placeArt(uri, target.id);
+      if (source === 'camera' && target.kind === 'art') return setStraightening({ uri, id: target.id, fresh: true });
+      // (Not asked about what's see-through already: it's been cut out.)
+      const solid = !(await hasTransparency(uri));
+      const image = await placeArt(uri, target.id);
+      if (solid && image) askCutOut([image]);
     } catch (e) {
       Alert.alert('Couldn’t use that picture', e instanceof Error ? e.message : String(e));
     }
@@ -1492,13 +1495,36 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       const side = Math.max(old?.w ?? PIECE_SIZE.art.w, old?.h ?? PIECE_SIZE.art.h);
       fresh.commit(setPiece(fresh.table, id, { image, ...artSize(art.width, art.height, side) }));
     } else fresh.addPieceToTable('art', undefined, undefined, { image, ...artSize(art.width, art.height) });
+    return image;
+  };
+  /** Art just brought in (by its pictures): offered to be cut out of its background, where this iPhone can. */
+  const askCutOut = (images: string[]) => {
+    if (!canCutOut()) return;
+    // (A moment, for whatever's closing to be gone: iOS drops an alert shown as a screen slides away.)
+    setTimeout(
+      () =>
+        Alert.alert(images.length > 1 ? 'Cut them out?' : 'Cut it out?', undefined, [
+          { text: 'Keep as is', style: 'cancel' },
+          {
+            text: 'Cut out',
+            isPreferred: true,
+            onPress: async () => {
+              for (const image of images) {
+                const piece = latest.get().table?.pieces?.find((p) => p.kind === 'art' && p.image === image);
+                if (piece) await cutOutArt(piece.id);
+              }
+            },
+          },
+        ]),
+      600,
+    );
   };
   /** Art already on the table, its picture to be straightened. */
   const straightenArt = (id: string) => {
     // Changing its picture is part of Pro (but on the Playground, to try it).
     if (!pro && !playgroundHere) return openPro();
     const image = latest.get().table?.pieces?.find((p) => p.id === id && p.kind === 'art')?.image;
-    if (image) setStraightening({ uri: imageUri(image), id });
+    if (image) setStraightening({ uri: imageUri(image), id, fresh: false });
   };
   /**
    * Several pictures of custom art, picked at once: each its own piece (its size as any one's), laid out in an even
@@ -1506,9 +1532,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
    */
   const addArtGroup = async (uris: string[]) => {
     const pictures: { image: string; w: number; h: number }[] = [];
+    const solid: string[] = [];
     for (const uri of uris) {
+      const see = await hasTransparency(uri);
       const art = await artPicture(uri);
       pictures.push({ image: importImage(TOKEN_PICTURES, art.uri), ...artSize(art.width, art.height) });
+      if (!see) solid.push(pictures[pictures.length - 1].image);
     }
     const fresh = latest.get();
     if (!fresh.table) return;
@@ -1520,6 +1549,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     fresh.commit(raiseArt(gridded, ids));
     fresh.setPickedPieces(ids);
     haptics.drop();
+    if (solid.length) askCutOut(solid);
   };
   /**
    * Custom art's subject cut out of its picture (a standee or token photographed on the table, say), lying just
@@ -4685,8 +4715,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               // The system's menu, once this has gone (see choosePicture).
               tile('Picture', 'photo', 'image', () => setTimeout(() => choosePicture({ kind: 'art', id }), 450)),
               ...(piece.image ? [tile('Straighten', 'perspective', 'crop_rotate', () => setTimeout(() => straightenArt(id), 450))] : []),
-              // Its subject out of its background (where this iPhone can; not once it's see-through already).
-              ...(canCutOut() && piece.image && !isSeeThrough(piece.image) ? [tile('Cut out', 'scissors', 'content_cut', () => void cutOutArt(id))] : []),
+              // Its subject out of its background (where this iPhone can). Offered for see-through pictures too:
+              // straightening one leaves its edges clear, its background still to cut away.
+              ...(canCutOut() && piece.image ? [tile('Cut out', 'scissors', 'content_cut', () => void cutOutArt(id))] : []),
             ],
             [
               layerRow,
@@ -6086,7 +6117,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           setStraightening(null);
           // Used as it was on art already there: nothing to change.
           if (!art || (art.id && uri === art.uri)) return;
-          placeArt(uri, art.id).catch((e) => Alert.alert('Couldn’t use that picture', e instanceof Error ? e.message : String(e)));
+          placeArt(uri, art.id)
+            .then((image) => art.fresh && image && askCutOut([image]))
+            .catch((e) => Alert.alert('Couldn’t use that picture', e instanceof Error ? e.message : String(e)));
         }}
         onCancel={() => setStraightening(null)}
       />
