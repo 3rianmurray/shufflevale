@@ -7410,12 +7410,25 @@ const StackView = memo(function StackView({
   const showing = top.faceUp ? card?.image : (card?.back ?? topDeck.backImage);
   // The deck's corners (as rounded as in the deck editor), for its outline.
   const radius = cardRadius(topDeck, size.w);
+  // A pile of die-cut cards has no paper edges to show (see pileEdges): the two cards under the top one peek out
+  // from beneath it instead, each a little further down and right.
+  const under = isSeeThrough(showing) ? shown.slice(-3, -1) : [];
+  const peek = Math.max(3, size.w * 0.03);
   return (
     <View
       style={[
         styles.stack,
         { left: stack.x - size.w / 2, top: stack.y - size.h / 2, width: size.w, height: size.h, transform: [{ rotate: `${stack.angle}deg` }] },
       ]}>
+      {under.map((c, i) => {
+        const d = decks.get(c.deckId) ?? deck;
+        const depth = under.length - i;
+        return (
+          <View key={c.iid} pointerEvents="none" style={{ position: 'absolute', left: depth * peek, top: depth * peek, width: size.w, height: size.h }}>
+            <CardView deck={d} card={d.cards.find((k) => k.id === c.cardId)} faceUp={c.faceUp} width={size.w} sharp />
+          </View>
+        );
+      })}
       {/*
         Its edges and shadow turn over with it. A rounded card's shadow is drawn as a box (worked out once, not traced from the card's picture
         every frame as the table moves: with hundreds of cards, that made sliding and zooming slow). A die-cut card
