@@ -843,6 +843,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     } else if (online && table) editOnline(table, next, undone);
     else saveSandbox(next);
   };
+  /** Whether Undo's been pressed since the Align menu opened (Redo waits for it). */
+  const [alignUndone, setAlignUndone] = useState(false);
   /** What just went to the trash, said for a few seconds with a way to look. */
   const [trashNote, setTrashNote] = useState<{ key: number; text: string } | null>(null);
   // How much the trash held when last looked at: more now means something was just taken off the table.
@@ -4772,7 +4774,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             ]
           : []),
         // Lined up with one another, by an edge or a middle (see alignItems).
-        ...(total > 1 ? [{ kind: 'action' as const, label: 'Align', more: true, onPress: () => setTimeout(() => setMenu({ kind: 'align' }), 250) }] : []),
+        ...(total > 1 ? [{ kind: 'action' as const, label: 'Align', more: true, onPress: () => setTimeout(() => { setAlignUndone(false); setMenu({ kind: 'align' }); }, 250) }] : []),
         // Made one group (picked out and moved as one, in one box), unless it's one already; or let go of its groups.
         // (Everything stays picked out either way.)
         ...(total > 1 && !(boxes.length === 1 && boxed.size === total)
@@ -5256,11 +5258,29 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         tiles: [line('left', 'Left'), line('center', 'Center'), line('right', 'Right'), line('top', 'Top'), line('middle', 'Middle'), line('bottom', 'Bottom')],
         // Spacing out needs three or more things.
         ...(total > 2 ? { moreTiles: [line('spreadAcross', 'Across'), line('spreadDown', 'Down')] } : {}),
-        // Undo and redo, here too: the bar's own are out of reach while this is open.
-        wideTile: [
-          { label: 'Undo', icon: { ios: 'arrow.uturn.backward', android: 'undo', web: 'undo' } as SheetTile['icon'], keepsOpen: true, disabled: !history.length, onPress: undo },
-          { label: 'Redo', icon: { ios: 'arrow.uturn.forward', android: 'redo', web: 'redo' } as SheetTile['icon'], keepsOpen: true, disabled: !future.length, onPress: redo },
-        ] as SheetTile[],
+        // Undo and redo, here too (the bar's own are out of reach while this is open): two round buttons, centered
+        // under the title. Redo waits until something's been undone here.
+        banner: (
+          <View style={styles.alignHistory}>
+            {(
+              [
+                ['Undo', 'arrow.uturn.backward', 'undo', !history.length, () => { setAlignUndone(true); undo(); }],
+                ['Redo', 'arrow.uturn.forward', 'redo', !alignUndone || !future.length, redo],
+              ] as const
+            ).map(([label, ios, android, off, run]) => (
+              <Pressable
+                key={label}
+                onPress={run}
+                disabled={off}
+                accessibilityRole="button"
+                accessibilityLabel={label}
+                accessibilityState={{ disabled: off }}
+                style={({ pressed }) => [styles.alignHistoryButton, off && { opacity: 0.35 }, pressed && { opacity: 0.6 }]}>
+                <SymbolView name={{ ios, android, web: android }} size={20} tintColor={colors.text} style={styles.alignHistoryIcon} />
+              </Pressable>
+            ))}
+          </View>
+        ),
         actions: [],
       };
     }
@@ -7636,6 +7656,10 @@ const styles = StyleSheet.create({
   // The grid's lines, shown for now (for trying the grid out).
   gridLine: { position: 'absolute', backgroundColor: 'rgba(255,255,255,0.13)' },
   // The tools drawer: a panel off the left (or right) edge, with a tab on its inner edge to pull it out by.
+  // The Align menu's Undo and Redo: round buttons side by side, centered.
+  alignHistory: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 16, paddingBottom: 10 },
+  alignHistoryButton: { width: 52, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceRaised },
+  alignHistoryIcon: { width: 22, height: 22 },
   // "Moved to trash", with View, under the top bar.
   trashNoteWrap: { position: 'absolute', left: 12, right: 12, alignItems: 'center', zIndex: 30 },
   trashNote: {
