@@ -241,6 +241,7 @@ import { CountStepper } from './CountStepper';
 import { CardView, prefersReducedMotion } from './CardView';
 import { CardZoom } from './CardZoom';
 import type { TableControls } from './TableTopBar';
+import { SCROLL_HINT_H, ScrollHint } from './ScrollHint';
 import { WoodRail } from './Tabletop';
 import { TABLE_THEMES, THEME_KEYS, themeOf } from '../lib/tableThemes';
 import { imageUri, importImage, isSeeThrough, loadSettings, saveSettings } from '../lib/storage';
@@ -1059,6 +1060,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const [toolsOpen, setToolsOpen] = useState(false);
   /** How tall the tools are, together (measured): the panel is no taller than they need. */
   const [toolsContentH, setToolsContentH] = useState(0);
+  /** Where the tools panel is scrolled to (only changes as it reaches an end or leaves it), for the hints that there's more. */
+  const [toolsScroll, setToolsScroll] = useState<'start' | 'middle' | 'end'>('start');
   const [toolsSpot, setToolsSpot] = useState<ToolsSpot>(() => loadSettings().toolsSpot ?? DEFAULT_TOOLS_SPOT);
   // The sounds setting is kept app-wide (lib/sounds), so the switch reads it each time it's drawn; this just redraws it.
   const [, setSoundsShown] = useState(0);
@@ -5237,6 +5240,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         tiles: [line('left', 'Left'), line('center', 'Center'), line('right', 'Right'), line('top', 'Top'), line('middle', 'Middle'), line('bottom', 'Bottom')],
         // Spacing out needs three or more things.
         ...(total > 2 ? { moreTiles: [line('spreadAcross', 'Across'), line('spreadDown', 'Down')] } : {}),
+        // Undo and redo, here too: the bar's own are out of reach while this is open.
+        wideTile: [
+          { label: 'Undo', icon: { ios: 'arrow.uturn.backward', android: 'undo', web: 'undo' } as SheetTile['icon'], keepsOpen: true, disabled: !history.length, onPress: undo },
+          { label: 'Redo', icon: { ios: 'arrow.uturn.forward', android: 'redo', web: 'redo' } as SheetTile['icon'], keepsOpen: true, disabled: !future.length, onPress: redo },
+        ] as SheetTile[],
         actions: [],
       };
     }
@@ -6402,6 +6410,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               onContentSizeChange={(_, h) => setToolsContentH(Math.ceil(h))}
               // With all its tools in view, it doesn't scroll (or bounce) at all; only when they don't fit.
               alwaysBounceVertical={false}
+              scrollEventThrottle={32}
+              onScroll={(e) => {
+                const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+                const at = contentOffset.y <= 4 ? 'start' : contentOffset.y + layoutMeasurement.height >= contentSize.height - 4 ? 'end' : 'middle';
+                setToolsScroll((was) => (was === at ? was : at));
+              }}
               showsVerticalScrollIndicator={false}>
               <Text style={styles.toolsTitle}>Tools</Text>
               {(
@@ -6532,6 +6546,19 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                 </Pressable>
               ))}
             </ScrollView>
+            {/* More tools past the top or bottom: a faint fade and chevron there (no scroll bar), gone once it's all in view. */}
+            {(() => {
+              const panelH = sideways ? sideToolsH : toolsH;
+              if (toolsDragging || toolsContentH <= panelH + 6) return null;
+              // (Kept in from the panel's rounded corners.)
+              const at = { left: (sideways || toolsSpot.side === 'left' ? 0 : TOOLS_TAB_W) + 12, width: (sideways ? TOOLS_W_SIDEWAYS : TOOLS_W) - 24 };
+              return (
+                <>
+                  {toolsScroll !== 'start' ? <ScrollHint edge="top" style={{ ...at, top: 1 }} /> : null}
+                  {toolsScroll !== 'end' ? <ScrollHint edge="bottom" style={{ ...at, top: panelH - SCROLL_HINT_H - 1 }} /> : null}
+                </>
+              );
+            })()}
             {/* The tab: tap to open or close; drag (closed) up or down the edge, or across to the other edge. */}
             <View
               {...toolsDrag.responder.panHandlers}
@@ -6935,6 +6962,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             haptics.drop();
           }
         }}
+        onDelete={(iids, pieceIds) => commit(takePiecesFromTrash(takeFromTrash(table, iids), pieceIds))}
         onEmpty={() => commit({ ...table, trash: [], trashPieces: [] })}
         onClose={() => setTrashOpen(false)}
       />
