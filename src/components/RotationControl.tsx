@@ -7,24 +7,18 @@ import { colors } from '../theme';
 import { NumberKeys, typeKey } from './NumberKeys';
 import { MAX_TEXT_SCALE, Text } from './Text';
 
-/** Within this many degrees of a 45° step, the slider settles on it, with a tick. */
-const SNAP = 4;
 const STEP = 45;
 const THUMB = 28;
 
-/** Where an angle (−180 to 180) sits along the slider, and back: 0° in the middle. */
+/** Where an angle (−180 to 180) sits along the slider, and back: 0° in the middle. (No settling on the marks: a degree or two is fine to ask for.) */
 const toSpot = (deg: number) => (normalizeAngle(deg) + 180) / 360;
-const fromSpot = (s: number) => {
-  const deg = Math.round(Math.min(1, Math.max(0, s)) * 360 - 180);
-  const near = Math.round(deg / STEP) * STEP;
-  return Math.abs(deg - near) <= SNAP ? near : deg;
-};
+const fromSpot = (s: number) => Math.round(Math.min(1, Math.max(0, s)) * 360 - 180);
 /** The 45° steps, marked along it. */
 const MARKS = Array.from({ length: 360 / STEP + 1 }, (_, i) => i * STEP - 180);
 
 /**
  * A turn to choose, as it's wanted (what's turned changes as it moves), as the scale is (see ScaleControl): a
- * slider from −180° to 180° with 0° in the middle, settling on each 45° step; the degrees to type (tapped, with the
+ * slider from −180° to 180° with 0° in the middle, a mark at each 45° step; the degrees to type (tapped, with the
  * app's own keys under it); and back to 0°.
  */
 export function RotationControl({ value, onChange }: { value: number; onChange: (deg: number) => void }) {
@@ -41,10 +35,8 @@ export function RotationControl({ value, onChange }: { value: number; onChange: 
   live.set({ track, value, onChange });
   const [drag] = useState(() => {
     const at = (pageX: number) => {
-      const { track: t, value: was, onChange: change } = live.get();
-      const deg = fromSpot((pageX - t.left) / t.width);
-      if (deg % STEP === 0 && deg !== was) haptics.tick();
-      change(deg);
+      const { track: t, onChange: change } = live.get();
+      change(fromSpot((pageX - t.left) / t.width));
     };
     // Where the track lies now, as a finger comes down: it may have moved since it was laid out (its window
     // dragged elsewhere, or its sheet still sliding in).

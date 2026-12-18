@@ -7,18 +7,14 @@ import { colors } from '../theme';
 import { NumberKeys, typeKey } from './NumberKeys';
 import { MAX_TEXT_SCALE, Text } from './Text';
 
-/** Within this much of 100% (on the slider's own terms), it settles on 100%, with a tick. */
-const SNAP = 0.03;
 const THUMB = 28;
 
 // The slider goes by ratio: halving and doubling are the same distance either way (100% is marked along it).
 const LOG_MIN = Math.log(SCALE_MIN);
 const LOG_SPAN = Math.log(SCALE_MAX) - LOG_MIN;
 const toSpot = (k: number) => (Math.log(clampScale(k)) - LOG_MIN) / LOG_SPAN;
-const fromSpot = (s: number) => {
-  const k = Math.exp(LOG_MIN + Math.min(1, Math.max(0, s)) * LOG_SPAN);
-  return Math.abs(s - toSpot(1)) < SNAP ? 1 : k;
-};
+// (No settling on 100%: a percent or two is fine to ask for.)
+const fromSpot = (s: number) => Math.exp(LOG_MIN + Math.min(1, Math.max(0, s)) * LOG_SPAN);
 const percent = (k: number) => `${Math.round(k * 100)}`;
 
 /**
@@ -39,10 +35,8 @@ export function ScaleControl({ value, onChange }: { value: number; onChange: (k:
   live.set({ track, value, onChange });
   const [drag] = useState(() => {
     const at = (pageX: number) => {
-      const { track: t, value: was, onChange: change } = live.get();
-      const k = fromSpot((pageX - t.left) / t.width);
-      if (k === 1 && was !== 1) haptics.tick();
-      change(k);
+      const { track: t, onChange: change } = live.get();
+      change(fromSpot((pageX - t.left) / t.width));
     };
     // Where the track lies now, as a finger comes down: it may have moved since it was laid out (its window
     // dragged elsewhere, or its sheet still sliding in).
