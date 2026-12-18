@@ -259,7 +259,7 @@ export const CardView = memo(function CardView({
   );
 });
 
-/** The back a deck has until it's given one: a misty mountain valley (cropped to the card, its corners squarer than any card's). */
+/** The back a deck has until it's given one: a misty mountain valley, drawn with its cream border (the card's own rounded corners clip the border's corners). */
 const DEFAULT_BACK = require('../../assets/default-back.jpg');
 
 function DefaultBack({ radius }: { radius: number }) {
