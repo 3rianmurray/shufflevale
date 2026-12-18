@@ -6,10 +6,12 @@ import { Animated, Easing, KeyboardAvoidingView, Modal, PanResponder, Platform, 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { previousTourStep, tourStepIndex, useTourStep } from '../lib/tour';
+import type { Alignment } from '../lib/sandbox';
 import { inTileRows } from '../lib/tileRows';
 import { placeWindow } from '../lib/windowSpot';
 import type { Point, Rect } from '../lib/windowSpot';
 import { colors } from '../theme';
+import { AlignIcon } from './AlignIcon';
 import { ShapesIcon } from './ShapesIcon';
 import { Text } from './Text';
 import { TourTip } from './TourOverlay';
@@ -38,7 +40,7 @@ export interface SheetTile extends SheetAction {
   /** SF Symbol on iOS, Material Symbol on Android and web. */
   icon: SymbolViewProps['name'];
   /** An icon drawn by the app instead, where there's no symbol like it (see ShapesIcon). */
-  drawn?: 'shapes';
+  drawn?: 'shapes' | Alignment;
   /** Shown dimmed and can't be pressed, e.g. a card's current place. */
   disabled?: boolean;
 }
@@ -273,6 +275,8 @@ export function ActionSheet(props: Props) {
         style={({ pressed }) => [styles.tile, isGuided(t) && styles.guided, pressed && styles.pressed, locked && styles.tileLocked, (t.disabled || isOff(t)) && styles.tileDisabled]}>
         {t.drawn === 'shapes' ? (
           <ShapesIcon size={22} color={t.destructive ? colors.danger : colors.text} />
+        ) : t.drawn ? (
+          <AlignIcon how={t.drawn} size={22} color={t.destructive ? colors.danger : colors.text} />
         ) : (
           <SymbolView name={t.icon} size={22} tintColor={t.destructive ? colors.danger : colors.text} />
         )}
