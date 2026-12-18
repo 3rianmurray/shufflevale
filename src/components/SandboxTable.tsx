@@ -5846,12 +5846,19 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             {(() => {
               const panelH = sideways ? sideToolsH : toolsH;
               if (toolsDragging || toolsContentH <= panelH + 6) return null;
-              // (Kept in from the panel's rounded corners.)
-              const at = { left: (sideways || toolsSpot.side === 'left' ? 0 : TOOLS_TAB_W) + 12, width: (sideways ? TOOLS_W_SIDEWAYS : TOOLS_W) - 24 };
+              // Right to the panel's edges (no gap for the tools to show through), rounded as its corners are.
+              const R = TOOLS_PANEL_RADIUS;
+              const at = { left: sideways || toolsSpot.side === 'left' ? 0 : TOOLS_TAB_W, width: sideways ? TOOLS_W_SIDEWAYS : TOOLS_W };
+              const rounded = (top: boolean) =>
+                sideways
+                  ? top ? { borderTopLeftRadius: R, borderTopRightRadius: R } : { borderBottomLeftRadius: R, borderBottomRightRadius: R }
+                  : toolsSpot.side === 'left'
+                    ? top ? { borderTopRightRadius: R } : { borderBottomRightRadius: R }
+                    : top ? { borderTopLeftRadius: R } : { borderBottomLeftRadius: R };
               return (
                 <>
-                  {toolsScroll !== 'start' ? <ScrollHint edge="top" style={{ ...at, top: 1 }} /> : null}
-                  {toolsScroll !== 'end' ? <ScrollHint edge="bottom" style={{ ...at, top: panelH - SCROLL_HINT_H - 1 }} /> : null}
+                  {toolsScroll !== 'start' ? <ScrollHint edge="top" style={{ ...at, top: 0, ...rounded(true) }} /> : null}
+                  {toolsScroll !== 'end' ? <ScrollHint edge="bottom" style={{ ...at, top: panelH - SCROLL_HINT_H, ...rounded(false) }} /> : null}
                 </>
               );
             })()}
