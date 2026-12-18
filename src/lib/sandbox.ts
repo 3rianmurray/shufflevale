@@ -2502,6 +2502,8 @@ export type ChessPicture = 'board' | `${'white' | 'black'}-${'king' | 'queen' | 
 export type ChessArt = Record<ChessPicture, { image: string; w: number; h: number }>;
 /** The Playground's own art, saved (see playgroundArt.ts): its chess set, and its custom d6's faces and their colors. */
 export interface PlaygroundArt {
+  /** Which pictures these are (see playgroundArt.ts): ones saved before it changed are made again. */
+  version?: number;
   chess: ChessArt;
   dieFaces: string[];
   dieColors: string[];
@@ -2516,8 +2518,9 @@ const BACK_ROW = ['rook', 'knight', 'bishop', 'queen', 'king', 'bishop', 'knight
 
 /**
  * A chess set, as custom art: the board (locked, so a drag on it moves the table, not it), and every piece on its
- * square ready to play, white nearest. The pieces keep their sizes to one another, the king nine tenths of a square
- * tall. Its middle near `near`, moved to where its squares are the table's grid's (at its large size, each piece on
+ * square ready to play, white nearest. The pieces' pictures are all one size, each standing on its frame's bottom
+ * edge, so on their squares' middles their bottoms are in line; the frame (the king) nine tenths of a square tall.
+ * Its middle near `near`, moved to where its squares are the table's grid's (at its large size, each piece on
  * the middle of one, where snapping would put it).
  */
 function chessSet(art: ChessArt, near: { x: number; y: number }, ids: () => string): TablePiece[] {

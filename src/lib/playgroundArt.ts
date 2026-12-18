@@ -10,22 +10,28 @@ import { importImage, loadSettings, saveSettings } from './storage';
 /** Where a table's own pictures are kept (as SandboxTable keeps custom art's). */
 const TOKEN_PICTURES = 'tokens';
 
-/** The chess set's pictures, bundled, and their sizes in pixels. */
+/**
+ * The chess set's pictures, bundled, and their sizes in pixels. Every piece's is the same size, standing on the
+ * bottom edge of its frame and centered across it, so pieces set by their middles have their bottoms in line.
+ */
+const PIECE = { w: 238, h: 476 };
 const CHESS: Record<ChessPicture, { art: number; w: number; h: number }> = {
   board: { art: require('../../assets/chess/board.png'), w: 1112, h: 1123 },
-  'white-king': { art: require('../../assets/chess/white-king.png'), w: 230, h: 484 },
-  'white-queen': { art: require('../../assets/chess/white-queen.png'), w: 215, h: 438 },
-  'white-rook': { art: require('../../assets/chess/white-rook.png'), w: 216, h: 359 },
-  'white-bishop': { art: require('../../assets/chess/white-bishop.png'), w: 210, h: 403 },
-  'white-knight': { art: require('../../assets/chess/white-knight.png'), w: 246, h: 372 },
-  'white-pawn': { art: require('../../assets/chess/white-pawn.png'), w: 200, h: 325 },
-  'black-king': { art: require('../../assets/chess/black-king.png'), w: 226, h: 456 },
-  'black-queen': { art: require('../../assets/chess/black-queen.png'), w: 215, h: 416 },
-  'black-rook': { art: require('../../assets/chess/black-rook.png'), w: 216, h: 353 },
-  'black-bishop': { art: require('../../assets/chess/black-bishop.png'), w: 205, h: 386 },
-  'black-knight': { art: require('../../assets/chess/black-knight.png'), w: 245, h: 371 },
-  'black-pawn': { art: require('../../assets/chess/black-pawn.png'), w: 192, h: 315 },
+  'white-king': { art: require('../../assets/chess/white-king.png'), ...PIECE },
+  'white-queen': { art: require('../../assets/chess/white-queen.png'), ...PIECE },
+  'white-rook': { art: require('../../assets/chess/white-rook.png'), ...PIECE },
+  'white-bishop': { art: require('../../assets/chess/white-bishop.png'), ...PIECE },
+  'white-knight': { art: require('../../assets/chess/white-knight.png'), ...PIECE },
+  'white-pawn': { art: require('../../assets/chess/white-pawn.png'), ...PIECE },
+  'black-king': { art: require('../../assets/chess/black-king.png'), ...PIECE },
+  'black-queen': { art: require('../../assets/chess/black-queen.png'), ...PIECE },
+  'black-rook': { art: require('../../assets/chess/black-rook.png'), ...PIECE },
+  'black-bishop': { art: require('../../assets/chess/black-bishop.png'), ...PIECE },
+  'black-knight': { art: require('../../assets/chess/black-knight.png'), ...PIECE },
+  'black-pawn': { art: require('../../assets/chess/black-pawn.png'), ...PIECE },
 };
+/** Raised when the pictures change, so ones saved before are copied in again. */
+const ART_VERSION = 2;
 
 /**
  * The custom d6's faces, 1 to 6 (sword, shield, heal, run, treasure, vortex), and each one's color (the commonest
@@ -48,13 +54,13 @@ const saved = async (art: number) => importImage(TOKEN_PICTURES, await fileOf(ar
 export async function playgroundArt(): Promise<PlaygroundArt> {
   const kept = loadSettings().playgroundArt;
   const names = Object.keys(CHESS) as ChessPicture[];
-  if (kept && names.every((n) => kept.chess[n] && exists(kept.chess[n].image)) && kept.dieFaces.length === DIE_FACES.length && kept.dieFaces.every(exists)) {
+  if (kept && kept.version === ART_VERSION && names.every((n) => kept.chess[n] && exists(kept.chess[n].image)) && kept.dieFaces.length === DIE_FACES.length && kept.dieFaces.every(exists)) {
     return kept;
   }
   const chess = Object.fromEntries(
     await Promise.all(names.map(async (n) => [n, { image: await saved(CHESS[n].art), w: CHESS[n].w, h: CHESS[n].h }] as const)),
   ) as PlaygroundArt['chess'];
-  const art: PlaygroundArt = { chess, dieFaces: await Promise.all(DIE_FACES.map(saved)), dieColors: DIE_COLORS };
+  const art: PlaygroundArt = { version: ART_VERSION, chess, dieFaces: await Promise.all(DIE_FACES.map(saved)), dieColors: DIE_COLORS };
   saveSettings({ ...loadSettings(), playgroundArt: art });
   return art;
 }

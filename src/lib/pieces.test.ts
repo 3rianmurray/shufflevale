@@ -276,7 +276,7 @@ test('the Playground has a custom d6, and a chess set of custom art: the board l
   const names = ['king', 'queen', 'rook', 'bishop', 'knight', 'pawn'] as const;
   const chess = Object.fromEntries([
     ['board', pic('board', 1112, 1123)],
-    ...(['white', 'black'] as const).flatMap((side) => names.map((n) => [`${side}-${n}`, pic(`${side}-${n}`, 220, n === 'king' ? 480 : 400)])),
+    ...(['white', 'black'] as const).flatMap((side) => names.map((n) => [`${side}-${n}`, pic(`${side}-${n}`, 238, 476)])),
   ]) as NonNullable<Parameters<typeof playground>[4]>['chess'];
   let n = 0;
   const faces = [1, 2, 3, 4, 5, 6].map((f) => `tokens/face-${f}.png`);
@@ -305,6 +305,8 @@ test('the Playground has a custom d6, and a chess set of custom art: the board l
   assert.equal(t.gridStep, 60);
   assert.equal(t.snapToGrid, true);
   assert.ok(men.every((p) => p.x % 60 === 30 && p.y % 60 === 30));
+  // One frame size for them all, so their bottoms (a frame's half height below its middle) are in line.
+  assert.equal(new Set(men.map((p) => `${p.w}x${p.h}`)).size, 1);
   assert.deepEqual(men.map((p) => snapToGrid({ ...p, angle: 0 }, 60)).map((p) => [p.x, p.y]), men.map((p) => [p.x, p.y]));
   // The view takes it in, and all of it lies in the middle of the table.
   assert.ok(t.focus!.y + t.focus!.h >= board.y + h / 2);
