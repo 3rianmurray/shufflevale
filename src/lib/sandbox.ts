@@ -787,9 +787,10 @@ export function setScorePlayers(t: SandboxTable, id: string, players: number): S
 /** The most custom art a table can have (each is a picture to draw). */
 export const ART_MAX = 40;
 
-/** Custom art's own size on the table, from its picture's: ART's room on its longest side. */
-export function artSize(width: number, height: number) {
-  const side = PIECE_SIZE.art.w;
+/** How long new custom art's longest side is: five of a playing card's (it's most often a board or a mat). */
+export const ART_NEW_SIDE = 700;
+/** Custom art's own size on the table, from its picture's shape, `side` long on its longest side. */
+export function artSize(width: number, height: number, side = ART_NEW_SIDE) {
   return width >= height ? { w: side, h: Math.max(20, Math.round((side * height) / width)) } : { w: Math.max(20, Math.round((side * width) / height)), h: side };
 }
 
