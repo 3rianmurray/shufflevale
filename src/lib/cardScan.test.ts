@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { findCard, homography, mapPoint, orderCorners, outputSize, uprightCorners } from './cardScan.ts';
+import { findCard, homography, insideQuad, keepsShape, mapPoint, orderCorners, outputSize, uprightCorners } from './cardScan.ts';
 import type { Point, Quad } from './cardScan.ts';
 import type { Pixels } from './sheetGuess.ts';
 
@@ -160,4 +160,16 @@ test('a light card on a fairly light table, where the two differ less', () => {
   const { corners, found } = findCard(photo({ width: 340, height: 360, corners: truth, seed: 6, table: [175, 172, 165] }));
   assert.ok(found);
   assert.ok(worstMiss(corners, truth, 340) < 0.025, `missed by ${worstMiss(corners, truth, 340)}`);
+});
+
+test('corners dragged over a picture: never folded, and what they cover', () => {
+  const square: Quad = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }];
+  assert.equal(keepsShape(square), true);
+  // One corner dragged past the middle: dented.
+  assert.equal(keepsShape([{ x: 8, y: 8 }, square[1], square[2], square[3]]), false);
+  // Two swapped: crossed over.
+  assert.equal(keepsShape([square[1], square[0], square[2], square[3]]), false);
+  assert.equal(insideQuad(square, { x: 5, y: 5 }), true);
+  assert.equal(insideQuad(square, { x: 10, y: 10 }), true);
+  assert.equal(insideQuad(square, { x: 11, y: 5 }), false);
 });

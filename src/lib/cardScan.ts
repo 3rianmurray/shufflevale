@@ -46,6 +46,26 @@ export const turnCorners = (q: Quad): Quad => [q[3], q[0], q[1], q[2]];
 
 const length = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
+/**
+ * Whether the corners (top left first, clockwise) still make a plain four-sided shape: every turn the same way round,
+ * and none so flat as to be nearly a line (`least`: the smallest area a turn may span). A picture can't be stretched
+ * onto a folded or flattened one.
+ */
+export const keepsShape = (q: Quad, least = 1) =>
+  q.every((a, i) => {
+    const b = q[(i + 1) % 4];
+    const c = q[(i + 2) % 4];
+    return (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x) >= least;
+  });
+
+/** Whether a point is inside those corners (or on their edge, within `slack`). */
+export const insideQuad = (q: Quad, p: Point, slack = 0.5) =>
+  q.every((a, i) => {
+    const b = q[(i + 1) % 4];
+    const side = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    return ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / side >= -slack;
+  });
+
 /** The card's size as photographed: average widths (top and bottom) and heights (left and right). */
 export function quadSize(q: Quad) {
   return { w: (length(q[0], q[1]) + length(q[3], q[2])) / 2, h: (length(q[0], q[3]) + length(q[1], q[2])) / 2 };
