@@ -8,6 +8,8 @@ import { NumberKeys, typeKey } from './NumberKeys';
 import { MAX_TEXT_SCALE, Text } from './Text';
 
 const THUMB = 28;
+/** How long before a finger leaves the slider (ms) its setting is taken from: as it lifts, it moves a little. */
+const LIFT = 90;
 
 // The slider goes by ratio: halving and doubling are the same distance either way (100% is marked along it).
 const LOG_MIN = Math.log(SCALE_MIN);
@@ -29,14 +31,24 @@ export function ScaleControl({ value, onChange }: { value: number; onChange: (k:
   // Kept outside React state: the slider's drag is made once, and reads where the track is (and the track itself,
   // to measure it again) and what's showing.
   const [live] = useState(() => {
-    const box = { track: { left: 0, width: 1 }, value: 1, onChange: (_: number) => {}, view: null as View | null };
+    const box = { track: { left: 0, width: 1 }, value: 1, onChange: (_: number) => {}, view: null as View | null, trail: [] as { t: number; v: number }[] };
     return { set: (next: Partial<typeof box>) => Object.assign(box, next), get: () => box };
   });
   live.set({ track, value, onChange });
   const [drag] = useState(() => {
     const at = (pageX: number) => {
-      const { track: t, onChange: change } = live.get();
-      change(fromSpot((pageX - t.left) / t.width));
+      const { track: t, onChange: change, trail } = live.get();
+      const k = fromSpot((pageX - t.left) / t.width);
+      const now = Date.now();
+      live.set({ trail: [...trail.filter((s) => s.t > now - 500), { t: now, v: k }] });
+      change(k);
+    };
+    // Let go: back to where it was a moment before the finger left (the lift nudges it a little).
+    const settle = () => {
+      const { trail, onChange: change } = live.get();
+      const before = trail.filter((s) => s.t <= Date.now() - LIFT);
+      if (before.length) change(before[before.length - 1].v);
+      live.set({ trail: [] });
     };
     // Where the track lies now, as a finger comes down: it may have moved since it was laid out (its window
     // dragged elsewhere, or its sheet still sliding in).
@@ -55,8 +67,13 @@ export function ScaleControl({ value, onChange }: { value: number; onChange: (k:
       onMoveShouldSetPanResponder: () => true,
       // Sideways drags are the slider's, not the sheet's.
       onPanResponderTerminationRequest: () => false,
-      onPanResponderGrant: (e) => start(e.nativeEvent.pageX),
+      onPanResponderGrant: (e) => {
+        live.set({ trail: [] });
+        start(e.nativeEvent.pageX);
+      },
       onPanResponderMove: (e) => at(e.nativeEvent.pageX),
+      onPanResponderRelease: settle,
+      onPanResponderTerminate: settle,
     });
   });
   /** Opens the keys (starting from the percentage, all selected); open and all selected, lets go of the selection; else closes them. */
