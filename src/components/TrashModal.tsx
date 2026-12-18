@@ -35,6 +35,7 @@ export function TrashModal({
   pieces = [],
   decks,
   onPutBack,
+  onDelete,
   onEmpty,
   onClose,
 }: {
@@ -45,6 +46,8 @@ export function TrashModal({
   pieces?: TablePiece[];
   decks: Map<string, Deck>;
   onPutBack: (iids: string[], pieceIds: string[]) => void;
+  /** The ticked ones removed for good (cards by instance id, custom things by id). */
+  onDelete: (iids: string[], pieceIds: string[]) => void;
   onEmpty: () => void;
   onClose: () => void;
 }) {
@@ -140,17 +143,42 @@ export function TrashModal({
             }}
           />
           {shown.length ? (
-            <Button
-              label="Empty the trash"
-              variant="danger"
-              onPress={() => {
-                haptics.warn();
-                Alert.alert('Empty the trash?', 'These leave this table. Gather by Deck still brings whole decks back.', [
-                  { text: 'Cancel', style: 'cancel' },
-                  { text: 'Empty', style: 'destructive', onPress: onEmpty },
-                ]);
-              }}
-            />
+            ticked.length ? (
+              // Some ticked: delete just those for good. (Nothing ticked: the whole trash.)
+              <Button
+                label={`Delete ${ticked.length} for good`}
+                variant="danger"
+                onPress={() => {
+                  haptics.warn();
+                  Alert.alert(`Delete ${ticked.length} for good?`, undefined, [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Delete',
+                      style: 'destructive',
+                      onPress: () => {
+                        onDelete(
+                          ticked.filter((k) => !k.startsWith('piece:')),
+                          ticked.filter((k) => k.startsWith('piece:')).map((k) => k.slice('piece:'.length)),
+                        );
+                        setChosen([]);
+                      },
+                    },
+                  ]);
+                }}
+              />
+            ) : (
+              <Button
+                label="Empty the trash"
+                variant="danger"
+                onPress={() => {
+                  haptics.warn();
+                  Alert.alert('Empty the trash?', 'These leave this table. Gather by Deck still brings whole decks back.', [
+                    { text: 'Cancel', style: 'cancel' },
+                    { text: 'Empty', style: 'destructive', onPress: onEmpty },
+                  ]);
+                }}
+              />
+            )
           ) : null}
         </View>
       </View>
