@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { findCard, homography, insideQuad, keepsShape, mapPoint, orderCorners, outputSize, uprightCorners } from './cardScan.ts';
+import { findCard, homography, adjustedCorners, insideQuad, mapPoint, orderCorners, outputSize, uprightCorners } from './cardScan.ts';
 import type { Point, Quad } from './cardScan.ts';
 import type { Pixels } from './sheetGuess.ts';
 
@@ -162,14 +162,16 @@ test('a light card on a fairly light table, where the two differ less', () => {
   assert.ok(worstMiss(corners, truth, 340) < 0.025, `missed by ${worstMiss(corners, truth, 340)}`);
 });
 
-test('corners dragged over a picture: never folded, and what they cover', () => {
-  const square: Quad = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }];
-  assert.equal(keepsShape(square), true);
-  // One corner dragged past the middle: dented.
-  assert.equal(keepsShape([{ x: 8, y: 8 }, square[1], square[2], square[3]]), false);
-  // Two swapped: crossed over.
-  assert.equal(keepsShape([square[1], square[0], square[2], square[3]]), false);
-  assert.equal(insideQuad(square, { x: 5, y: 5 }), true);
-  assert.equal(insideQuad(square, { x: 10, y: 10 }), true);
-  assert.equal(insideQuad(square, { x: 11, y: 5 }), false);
+test('straightening sliders: nothing at rest, lines kept, the right side grown', () => {
+  const rest = { rotate: 0, tiltY: 0, tiltX: 0, stretch: 0 };
+  const flat = adjustedCorners(200, 100, rest);
+  assert.deepEqual(flat.map((p) => [Math.round(p.x), Math.round(p.y)]), [[0, 0], [200, 0], [200, 100], [0, 100]]);
+  const tilted = adjustedCorners(200, 100, { ...rest, tiltY: 1 });
+  assert.ok(tilted[1].x - tilted[0].x > tilted[2].x - tilted[3].x);
+  const swung = adjustedCorners(200, 100, { ...rest, tiltX: 1 });
+  assert.ok(swung[3].y - swung[0].y > swung[2].y - swung[1].y);
+  const wider = adjustedCorners(200, 100, { ...rest, stretch: 1 });
+  assert.ok(wider[1].x - wider[0].x > 200 && wider[3].y - wider[0].y < 100);
+  assert.equal(insideQuad(flat, { x: 5, y: 5 }), true);
+  assert.equal(insideQuad(flat, { x: 201, y: 5 }), false);
 });
