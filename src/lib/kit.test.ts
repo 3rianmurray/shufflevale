@@ -5,6 +5,7 @@ import {
   addDie,
   addPlayer,
   addRound,
+  clearSpot,
   diceGrid,
   diceTotal,
   MAX_KIT_DICE,
@@ -19,6 +20,7 @@ import {
   scoreTotals,
   setScore,
   setTimer,
+  settleDice,
   startTimer,
   timeLeft,
   toggleSelect,
@@ -87,6 +89,36 @@ test('thrown dice come to rest inside the area, clear of each other', () => {
   for (const [i, a] of spots.entries()) {
     assert.ok(a.x >= 30 && a.x <= 330 && a.y >= 30 && a.y <= 390);
     for (const b of [...spots.slice(i + 1), { x: 180, y: 210 }]) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 60);
+  }
+});
+
+test('a die let go over another comes to rest beside it, and one with room stays put', () => {
+  const others = [{ x: 180, y: 210 }];
+  assert.deepEqual(clearSpot({ x: 60, y: 60 }, others, 60, 360, 420), { x: 60, y: 60 });
+  assert.deepEqual(clearSpot({ x: 190, y: 212 }, others, 60, 360, 420), { x: 244, y: 212 });
+  // Off the page's edge, it's brought back on; with no room at all, there's nowhere.
+  assert.deepEqual(clearSpot({ x: -50, y: 60 }, others, 60, 360, 420), { x: 36, y: 60 });
+  assert.equal(clearSpot({ x: 40, y: 40 }, [{ x: 40, y: 40 }], 60, 80, 80), null);
+});
+
+test('rolled dice settle apart, however many there are', () => {
+  let seed = 11;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const [width, height] of [[360, 420], [390, 300], [800, 700]]) {
+    for (let count = 2; count <= MAX_KIT_DICE; count++) {
+      const margin = width > 600 ? 56 : 24;
+      const { size } = diceGrid(count, width - margin * 2, height - margin * 2, width > 600 ? 180 : 120);
+      for (let roll = 0; roll < 5; roll++) {
+        let spots = null;
+        for (let i = 0; i < 8 && !spots; i++) spots = settleDice(scatter(count, [], width, height, size, random), [], size, width, height);
+        assert.ok(spots, `${count} dice on ${width} by ${height}`);
+        for (const [i, a] of spots.entries()) {
+          for (const b of spots.slice(i + 1)) assert.ok(Math.abs(a.x - b.x) >= size || Math.abs(a.y - b.y) >= size);
+        }
+        // Settled, they stay settled.
+        assert.deepEqual(settleDice(spots, [], size, width, height), spots);
+      }
+    }
   }
 });
 
