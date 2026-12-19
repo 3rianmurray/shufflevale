@@ -64,6 +64,17 @@ const MAX_CANVAS = 1100;
 const OversampleContext = createContext(OVERSAMPLE);
 /** Room round a die's drawing, as a share of its size, for its shadow. */
 const PAD = 0.2;
+/**
+ * The same for a die in 3D, which is drawn bigger as it bounces: room for a d6 on its corner at the top of its first
+ * bounce. (It's redrawn at each size rather than its finished drawing stretched, as a tossed coin is: rolling dice
+ * looked blocky while their view was scaled.) And the most its drawing's across, less than MAX_CANVAS for there can
+ * be a lot of dice.
+ */
+const SOLID_PAD = 0.55;
+const SOLID_MAX_CANVAS = 900;
+/** A rolled die's bounces: how far through the roll, and how much bigger it looks (nearer) then. */
+const BOUNCE_AT = [0, 0.16, 0.34, 0.5, 0.64, 0.78, 1];
+const BOUNCE_SCALE = [1, 1.32, 1, 1.14, 1, 1.04, 1];
 
 /** Where a d6's pips go, on a 3 × 3 grid (0 top-left to 8 bottom-right), for each face. */
 const PIPS: Record<number, number[]> = {
@@ -343,8 +354,11 @@ export const TablePieceView = memo(function TablePieceView({
   turn,
   layer,
   flash,
+  oversample = OVERSAMPLE,
 }: {
   piece: TablePiece;
+  /** How many times bigger than it lies it's drawn, at most (see OVERSAMPLE): less where nothing's zoomed in on. */
+  oversample?: number;
   /** Where it lies among the pieces drawn with it (higher over lower), its view kept in its place among theirs. */
   layer?: number;
   at?: { x: number; y: number };
@@ -369,7 +383,8 @@ export const TablePieceView = memo(function TablePieceView({
   const y = at?.y ?? piece.y;
   const color = piece.color ?? defaultPieceColor(piece);
   // Drawn bigger to stay sharp zoomed in, within what the phone can draw (see OVERSAMPLE).
-  const os = Math.max(1, Math.min(OVERSAMPLE, MAX_CANVAS / (Math.max(w, h) * (1 + PAD * 2))));
+  const inSolid = useContext(Dice3DContext) && piece.kind === 'die' && isSolid(piece.sides ?? 6);
+  const os = Math.max(1, Math.min(oversample, inSolid ? SOLID_MAX_CANVAS / (w * (1 + SOLID_PAD * 2)) : MAX_CANVAS / (Math.max(w, h) * (1 + PAD * 2))));
   return (
     <OversampleContext.Provider value={os}>
     <View
@@ -570,8 +585,8 @@ function Die({
         { translateX: -dx * left },
         { translateY: -dy * left },
         { rotate: `${-turn * left}deg` },
-        // Off the table and back, lower each bounce.
-        { scale: interpolate(time.value, [0, 0.16, 0.34, 0.5, 0.64, 0.78, 1], [1, 1.32, 1, 1.14, 1, 1.04, 1]) },
+        // Off the table and back, lower each bounce. (A die in 3D bounces in its own drawing: see `bounce`.)
+        ...(solid || poly ? [] : [{ scale: interpolate(time.value, BOUNCE_AT, BOUNCE_SCALE) }]),
       ],
     };
   });
@@ -607,8 +622,15 @@ function Die({
   ];
   // The drawing, oversampled (see OVERSAMPLE), with room round it for the shadow.
   const px = size * OS;
-  const canvas = px * (1 + PAD * 2);
-  const at = (p: Pt) => [(p[0] + PAD) * px, (p[1] + PAD) * px] as const;
+  const pad = solid || poly ? SOLID_PAD : PAD;
+  const canvas = px * (1 + pad * 2);
+  // A 3D die's bounces, in its own drawing (about its middle): drawn afresh at each size, so it's sharp at them all.
+  const middle = (0.5 + pad) * px;
+  const bounce = useDerivedValue(() => {
+    const scale = solid || poly ? interpolate(time.value, BOUNCE_AT, BOUNCE_SCALE) : 1;
+    return [{ translateX: middle }, { translateY: middle }, { scale }, { translateX: -middle }, { translateY: -middle }];
+  });
+  const at = (p: Pt) => [(p[0] + pad) * px, (p[1] + pad) * px] as const;
   const path = (pts: Pt[]) => {
     const p = Skia.PathBuilder.Make();
     pts.forEach((pt, i) => (i ? p.lineTo(...at(pt)) : p.moveTo(...at(pt))));
@@ -636,10 +658,11 @@ function Die({
           position: 'absolute',
           width: canvas,
           height: canvas,
-          left: -size * PAD - (canvas - size * (1 + PAD * 2)) / 2,
-          top: -size * PAD - (canvas - size * (1 + PAD * 2)) / 2,
+          left: (size - canvas) / 2,
+          top: (size - canvas) / 2,
           transform: [{ scale: 1 / OS }],
         }}>
+        <Group transform={bounce}>
         {solid ? (
           <SolidD6 rest={rest} spin={spin} spun={spun} color={color} ink={ink} arts={faceArts} px={px} size={size} OS={OS} rim={rim} rimmed={selected && !rolling} shadow={shadow} />
         ) : model ? (
@@ -711,6 +734,7 @@ function Die({
             {selected && !rolling ? <Path path={path(shape.outline)} color={colors.accent} style="stroke" strokeWidth={rim} /> : null}
           </>
         )}
+        </Group>
       </Canvas>
       {sides === 6 || faceArt || poly ? null : (
         <Text
@@ -776,10 +800,10 @@ function SolidD6({
     const pts = view.value.outline;
     const p = Skia.PathBuilder.Make();
     const last = pts[pts.length - 1];
-    p.moveTo(((last[0] + pts[0][0]) / 2 + PAD) * px, ((last[1] + pts[0][1]) / 2 + PAD) * px);
+    p.moveTo(((last[0] + pts[0][0]) / 2 + SOLID_PAD) * px, ((last[1] + pts[0][1]) / 2 + SOLID_PAD) * px);
     pts.forEach((pt, i) => {
       const next = pts[(i + 1) % pts.length];
-      p.arcToTangent((pt[0] + PAD) * px, (pt[1] + PAD) * px, (next[0] + PAD) * px, (next[1] + PAD) * px, CUBE_ROUND * px);
+      p.arcToTangent((pt[0] + SOLID_PAD) * px, (pt[1] + SOLID_PAD) * px, (next[0] + SOLID_PAD) * px, (next[1] + SOLID_PAD) * px, CUBE_ROUND * px);
     });
     p.close();
     return p.build();
@@ -817,6 +841,8 @@ function SolidD6({
 
 /** The dice drawn as their own solids in 3D (the d6 is a cube: see SolidD6; the d100 stays a ball). */
 const SOLID_SIDES = [4, 8, 10, 12, 20];
+/** Whether a die with that many sides is drawn in 3D, where dice are. */
+const isSolid = (sides: number) => sides === 6 || SOLID_SIDES.includes(sides);
 /** Each die's solid, made once. */
 const solids = new Map<number, PolyModel>();
 function solidOf(sides: number): PolyModel {
@@ -863,7 +889,7 @@ function SolidPoly({
   const view = useDerivedValue(() => drawPoly(model, tumblingTurn(rest, spin, spun.value)));
   const outline = useDerivedValue(() => {
     const p = Skia.PathBuilder.Make();
-    view.value.outline.forEach((c, k) => (k ? p.lineTo((c[0] + PAD) * px, (c[1] + PAD) * px) : p.moveTo((c[0] + PAD) * px, (c[1] + PAD) * px)));
+    view.value.outline.forEach((c, k) => (k ? p.lineTo((c[0] + SOLID_PAD) * px, (c[1] + SOLID_PAD) * px) : p.moveTo((c[0] + SOLID_PAD) * px, (c[1] + SOLID_PAD) * px)));
     p.close();
     return p.build();
   });
@@ -904,14 +930,14 @@ function SolidPolyFace({
     const s = view.value.slots[i];
     const p = Skia.PathBuilder.Make();
     if (!s.seen) return p.build();
-    s.corners.forEach((c, k) => (k ? p.lineTo((c[0] + PAD) * px, (c[1] + PAD) * px) : p.moveTo((c[0] + PAD) * px, (c[1] + PAD) * px)));
+    s.corners.forEach((c, k) => (k ? p.lineTo((c[0] + SOLID_PAD) * px, (c[1] + SOLID_PAD) * px) : p.moveTo((c[0] + SOLID_PAD) * px, (c[1] + SOLID_PAD) * px)));
     p.close();
     return p.build();
   });
   const fill = useDerivedValue(() => shade(color, view.value.slots[i].light));
   const matrix = useDerivedValue(() => {
     const s = view.value.slots[i];
-    return Skia.Matrix([s.across[0] * px, s.down[0] * px, (s.origin[0] + PAD) * px, s.across[1] * px, s.down[1] * px, (s.origin[1] + PAD) * px, 0, 0, 1]);
+    return Skia.Matrix([s.across[0] * px, s.down[0] * px, (s.origin[0] + SOLID_PAD) * px, s.across[1] * px, s.down[1] * px, (s.origin[1] + SOLID_PAD) * px, 0, 0, 1]);
   });
   const seen = useDerivedValue(() => (view.value.slots[i].seen ? 1 : 0));
   return (
@@ -969,7 +995,7 @@ function SolidSideFill({ view, i, color, px }: { view: CubeView; i: number; colo
     const s = view.value.slots[i];
     const p = Skia.PathBuilder.Make();
     if (!s.seen) return p.build();
-    s.corners.forEach((c, k) => (k ? p.lineTo((c[0] + PAD) * px, (c[1] + PAD) * px) : p.moveTo((c[0] + PAD) * px, (c[1] + PAD) * px)));
+    s.corners.forEach((c, k) => (k ? p.lineTo((c[0] + SOLID_PAD) * px, (c[1] + SOLID_PAD) * px) : p.moveTo((c[0] + SOLID_PAD) * px, (c[1] + SOLID_PAD) * px)));
     p.close();
     return p.build();
   });
@@ -1004,7 +1030,7 @@ function SolidSide({
 }) {
   const matrix = useDerivedValue(() => {
     const s = view.value.slots[i];
-    return Skia.Matrix([s.across[0] * px, s.down[0] * px, (s.origin[0] + PAD) * px, s.across[1] * px, s.down[1] * px, (s.origin[1] + PAD) * px, 0, 0, 1]);
+    return Skia.Matrix([s.across[0] * px, s.down[0] * px, (s.origin[0] + SOLID_PAD) * px, s.across[1] * px, s.down[1] * px, (s.origin[1] + SOLID_PAD) * px, 0, 0, 1]);
   });
   const seen = useDerivedValue(() => (view.value.slots[i].seen ? 1 : 0));
   const isFront = useDerivedValue(() => (front.value === i ? 1 : 0));
