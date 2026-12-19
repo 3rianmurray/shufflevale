@@ -60,8 +60,6 @@ const LIFT = 1.08;
  */
 const OVERSAMPLE = 3;
 const MAX_CANVAS = 1100;
-/** A die's own (see OVERSAMPLE): it's rolled up bigger than it lies, so it was soft mid-roll. */
-const DIE_OVERSAMPLE = 4.5;
 /** How much bigger the piece being drawn is drawn (see OVERSAMPLE), for its parts' drawings. */
 const OversampleContext = createContext(OVERSAMPLE);
 /** Room round a die's drawing, as a share of its size, for its shadow. */
@@ -371,8 +369,7 @@ export const TablePieceView = memo(function TablePieceView({
   const y = at?.y ?? piece.y;
   const color = piece.color ?? defaultPieceColor(piece);
   // Drawn bigger to stay sharp zoomed in, within what the phone can draw (see OVERSAMPLE).
-  // (A die more: it's lifted and scaled up as it's rolled, and the table's often zoomed in on it, so it needs more than it lies at.)
-  const os = Math.max(1, Math.min(piece.kind === 'die' ? DIE_OVERSAMPLE : OVERSAMPLE, MAX_CANVAS / (Math.max(w, h) * (1 + PAD * 2))));
+  const os = Math.max(1, Math.min(OVERSAMPLE, MAX_CANVAS / (Math.max(w, h) * (1 + PAD * 2))));
   return (
     <OversampleContext.Provider value={os}>
     <View
