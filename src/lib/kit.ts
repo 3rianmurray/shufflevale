@@ -104,7 +104,56 @@ export function scatter(
   });
 }
 
-export const diceTotal = (page: DiceTool) => page.dice.reduce((sum, d) => sum + d.value, 0);
+type Spot = { x: number; y: number };
+
+/** How near its page's edge a loose die's middle can be, as a share of its size. */
+const DIE_EDGE = 0.6;
+/** How far apart two dice's middles are kept, side to side or up and down, as a share of their size (as on a table). */
+const DIE_APART = 64 / 60;
+
+/** A loose die kept on its page, clear of the edges. */
+export const onPage = (p: Spot, size: number, width: number, height: number): Spot => ({
+  x: Math.min(width - size * DIE_EDGE, Math.max(size * DIE_EDGE, p.x)),
+  y: Math.min(height - size * DIE_EDGE, Math.max(size * DIE_EDGE, p.y)),
+});
+
+/**
+ * The nearest place to `want` where a die lies on none of the `others`, or none if the page has no room. That's
+ * always level with where it's wanted, or up against another die or the page's edge, so only those are tried.
+ */
+export function clearSpot(want: Spot, others: Spot[], size: number, width: number, height: number): Spot | null {
+  const near = others.length ? size * DIE_APART : 0;
+  const start = onPage(want, size, width, height);
+  // (A hair's give, for places kept as shares of the page.)
+  const clear = (p: Spot) => others.every((o) => Math.abs(o.x - p.x) > near - 0.01 || Math.abs(o.y - p.y) > near - 0.01);
+  if (clear(start)) return start;
+  const edge = size * DIE_EDGE;
+  const within = (n: number, most: number) => n >= edge && n <= most - edge;
+  const xs = [start.x, ...others.flatMap((o) => [o.x - near, o.x + near])].filter((x) => within(x, width));
+  const ys = [start.y, ...others.flatMap((o) => [o.y - near, o.y + near])].filter((y) => within(y, height));
+  let best: Spot | null = null;
+  let least = Infinity;
+  for (const x of xs) {
+    for (const y of ys) {
+      const far = Math.hypot(x - start.x, y - start.y);
+      if (far < least && clear({ x, y })) [best, least] = [{ x, y }, far];
+    }
+  }
+  return best;
+}
+
+/** Each of `spots` in turn, moved only as far as it must to lie on none before it, nor on the `others`; none if they can't all fit. */
+export function settleDice(spots: Spot[], others: Spot[], size: number, width: number, height: number): Spot[] | null {
+  const placed: Spot[] = [];
+  for (const want of spots) {
+    const spot = clearSpot(want, [...others, ...placed], size, width, height);
+    if (!spot) return null;
+    placed.push(spot);
+  }
+  return placed;
+}
+
+export const diceTotal =(page: DiceTool) => page.dice.reduce((sum, d) => sum + d.value, 0);
 
 /**
  * Where `count` dice lie in an area `width` × `height`: each die's middle, and its size, as big as they can be

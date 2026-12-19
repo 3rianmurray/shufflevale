@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import type { GestureResponderEvent } from 'react-native';
 
 import * as haptics from '../../lib/haptics';
 import { newId } from '../../lib/id';
-import { addDie, diceGrid, diceTotal, KIT_DIE_SIDES, MAX_KIT_DICE, removeSelected, rollKit, rollTargets, scatter, toggleSelect } from '../../lib/kit';
+import { addDie, clearSpot, diceGrid, diceTotal, KIT_DIE_SIDES, MAX_KIT_DICE, onPage, removeSelected, rollKit, rollTargets, scatter, settleDice, toggleSelect } from '../../lib/kit';
 import { playSound } from '../../lib/sounds';
 import { Button } from '../Button';
-import { Dice3DContext, TablePieceView } from '../TablePieceView';
+import { Dice3DContext, ROLL_MS, TablePieceView } from '../TablePieceView';
 import { Text } from '../Text';
 import { DieMenu } from './DieMenu';
 import type { DieMenuState } from './DieMenu';
@@ -37,16 +37,39 @@ export function DicePage({ tool, change, set, onTouching }: ToolProps<'dice'>) {
   const margin = wide ? 56 : 24;
   const grid = diceGrid(tool.dice.length, area.width - margin * 2, area.height - margin * 2, wide ? 180 : 120);
   const size = grid.size;
-  /** Kept on the page, clear of its edges. */
-  const inside = (value: number, most: number) => Math.min(most - size * 0.6, Math.max(size * 0.6, value));
-  /** Where each die lies: where it was left, or its place in the grid. */
-  const at = tool.dice.map((d, i) => {
-    const spot = grid.at[i];
-    if (!spot) return { x: 0, y: 0 };
-    if (tool.grid || d.x === undefined || d.y === undefined) return { x: spot.x + margin, y: spot.y + margin };
-    return { x: inside(d.x * area.width, area.width), y: inside(d.y * area.height, area.height) };
-  });
+  /**
+   * Where each die lies: where it was left, or its place in the grid. Loose ones that would now overlap (they're
+   * drawn bigger once some are taken away) are moved apart; with no room for that, they're in the grid.
+   */
+  const at = useMemo(() => {
+    const inGrid = tool.dice.map((_, i) => ({ x: (grid.at[i]?.x ?? 0) + margin, y: (grid.at[i]?.y ?? 0) + margin }));
+    if (tool.grid || !size) return inGrid;
+    const left = tool.dice.map((d, i) =>
+      d.x === undefined || d.y === undefined ? inGrid[i] : onPage({ x: d.x * area.width, y: d.y * area.height }, size, area.width, area.height),
+    );
+    return settleDice(left, [], size, area.width, area.height) ?? inGrid;
+    // (The grid follows from the rest: the dice and the page's size.)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tool.dice, tool.grid, area.width, area.height, size, margin]);
   const share = (p: { x: number; y: number }) => ({ x: p.x / area.width, y: p.y / area.height });
+  /** The dice of `page`, loose, each left where it lies now (or where `spots` has it). */
+  const leftAt = (page: DiceTool, spots: Map<string, { x: number; y: number }>) =>
+    page.dice.map((d) => {
+      const i = tool.dice.findIndex((x) => x.id === d.id);
+      const spot = spots.get(d.id) ?? at[i];
+      return spot ? { ...d, ...share(spot) } : d;
+    });
+  /** Those being thrown: drawn over the rest till they've landed. */
+  const [airborne, setAirborne] = useState<string[]>([]);
+  const landing = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(landing.current), []);
+  /** A die nearer the bottom is drawn over one above it; those thrown over both, and one being dragged over all. */
+  const layerOf = (i: number) => {
+    const { id } = tool.dice[i];
+    const n = tool.dice.length;
+    const below = at.filter((p, j) => p.y < at[i].y || (p.y === at[i].y && j < i)).length;
+    return drag?.id === id ? n * 2 : below + (airborne.includes(id) ? n : 0);
+  };
 
   /** Rolls what's picked (or all), or just the die named, from the page as given. */
   const roll = (from: DiceTool = tool, only?: string) => {
@@ -60,8 +83,13 @@ export function DicePage({ tool, change, set, onTouching }: ToolProps<'dice'>) {
     const next = rollKit(from, Math.random, only);
     // Loose dice land somewhere new, clear of those not thrown; in a grid they roll where they are.
     const stay = at.filter((_, i) => !ids.has(tool.dice[i].id));
-    const lands = tool.grid ? null : scatter(thrown.length, stay, area.width, area.height, size);
-    const spots = new Map(thrown.map((d, i) => [d.id, lands?.[i]]));
+    // None lands on another: thrown again if they can't all fit, and at worst each rolls where it lies.
+    let lands: { x: number; y: number }[] | null = null;
+    for (let i = 0; i < 8 && !lands && !tool.grid; i++) lands = settleDice(scatter(thrown.length, stay, area.width, area.height, size), stay, size, area.width, area.height);
+    const spots = new Map(lands ? thrown.map((d, i) => [d.id, lands[i]] as const) : []);
+    setAirborne([...ids]);
+    clearTimeout(landing.current);
+    landing.current = setTimeout(() => setAirborne([]), ROLL_MS);
     setRolls((all) => ({
       ...all,
       ...Object.fromEntries(
@@ -75,13 +103,7 @@ export function DicePage({ tool, change, set, onTouching }: ToolProps<'dice'>) {
         }),
       ),
     }));
-    change({
-      ...next,
-      dice: next.dice.map((d) => {
-        const to = spots.get(d.id);
-        return to ? { ...d, ...share(to) } : d;
-      }),
-    });
+    change(tool.grid ? next : { ...next, dice: leftAt(next, spots) });
   };
 
   const add = (sides: number) => {
@@ -91,7 +113,7 @@ export function DicePage({ tool, change, set, onTouching }: ToolProps<'dice'>) {
     // Loose, it goes where there's room.
     if (tool.grid || !size) return change(next);
     const [spot] = scatter(1, at, area.width, area.height, size);
-    change({ ...next, dice: next.dice.map((d) => (d.id === id ? { ...d, ...share(spot) } : d)) });
+    change({ ...next, dice: leftAt(next, new Map([[id, clearSpot(spot, at, size, area.width, area.height) ?? spot]])) });
   };
 
   const toggleGrid = () => {
@@ -161,8 +183,10 @@ export function DicePage({ tool, change, set, onTouching }: ToolProps<'dice'>) {
         if (tool.grid) return;
         const { dx, dy } = moveBy(e);
         haptics.drop();
-        const spot = { x: inside(at[i].x + dx, area.width), y: inside(at[i].y + dy, area.height) };
-        change({ ...tool, dice: tool.dice.map((x) => (x.id === d.id ? { ...x, ...share(spot) } : x)) });
+        // Let go over another, it comes to rest beside it (with no room anywhere, back where it was).
+        const others = at.filter((_, j) => j !== i);
+        const spot = clearSpot({ x: at[i].x + dx, y: at[i].y + dy }, others, size, area.width, area.height) ?? at[i];
+        change({ ...tool, dice: leftAt(tool, new Map([[d.id, spot]])) });
       },
       onResponderTerminate: letGo,
     };
@@ -196,7 +220,7 @@ export function DicePage({ tool, change, set, onTouching }: ToolProps<'dice'>) {
                 piece={{ id: d.id, kind: 'die', sides: d.sides, value: d.value, angle: d.angle, color: d.color, faces: d.faces, faceColors: d.faceColors, x: at[i].x, y: at[i].y, scale: size / 60 }}
                 at={held ? { x: at[i].x + held.dx, y: at[i].y + held.dy } : undefined}
                 lifted={!!held}
-                layer={held ? 1 : 0}
+                layer={layerOf(i)}
                 rollKey={thrown?.key}
                 rollFrom={thrown && { dx: thrown.dx, dy: thrown.dy }}
                 selected={d.selected}
