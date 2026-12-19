@@ -2,22 +2,22 @@
 // reviewRules.ts for when). Apple decides whether it actually shows, and shows it at most 3 times a year. Builds
 // without the store review module (before 2.6.0) just never ask.
 
+import { requireOptionalNativeModule } from 'expo';
+
 import { asked, shouldAsk, withDayUsed } from './reviewRules';
 import { loadSettings, saveSettings } from './storage';
 
 type StoreReview = typeof import('expo-store-review');
 
-/** The store review module, or null in builds without it. Loaded lazily, so those builds still run. */
-let module: StoreReview | null | undefined;
+/**
+ * The store review module, or null in builds without it. Whether the build has it is asked first, and it's only loaded
+ * if so: a package that fails as it's loaded closes the app, even inside a try (the bundler reports it as fatal before
+ * the catch is reached).
+ */
 function storeReview(): StoreReview | null {
-  if (module !== undefined) return module;
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    module = require('expo-store-review') as StoreReview;
-  } catch {
-    module = null;
-  }
-  return module;
+  if (!requireOptionalNativeModule('ExpoStoreReview')) return null;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('expo-store-review') as StoreReview;
 }
 
 /** Notes today as a day the app was used (once a day, however often it opens). */
