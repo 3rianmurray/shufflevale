@@ -308,7 +308,7 @@ export function CardFocus(props: Props) {
   return (
     <Modal visible={mounted} transparent animationType="none" supportedOrientations={ALL_ORIENTATIONS} onRequestClose={onClose}>
       {/* The screen behind, darkened; tapping it closes this. */}
-      <Animated.View style={[StyleSheet.absoluteFill, spotlight ? styles.darker : styles.backdrop, { opacity: anim.shown }]}>
+      <Animated.View style={[StyleSheet.absoluteFill, spotlight ? styles.darker : card ? styles.backdrop : null, { opacity: anim.shown }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
       </Animated.View>
       {/* The thing itself, lit up as the rest goes dark (a tap on it, as on the dark, closes this). */}
