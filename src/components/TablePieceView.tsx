@@ -1,4 +1,4 @@
-import { Canvas, Circle, FilterMode, Group, Image as SkImage, matchFont, MipmapMode, Path, PathOp, Shadow, Skia, Text as SkText, useImage, vec } from '@shopify/react-native-skia';
+import { Canvas, Circle, FilterMode, Group, Image as SkImage, LinearGradient, matchFont, MipmapMode, Path, PathOp, Shadow, Skia, Text as SkText, useImage, vec } from '@shopify/react-native-skia';
 import type { SamplingOptions, SkFont, SkImage as SkiaImage, SkPath } from '@shopify/react-native-skia';
 import Reanimated, { Easing as ReEasing, interpolate, makeMutable, useAnimatedStyle, useDerivedValue, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
@@ -813,6 +813,20 @@ function SolidD6({
       {SIDE_VALUES.map((value, i) => (
         <SolidSide key={value} view={view} front={front} i={i} value={value} color={color} ink={ink} art={arts[value - 1]} px={px} size={size} />
       ))}
+      {/*
+        Its edges rounded off, as light would show it: a band just inside the outline, bright on the side the light
+        comes from (the top left), dark on the other, and clear between, so every corner reads as round alike.
+      */}
+      <Group clip={outline}>
+        <Path path={outline} style="stroke" strokeWidth={0.12 * px}>
+          <LinearGradient
+            start={vec(PAD * px, PAD * px)}
+            end={vec((1 + PAD) * px, (1 + PAD) * px)}
+            colors={['rgba(255,255,255,0.5)', 'rgba(255,255,255,0)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.38)']}
+            positions={[0, 0.35, 0.65, 1]}
+          />
+        </Path>
+      </Group>
       {rimmed ? <Path path={outline} color={colors.accent} style="stroke" strokeWidth={rim} /> : null}
     </>
   );
