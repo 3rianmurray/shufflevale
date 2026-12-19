@@ -83,23 +83,6 @@ type Pt = [number, number];
 const CUBE_FACE = { x: 0.02, y: 0.02, size: 0.8 };
 const CUBE_DEPTH = 0.14;
 const CUBE_ROUND = 0.1;
-/**
- * The radius that rounds a corner of a shape by the same visible amount (`reach` back along each edge) whatever its
- * angle: a fixed radius rounds a sharp corner a lot and a blunt one hardly at all, which left a cube's two blunt
- * corners looking sharp beside its other four.
- */
-function cornerRadius(prev: Pt, pt: Pt, next: Pt, reach: number): number {
-  'worklet';
-  const ax = prev[0] - pt[0];
-  const ay = prev[1] - pt[1];
-  const bx = next[0] - pt[0];
-  const by = next[1] - pt[1];
-  const la = Math.hypot(ax, ay);
-  const lb = Math.hypot(bx, by);
-  if (la < 1e-6 || lb < 1e-6) return reach;
-  const turn = Math.acos(Math.max(-1, Math.min(1, (ax * bx + ay * by) / (la * lb))));
-  return Math.min(reach, la / 2, lb / 2) * Math.tan(turn / 2);
-}
 const [FL, FT, FR, FB] = [CUBE_FACE.x, CUBE_FACE.y, CUBE_FACE.x + CUBE_FACE.size, CUBE_FACE.y + CUBE_FACE.size];
 const CUBE_TOP: Pt[] = [
   [FL, FT],
@@ -642,7 +625,7 @@ function Die({
     p.moveTo(...at([(last[0] + pts[0][0]) / 2, (last[1] + pts[0][1]) / 2]));
     pts.forEach((pt, i) => {
       const next = pts[(i + 1) % pts.length];
-      p.arcToTangent(...at(pt), ...at(next), cornerRadius(pts[(i + pts.length - 1) % pts.length], pt, next, r) * px);
+      p.arcToTangent(...at(pt), ...at(next), r * px);
     });
     p.close();
     return p.build();
@@ -799,7 +782,7 @@ function SolidD6({
     p.moveTo(((last[0] + pts[0][0]) / 2 + PAD) * px, ((last[1] + pts[0][1]) / 2 + PAD) * px);
     pts.forEach((pt, i) => {
       const next = pts[(i + 1) % pts.length];
-      p.arcToTangent((pt[0] + PAD) * px, (pt[1] + PAD) * px, (next[0] + PAD) * px, (next[1] + PAD) * px, cornerRadius(pts[(i + pts.length - 1) % pts.length], pt, next, CUBE_ROUND) * px);
+      p.arcToTangent((pt[0] + PAD) * px, (pt[1] + PAD) * px, (next[0] + PAD) * px, (next[1] + PAD) * px, CUBE_ROUND * px);
     });
     p.close();
     return p.build();
@@ -1097,7 +1080,7 @@ function roundedPath(art: ReturnType<typeof artFrame>, pts: Pt[], r: number) {
   const p = Skia.PathBuilder.Make();
   const last = pts[pts.length - 1];
   p.moveTo(...art.at([(last[0] + pts[0][0]) / 2, (last[1] + pts[0][1]) / 2]));
-  pts.forEach((pt, i) => p.arcToTangent(...art.at(pt), ...art.at(pts[(i + 1) % pts.length]), art.len(cornerRadius(pts[(i + pts.length - 1) % pts.length], pt, pts[(i + 1) % pts.length], r))));
+  pts.forEach((pt, i) => p.arcToTangent(...art.at(pt), ...art.at(pts[(i + 1) % pts.length]), art.len(r)));
   p.close();
   return p.build();
 }
