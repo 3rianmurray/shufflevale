@@ -220,6 +220,8 @@ export function DicePage({ tool, change, set, onTouching }: ToolProps<'dice'>) {
                 piece={{ id: d.id, kind: 'die', sides: d.sides, value: d.value, angle: d.angle, color: d.color, faces: d.faces, faceColors: d.faceColors, x: at[i].x, y: at[i].y, scale: size / 60 }}
                 at={held ? { x: at[i].x + held.dx, y: at[i].y + held.dy } : undefined}
                 lifted={!!held}
+                // (Never zoomed in on, and bigger than on a table: enough to be sharp as they bounce.)
+                oversample={2}
                 layer={layerOf(i)}
                 rollKey={thrown?.key}
                 rollFrom={thrown && { dx: thrown.dx, dy: thrown.dy }}
