@@ -358,8 +358,11 @@ export const TablePieceView = memo(function TablePieceView({
   layer,
   flash,
   oversample = OVERSAMPLE,
+  standeeBase = false,
 }: {
   piece: TablePiece;
+  /** A token drawn as a standee's base only, in 3D as its table draws it, with no figure (see StandeeModal). */
+  standeeBase?: boolean;
   /** How many times bigger than it lies it's drawn, at most (see OVERSAMPLE): less where nothing's zoomed in on. */
   oversample?: number;
   /** Where it lies among the pieces drawn with it (higher over lower), its view kept in its place among theirs. */
@@ -412,7 +415,7 @@ export const TablePieceView = memo(function TablePieceView({
       ) : piece.kind === 'spinner' ? (
         <Spinner piece={piece} color={color} rollKey={rollKey} size={w} selected={selected} />
       ) : piece.kind === 'token' ? (
-        <Token piece={piece} color={color} size={w} selected={selected} k={laidOut} />
+        <Token piece={piece} color={color} size={w} selected={selected} k={laidOut} baseOnly={standeeBase} />
       ) : piece.kind === 'timer' ? (
         <Timer piece={piece} color={color} size={w} selected={selected} k={laidOut} />
       ) : piece.kind === 'zone' || piece.kind === 'spot' ? (
@@ -1536,10 +1539,11 @@ const PIECE_SIDE_STEPS = 10;
  * A token: a raised disc (or rounded square) with the player's own picture on top, or plain in its color. One
  * standing for several shows how many.
  */
-function Token(props: { piece: TablePiece; color: string; size: number; selected: boolean; k: number }) {
-  // Standing up: the token, plain, as its base, and its picture standing on it.
+function Token({ baseOnly, ...props }: { piece: TablePiece; color: string; size: number; selected: boolean; k: number; baseOnly?: boolean }) {
+  // Standing up: the token, plain, as its base, and its picture standing on it. (`baseOnly`: just the base, as a
+  // standee's is drawn, its figure shown some other way: see StandeeModal.)
   const { piece } = props;
-  const standing = !!piece.standing && !!piece.image;
+  const standing = (!!piece.standing && !!piece.image) || !!baseOnly;
   // (A standee's base: just its top, flat; its side's drawn as it's seen, below: see StandeeBase.)
   const base = standing ? { ...props, piece: { ...piece, image: undefined, thickness: 0 } } : props;
   const shape = tokenShapeOf(piece);
@@ -1551,7 +1555,7 @@ function Token(props: { piece: TablePiece; color: string; size: number; selected
       <StandeeBase shape={shape} color={props.color} size={props.size} thickness={thicknessOf(piece)} angle={piece.angle ?? 0} look={look}>
         {drawn}
       </StandeeBase>
-      <Standee image={piece.image!} size={props.size} angle={piece.angle ?? 0} figure={piece.figure} look={look} />
+      {baseOnly || !piece.image ? null : <Standee image={piece.image} size={props.size} angle={piece.angle ?? 0} figure={piece.figure} look={look} />}
     </>
   );
 }

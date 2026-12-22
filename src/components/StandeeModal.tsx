@@ -13,7 +13,7 @@ import { cutOut } from '../lib/subjectLift';
 import { colors } from '../theme';
 import { Slider } from './ArtStraightenModal';
 import { Button } from './Button';
-import { TablePieceView } from './TablePieceView';
+import { StandeeLookContext, TablePieceView } from './TablePieceView';
 import { Text } from './Text';
 
 /** A standee to set up: its picture (and what it was cut out of, if it was), its base, and how it stands now. */
@@ -202,8 +202,11 @@ export function StandeeModal({
           {/* (Touches land on this, the whole space; nothing inside takes them.) */}
           <View style={StyleSheet.absoluteFill} {...responder.panHandlers}>
             {base && S > 0 ? (
-              <View style={[StyleSheet.absoluteFill, { transform: [{ translateY: mid.y - (area?.h ?? 0) / 2 }, { scaleY: look.base }, { translateY: (area?.h ?? 0) / 2 - mid.y }] }]} pointerEvents="none">
-                <TablePieceView piece={base} />
+              // (Its base in 3D, tilted as the table's standees are: its top squashed, its side showing below.)
+              <View style={StyleSheet.absoluteFill} pointerEvents="none">
+                <StandeeLookContext.Provider value={look}>
+                  <TablePieceView piece={base} standeeBase />
+                </StandeeLookContext.Provider>
               </View>
             ) : null}
             {picture && S > 0 ? (
