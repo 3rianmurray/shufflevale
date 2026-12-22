@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '../components/AppIcon';
@@ -16,6 +16,8 @@ import { colors } from '../theme';
 
 /** Back to wherever the app was (or the home screen, if it was opened with the file). */
 const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
+/** How long this sheet takes to close, before anything's put up over what's under it. */
+const SHEET_CLOSE_MS = 600;
 
 /** A choice's button words. */
 const DECK_WORDS: Record<DeckChoice, string> = { update: 'Update existing', use: 'Use existing', keep: 'Keep both' };
@@ -81,14 +83,18 @@ export default function OpenFileScreen() {
     // Shown before the pictures are saved (which holds everything up for a big file).
     setAdding(true);
     setTimeout(() => {
+      // What was added is said once this sheet has closed: an alert put up as it closes left the app stuck.
+      let said: [string, string | undefined] | null = null;
       try {
-        addFile(found, plan, choices);
+        addFile(found, plan, choices, (title, message) => (said = [title, message]));
       } catch (e) {
         setAdding(false);
         setError(e instanceof DeckFileError ? e.message : 'Something went wrong reading it.');
         return;
       }
       leave();
+      const told = said as [string, string | undefined] | null;
+      if (told) setTimeout(() => Alert.alert(told[0], told[1]), SHEET_CLOSE_MS);
     }, 80);
   };
 
