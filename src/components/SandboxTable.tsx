@@ -109,6 +109,7 @@ import {
   TRACK_MAX,
   pieceSizeOf,
   resizeZone,
+  spotAngle,
   spotAt,
   zoneAt,
   zoneGripAt,
@@ -2720,14 +2721,15 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     // With snapping on, its middle on the nearest grid crossing.
     const free = { x: w.x, y: w.y, angle: p.tableAngle };
     let at = L.gridOn && !onto ? snapToGrid(free, L.gridStep) : free;
-    // Dropped in a card spot: onto what's in it already (facing the same way), or settled in its middle, upright.
+    // Dropped in a card spot: onto what's in it already (facing the same way), or settled in its middle, turned as
+    // the spot is (upright, mostly).
     const spot = onto ? null : spotAt(L.table, w.x, w.y);
     if (spot) {
       const there = takeAll(L.table, sources).stacks.find(
         (s) => s.id !== (whole?.kind === 'stack' ? whole.stackId : '') && Math.hypot(s.x - spot.x, s.y - spot.y) < 1 && !s.cards.some((c) => c.solo),
       );
       if (there && !cards.some((c) => c.solo)) onto = there;
-      else at = { x: spot.x, y: spot.y, angle: 0 };
+      else at = { x: spot.x, y: spot.y, angle: spotAngle(spot) };
     } else if (!onto) {
       // Dropped in a zone that lines up cards: in its free place nearest the finger, upright (every place taken,
       // onto the stack in the nearest, if it faces the same way).
