@@ -214,9 +214,10 @@ export function useFileImport() {
   /**
    * Adds one file (opening one is free; its new cards need room in the free version, as any new cards do). With a
    * plan (see `planFile`), decks and tables here already are used, updated or replaced as chosen; with anything
-   * updated or replaced, Undo is offered for a moment (see undoBar).
+   * updated or replaced, Undo is offered for a moment (see undoBar); otherwise what was added is said, through `tell`
+   * (an alert now, unless the caller shows it later: one put up as a sheet closes can leave the screen stuck).
    */
-  const addFile = (found: UnpackedFile, plan?: FilePlan, choices?: FileChoices) => {
+  const addFile = (found: UnpackedFile, plan?: FilePlan, choices?: FileChoices, tell: (title: string, message?: string) => void = (title, message) => Alert.alert(title, message)) => {
     if (!fits(found, plan, choices)) {
       throw new DeckFileError(`It has ${count(cardsIn(found, plan, choices), 'card')}, more than the free version has room for. Shufflevale Pro removes the limit.`);
     }
@@ -294,7 +295,7 @@ export function useFileImport() {
       addedTables.length === 1 ? `the table “${tableNames.added[0]}”` : addedTables.length ? count(addedTables.length, 'table') : '',
       kits.added.length === 1 ? `the kit “${kits.added[0].name}”` : kits.added.length ? count(kits.added.length, 'kit') : '',
     ]);
-    Alert.alert(
+    tell(
       summary ? `Added ${summary}` : 'Nothing new to add',
       groupName && added.length ? `Its decks are in the group “${groupName}”, at the top of your decks.` : added.length ? 'New decks are at the top of your decks.' : undefined,
     );
