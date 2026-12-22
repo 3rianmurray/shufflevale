@@ -537,9 +537,9 @@ function MovingBox({ style, x, y, w = 0, h = 0, lag, standee, spin = '0deg', gro
     const turn = Math.atan2(b.value, a.value);
     return {
       transform: [{ translateX: px.value - w / 2 }, { translateY: py.value - h / 2 }, { rotate: spin }, { scale: grow }],
-      // (A handful carried, over everything else.)
+      // (A handful carried, over everything else, the one under the finger on top and each further back under it.)
       ...(lag !== undefined
-        ? { zIndex: STANDEE_LAYER * 2 + lag }
+        ? { zIndex: STANDEE_LAYER * 3 - lag }
         : standee
           ? { zIndex: STANDEE_LAYER + Math.round(px.value * Math.sin(turn) + py.value * Math.cos(turn)) }
           : {}),
