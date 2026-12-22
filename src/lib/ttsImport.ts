@@ -3,11 +3,13 @@
 // shows it before it's added). The pictures are kept in a folder of their own in the cache till it's `done`.
 import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import type { ImageRef } from 'expo-image-manipulator';
 
 import { DeckFileError, PICTURE_HEAD, pixelsOf, unpackBuilt } from './deckFile';
 import type { FilePicture } from './deckFile';
 import type { OpenedFile } from './deckExport';
 import { newId } from './id';
+import { hasTransparency } from './images';
 import { cellRect, isTtsSave, MAX_TTS_PICTURES, pictureKey, ttsFile, ttsNotes, ttsPictures } from './tts';
 import type { TtsPicture } from './tts';
 
@@ -75,6 +77,23 @@ export async function readTtsFile(text: string, progress?: (p: TtsProgress) => v
       // Only taking a little room till the cache is cleared.
     }
   };
+  /**
+   * A picture made, saved with the rest of the table's: as a PNG if it has see-through parts (a die-cut card, a
+   * token cut to its shape), so it's drawn with nothing behind it; otherwise as a JPEG, as the app keeps pictures.
+   */
+  const keep = async (ref: ImageRef, png: boolean, prefix: string): Promise<FilePicture> => {
+    if (png) {
+      const out = await ref.saveAsync({ format: SaveFormat.PNG });
+      const kept = new File(folder, `${prefix}${newId()}.png`);
+      new File(out.uri).move(kept);
+      if (await hasTransparency(kept.uri)) return pictureAt(kept.uri, 'png');
+      kept.delete();
+    }
+    const out = await ref.saveAsync({ format: SaveFormat.JPEG, compress: 0.88 });
+    const kept = new File(folder, `${prefix}${newId()}.jpg`);
+    new File(out.uri).move(kept);
+    return pictureAt(kept.uri, 'jpg');
+  };
   try {
     // Each link's picture, downloaded once (a few at a time); one that can't be had is left out.
     const got = new Map<string, Got>();
@@ -123,13 +142,11 @@ export async function readTtsFile(text: string, progress?: (p: TtsProgress) => v
         for (const c of mine) {
           const rect = cellRect(c, opened.width, opened.height);
           const ref = await ImageManipulator.manipulate(opened).crop(rect).renderAsync();
-          const out = await ref.saveAsync({ format: SaveFormat.JPEG, compress: 0.85 });
-          ref.release();
-          const file = new File(out.uri);
-          // Kept with the rest of the table's, so they all go together.
-          const kept = new File(folder, `c${newId()}.jpg`);
-          file.move(kept);
-          pictures.set(pictureKey(c), pictureAt(kept.uri, 'jpg'));
+          try {
+            pictures.set(pictureKey(c), await keep(ref, sheet.ext === 'png', 'c'));
+          } finally {
+            ref.release();
+          }
           progress?.({ step: 'Cutting cards', done: ++cut, of: cells.length });
         }
       } finally {
@@ -140,17 +157,19 @@ export async function readTtsFile(text: string, progress?: (p: TtsProgress) => v
       if ('cell' in p) continue;
       const pic = got.get(p.url);
       if (!pic) continue;
-      if (Math.max(pic.w, pic.h) <= PICTURE_SIDE) {
-        pictures.set(pictureKey(p), pictureAt(pic.file.uri, pic.ext));
+      const small = Math.max(pic.w, pic.h) <= PICTURE_SIDE;
+      // A JPEG small enough is kept as it came; a PNG is looked at for see-through parts (see `keep`).
+      if (small && pic.ext === 'jpg') {
+        pictures.set(pictureKey(p), pictureAt(pic.file.uri, 'jpg'));
         continue;
       }
       const big = pic.w >= pic.h;
-      const ref = await ImageManipulator.manipulate(pic.file.uri, big ? { maxWidth: PICTURE_SIDE } : { maxHeight: PICTURE_SIDE }).renderAsync();
-      const out = await ref.saveAsync(pic.ext === 'png' ? { format: SaveFormat.PNG } : { format: SaveFormat.JPEG, compress: 0.9 });
-      ref.release();
-      const kept = new File(folder, `w${newId()}.${pic.ext}`);
-      new File(out.uri).move(kept);
-      pictures.set(pictureKey(p), pictureAt(kept.uri, pic.ext));
+      const ref = await ImageManipulator.manipulate(pic.file.uri, small ? undefined : big ? { maxWidth: PICTURE_SIDE } : { maxHeight: PICTURE_SIDE }).renderAsync();
+      try {
+        pictures.set(pictureKey(p), await keep(ref, pic.ext === 'png', 'w'));
+      } finally {
+        ref.release();
+      }
     }
 
     // The table worked out with the sizes of what came, then read back as any file is.
