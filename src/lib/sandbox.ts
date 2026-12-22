@@ -120,6 +120,10 @@ export interface TablePiece {
   thickness?: number;
   /** A token whose picture stands up on it, as a cardboard figure on its base does, facing whoever's looking. */
   standing?: boolean;
+  /** A standing token's figure: how it's set on its base (see standeeFrame). */
+  figure?: StandeeFigure;
+  /** A standee's picture as it was before it was cut out of its background, to put back (not kept in files). */
+  uncut?: string;
   /** A running timer: when it runs out (ms since 1970). A paused one: how many seconds it had left. */
   endsAt?: number;
   left?: number;
@@ -1094,9 +1098,10 @@ export function inDrawOrder(pieces: TablePiece[]): TablePiece[] {
 /**
  * The topmost piece (not a zone: see zoneAt) under a table point, if any, and which part of it the point is on.
  * A small piece can be caught a little way off it too (`reach`: at least this far from its middle each way, in
- * table units), so it's easy to get a finger on; but only when nothing's right under the point.
+ * table units), so it's easy to get a finger on; but only when nothing's right under the point. A standee is caught
+ * by its figure too, which stands up as the table's seen (turned `turn` degrees: see onStandee).
  */
-export function pieceAt(t: SandboxTable, x: number, y: number, reach = 0): { piece: TablePiece; part: PiecePart } | null {
+export function pieceAt(t: SandboxTable, x: number, y: number, reach = 0, turn = 0): { piece: TablePiece; part: PiecePart } | null {
   // Custom art lies among the cards, under every other piece: looked for last.
   // (The rest in the order they're drawn: see inDrawOrder.)
   const all = inDrawOrder((t.pieces ?? []).filter((p) => !onCloth(p)));
@@ -1106,6 +1111,7 @@ export function pieceAt(t: SandboxTable, x: number, y: number, reach = 0): { pie
       const p = pieces[i];
       const { w, h } = pieceSizeOf(p);
       const { x: dx, y: dy } = inPiece(p, x, y);
+      if (onStandee(p, x, y, turn)) return { piece: p, part: 'body' as PiecePart };
       if (Math.abs(dx) > Math.max(w / 2, grow) || Math.abs(dy) > Math.max(h / 2, grow)) continue;
       const button = COUNTER_BUTTON * (p.scale ?? 1);
       const part: PiecePart = p.kind !== 'counter' ? 'body' : dx < -w / 2 + button ? 'minus' : dx > w / 2 - button ? 'plus' : 'body';
@@ -1115,6 +1121,57 @@ export function pieceAt(t: SandboxTable, x: number, y: number, reach = 0): { pie
   };
   // Right on one first; then (art aside: it's big) small ones near.
   return find(0) ?? (reach > 0 ? find(reach) : null);
+}
+
+// ---- Standees: a token's picture standing up on it ----
+
+/**
+ * How a standee's figure is set on its base, in shares of the base's width, as it's seen (the figure always faces
+ * whoever's looking): its height (none: as tall as fits STANDEE_BOX), where its feet are from the base's middle
+ * (none: STANDEE_FEET down the middle), and its picture's width over its height (none: unknown, STANDEE_RATIO).
+ */
+export interface StandeeFigure {
+  h?: number;
+  x?: number;
+  y?: number;
+  ratio?: number;
+}
+/** The room a figure's fitted into to start with (shares of its base), and where its feet are, down from the middle. */
+export const STANDEE_BOX = { w: 1.6, h: 2.1 };
+export const STANDEE_FEET = 0.12;
+/** A figure's picture's shape, when it isn't known. */
+const STANDEE_RATIO = STANDEE_BOX.w / STANDEE_BOX.h;
+/** The smallest and biggest a figure can be (its height, against its base). */
+export const STANDEE_MIN_H = 0.5;
+export const STANDEE_MAX_H = 5;
+
+/**
+ * Where a standee's figure is, against its base (shares of the base's width, from its middle, as seen: x right, y
+ * down): its feet, and the box it's drawn in. `ratio` is its picture's own shape, if known (it's drawn as it is).
+ */
+export function standeeFrame(figure: StandeeFigure | undefined, ratio = figure?.ratio ?? STANDEE_RATIO) {
+  const r = ratio > 0 && Number.isFinite(ratio) ? ratio : STANDEE_RATIO;
+  const h = figure?.h ?? Math.min(STANDEE_BOX.h, STANDEE_BOX.w / r);
+  const w = h * r;
+  const feet = { x: figure?.x ?? 0, y: figure?.y ?? STANDEE_FEET };
+  return { feet, w, h, left: feet.x - w / 2, top: feet.y - h };
+}
+
+/**
+ * Whether a table point is on a standing token's figure, with the table seen turned `turn` degrees (the figure
+ * stands upright on screen, whichever way the table and the token are turned).
+ */
+export function onStandee(p: TablePiece, x: number, y: number, turn = 0): boolean {
+  if (p.kind !== 'token' || !p.standing || !p.image) return false;
+  const size = pieceSizeOf(p).w;
+  const r = (turn * Math.PI) / 180;
+  const dx = x - p.x;
+  const dy = y - p.y;
+  // As seen on screen, in shares of the base.
+  const sx = (dx * Math.cos(r) - dy * Math.sin(r)) / size;
+  const sy = (dx * Math.sin(r) + dy * Math.cos(r)) / size;
+  const f = standeeFrame(p.figure);
+  return sx >= f.left && sx <= f.left + f.w && sy >= f.top && sy <= f.feet.y;
 }
 
 /** A new piece at a table point: a counter at 0, or a d6 showing a 6 (or a die of `sides`, showing its highest). */

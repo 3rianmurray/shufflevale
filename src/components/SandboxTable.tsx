@@ -203,6 +203,8 @@ import { AlignIcon } from './AlignIcon';
 import { inTileRows } from '../lib/tileRows';
 import { buildRows } from '../lib/groups';
 import { CropModal } from './CropModal';
+import { StandeeModal } from './StandeeModal';
+import type { StandeeEdit, StandeeResult } from './StandeeModal';
 import { SpriteSheetModal } from './SpriteSheetModal';
 import { FaceSlots } from './FaceSlots';
 import type { SheetAction, SheetTile } from './ActionSheet';
@@ -451,7 +453,7 @@ type PictureSource = 'photos' | 'files' | 'camera';
  * a die's or coin's (from 0).
  */
 type PictureTarget =
-  | { kind: 'token' | 'art'; id?: string }
+  | { kind: 'token' | 'art' | 'standee'; id?: string }
   | { kind: 'face'; id: string; face: number }
   /** A sprite sheet of a die's (or coin's) faces, cut up into them in turn (see SpriteSheetModal). */
   | { kind: 'faceSheet'; id: string };
@@ -655,6 +657,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const [faceSheet, setFaceSheet] = useState<{ uri: string; id: string } | null>(null);
   /** A picture chosen for a token (a new one, or the one with `id`), being cropped to its shape (see TOKEN_SHAPES). */
   const [tokenCrop, setTokenCrop] = useState<{ uri: string; id?: string } | null>(null);
+  /** A standee being made (no id) or changed (see StandeeModal). */
+  const [standeeEdit, setStandeeEdit] = useState<(StandeeEdit & { id?: string }) | null>(null);
   /** Custom art's picture being straightened: the picture, and the art it's for (none: new art). */
   const [straightening, setStraightening] = useState<{ uri: string; id?: string; fresh: boolean } | null>(null);
   /** The shape a token's being cropped to (the last chosen, for the next new one). */
@@ -1434,7 +1438,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const faced = target.kind === 'face' ? table?.pieces?.find((p) => p.id === target.id) : undefined;
     const standard = target.kind === 'face' && faced?.faces?.[target.face] ? () => setFaceArt(target.id, target.face, null) : null;
     const faceName = target.kind !== 'face' ? '' : faced?.kind === 'coin' ? (target.face ? 'Tails' : 'Heads') : `Face ${target.face + 1}`;
-    const title = faceName || (target.kind === 'faceSheet' ? 'Sprite sheet' : target.id ? 'Change the picture' : target.kind === 'art' ? 'Custom art' : 'Token picture');
+    const title =
+      faceName ||
+      (target.kind === 'faceSheet' ? 'Sprite sheet' : target.id ? 'Change the picture' : target.kind === 'art' ? 'Custom art' : target.kind === 'standee' ? 'Standee' : 'Token picture');
     if (Platform.OS === 'ios') {
       const options = ['Photos', 'Files', 'Take a photo', ...(standard ? ['Use the standard face'] : []), 'Cancel'];
       ActionSheetIOS.showActionSheetWithOptions({ title, options, cancelButtonIndex: options.length - 1 }, (i) => {
@@ -1503,6 +1509,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       if (target.kind === 'face') return setFaceCrop({ uri, id: target.id, face: target.face });
       // A sheet of faces: cut up into them (its grid found for a start).
       if (target.kind === 'faceSheet') return setFaceSheet({ uri, id: target.id });
+      // A standee's: set on its base, cut out to begin with (see StandeeModal).
+      if (target.kind === 'standee') {
+        const token = target.id ? now.table.pieces?.find((p) => p.id === target.id) : undefined;
+        return setStandeeEdit({ id: token?.id, uri, base: token ?? newPiece('token', 'standee', { x: 0, y: 0 }), figure: token?.figure, fresh: true });
+      }
       // A token's: cropped to a shape, chosen as it's cropped (a token's own to start with, or the last chosen).
       if (forToken) {
         const token = target.id ? now.table.pieces?.find((p) => p.id === target.id) : undefined;
@@ -1632,6 +1643,31 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     } catch (e) {
       Alert.alert('Couldn’t cut it out', e instanceof Error ? e.message : String(e));
     }
+  };
+  /** A token with a picture, set up as a standee: its picture as it stands on it, to move, size and cut out. */
+  const openStandee = (id: string) => {
+    const token = latest.get().table?.pieces?.find((p) => p.id === id && p.kind === 'token');
+    if (!token?.image) return;
+    setStandeeEdit({ id, uri: imageUri(token.image), original: token.uncut ? imageUri(token.uncut) : undefined, base: token, figure: token.figure });
+  };
+  /** A standee as set up: a new token, or the token it was (stood up, if it wasn't). */
+  const finishStandee = async (edit: StandeeEdit & { id?: string }, done: StandeeResult) => {
+    const piece = edit.id ? latest.get().table?.pieces?.find((p) => p.id === edit.id) : undefined;
+    // Pictures it had already are kept as they are; any other's saved (no bigger than art's).
+    const keep = async (uri?: string) => {
+      if (!uri) return undefined;
+      if (piece?.image && uri === imageUri(piece.image)) return piece.image;
+      if (piece?.uncut && uri === imageUri(piece.uncut)) return piece.uncut;
+      return importImage(TOKEN_PICTURES, (await artPicture(uri)).uri);
+    };
+    const image = await keep(done.uri);
+    const uncut = await keep(done.original);
+    const fresh = latest.get();
+    if (!fresh.table || !image) return;
+    const look: Partial<TablePiece> = { image, uncut, standing: true, figure: done.figure };
+    if (piece) fresh.commit(setPiece(fresh.table, piece.id, look));
+    else fresh.addPieceToTable('token', undefined, undefined, look);
+    haptics.drop();
   };
   /** Custom art that was cut out, as it was before: its picture, its size, and its middle where it was (one undo cuts it out again). */
   const restoreArt = (id: string) => {
@@ -2806,9 +2842,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         const through = (p: TablePiece) => p.kind === 'text' && !!p.locked && !inLiveGroup(L.table!, p);
         const seen = L.table;
         const solid = seen ? { ...seen, pieces: seen.pieces?.filter((p) => !through(p)) } : null;
-        const exactly = solid ? pieceAt(solid, w.x, w.y) : null;
+        // (A standee's caught by its figure too, which stands up as the table's seen.)
+        const turn = cameraAngle(readCamera());
+        const exactly = solid ? pieceAt(solid, w.x, w.y, 0, turn) : null;
         const onPiece =
-          exactly ?? (solid && !stackAt(solid, w.x, w.y, L.size) ? pieceAt(solid, w.x, w.y, FINGER_REACH / cameraZoom(readCamera())) : null);
+          exactly ?? (solid && !stackAt(solid, w.x, w.y, L.size) ? pieceAt(solid, w.x, w.y, FINGER_REACH / cameraZoom(readCamera()), turn) : null);
         const top = seen ? pieceAt(seen, w.x, w.y)?.piece : undefined;
         const lockedText = top && through(top) ? top : null;
         // Custom art lies among the cards: a card over it is what's touched; so is a zone or card spot over it (one
@@ -4614,12 +4652,16 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           return focus(piece.label || 'Marker', [tile('Words', 'character.cursor.ibeam', 'edit', named('Marker', piece.label ?? '')), colorTile, scaleTile], [takeOffRow]);
         case 'meeple':
           return focus(pieceName(piece), [tile('Shape', 'square.on.circle', 'category', next({ kind: 'pieceShape', id })), colorTile, scaleTile], [takeOffRow]);
-        case 'token':
+        case 'token': {
+          // A standee's picture stands on it: set up (moved, sized, cut out) in one place, as it's stood up.
+          const standee = !!piece.standing && !!piece.image;
+          const setUp = () => setTimeout(() => openStandee(id), 350);
           return focus(
-            'Token',
+            standee ? 'Standee' : 'Token',
             [
+              ...(standee ? [tile('Figure', 'figure.stand', 'accessibility_new', setUp)] : []),
               // The system's menu, once this has gone (see choosePicture).
-              tile('Picture', 'photo', 'image', () => setTimeout(() => choosePicture({ kind: 'token', id }), 450)),
+              tile('Picture', 'photo', 'image', () => setTimeout(() => choosePicture({ kind: standee ? 'standee' : 'token', id }), 450)),
               tile('Shape', 'square.on.circle', 'category', next({ kind: 'tokenShape', id })),
               tile('Thickness', 'square.stack.3d.up', 'layers', next({ kind: 'tokenThickness', id })),
               colorTile,
@@ -4628,13 +4670,27 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             [
               ...(piece.image
                 ? [
-                    { kind: 'toggle' as const, label: 'Stand up', value: !!piece.standing, onChange: (on: boolean) => commit(setPiece(table, id, { standing: on || undefined })) },
-                    { kind: 'action' as const, label: 'Take the picture off', onPress: () => commit(setPiece(table, id, { image: undefined })) },
+                    {
+                      kind: 'toggle' as const,
+                      label: 'Stand up',
+                      value: standee,
+                      onChange: (on: boolean) => {
+                        if (!on) return commit(setPiece(table, id, { standing: undefined }));
+                        setMenu(null);
+                        setUp();
+                      },
+                    },
+                    {
+                      kind: 'action' as const,
+                      label: 'Take the picture off',
+                      onPress: () => commit(setPiece(table, id, { image: undefined, uncut: undefined, standing: undefined })),
+                    },
                   ]
                 : []),
               takeOffRow,
             ],
           );
+        }
         case 'timer':
           return focus(
             `Timer · ${timerText(piece.value)}`,
@@ -5251,14 +5307,24 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         ),
         // A token of the player's own: a picture, cropped to a shape (chosen as it's cropped).
         // (Part of Pro: tagged, and opening Pro, until it's unlocked.)
-        wideTile: {
-          label: 'Custom token',
-          icon: { ios: 'square.on.circle', android: 'category', web: 'category' } as SheetTile['icon'],
-          drawn: 'shapes' as const,
-          opensModal: pro,
-          pro: !pro,
-          onPress: () => (pro ? choosePicture({ kind: 'token' }) : setTimeout(openPro, 250)),
-        },
+        // Or a standee: a picture standing on a token, set up as it's made (see StandeeModal).
+        wideTile: [
+          {
+            label: 'Custom token',
+            icon: { ios: 'square.on.circle', android: 'category', web: 'category' } as SheetTile['icon'],
+            drawn: 'shapes' as const,
+            opensModal: pro,
+            pro: !pro,
+            onPress: () => (pro ? choosePicture({ kind: 'token' }) : setTimeout(openPro, 250)),
+          },
+          {
+            label: 'Standee',
+            icon: { ios: 'figure.stand', android: 'accessibility_new', web: 'accessibility_new' } as SheetTile['icon'],
+            opensModal: pro,
+            pro: !pro,
+            onPress: () => (pro ? choosePicture({ kind: 'standee' }) : setTimeout(openPro, 250)),
+          },
+        ],
         actions: [],
       };
     }
@@ -6435,6 +6501,17 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           })().catch((e: unknown) => Alert.alert('Couldn’t use that picture', e instanceof Error ? e.message : String(e)));
         }}
         onCancel={() => setTokenCrop(null)}
+      />
+      {/* A standee: its picture set on its base, sized and cut out. (Cutting out is Pro's, but on the Playground.) */}
+      <StandeeModal
+        edit={standeeEdit}
+        canCut={canCutOut() && (pro || playgroundHere)}
+        onDone={(done) => {
+          const edit = standeeEdit;
+          setStandeeEdit(null);
+          if (edit) finishStandee(edit, done).catch((e: unknown) => Alert.alert('Couldn’t use that picture', e instanceof Error ? e.message : String(e)));
+        }}
+        onCancel={() => setStandeeEdit(null)}
       />
       {/* The table's menu, and choosing a deck to add. */}
       <ActionSheet

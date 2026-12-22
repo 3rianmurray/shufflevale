@@ -7,8 +7,9 @@ import type { Mat, SideSlot, Tumble } from '../lib/cube3d';
 import { drawPoly, polyModel, restingPolyTurn } from '../lib/polyhedra';
 import type { FaceLabel, PolyModel, PolySlot } from '../lib/polyhedra';
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { Animated, Easing, Platform, StyleSheet, Text, View } from 'react-native';
+import type { StyleProp, ViewStyle } from 'react-native';
 
 import { Image } from 'expo-image';
 
@@ -32,11 +33,13 @@ import {
   scoreColumns,
   scoreNames,
   scoreText,
+  STANDEE_FEET,
+  standeeFrame,
   TEXT_SIZE,
   timerText,
 } from '../lib/sandbox';
 import { imageUri, isSeeThrough } from '../lib/storage';
-import type { TablePiece } from '../lib/sandbox';
+import type { StandeeFigure, TablePiece } from '../lib/sandbox';
 import { thicknessOf, tokenOutline, tokenShapeOf } from '../lib/tokenShapes';
 import type { TokenShape } from '../lib/tokenShapes';
 import { colors } from '../theme';
@@ -385,16 +388,17 @@ export const TablePieceView = memo(function TablePieceView({
   // Drawn bigger to stay sharp zoomed in, within what the phone can draw (see OVERSAMPLE).
   const inSolid = useContext(Dice3DContext) && piece.kind === 'die' && isSolid(piece.sides ?? 6);
   const os = Math.max(1, Math.min(oversample, inSolid ? SOLID_MAX_CANVAS / (w * (1 + SOLID_PAD * 2)) : MAX_CANVAS / (Math.max(w, h) * (1 + PAD * 2))));
+  const box = [
+    styles.piece,
+    // (A die turns its shape itself, still lit and seen from the top left, and a coin its face: see Die, Coin.)
+    { left: x - w / 2, top: y - h / 2, width: w, height: h, transform: [{ rotate: `${piece.kind === 'die' || piece.kind === 'coin' ? 0 : (turn ?? piece.angle ?? 0)}deg` }, { scale: ((piece.scale ?? 1) / laidOut) * (lifted ? LIFT : 1) }] },
+    layer !== undefined && { zIndex: layer },
+  ];
+  // A standee stands up: the one nearer the bottom of the screen in front, however the table's turned (see StandeeBox).
+  const Box = piece.kind === 'token' && piece.standing && piece.image && layer !== undefined ? StandeeBox : PlainBox;
   return (
     <OversampleContext.Provider value={os}>
-    <View
-      pointerEvents="none"
-      style={[
-        styles.piece,
-        // (A die turns its shape itself, still lit and seen from the top left, and a coin its face: see Die, Coin.)
-        { left: x - w / 2, top: y - h / 2, width: w, height: h, transform: [{ rotate: `${piece.kind === 'die' || piece.kind === 'coin' ? 0 : (turn ?? piece.angle ?? 0)}deg` }, { scale: ((piece.scale ?? 1) / laidOut) * (lifted ? LIFT : 1) }] },
-        layer !== undefined && { zIndex: layer },
-      ]}>
+    <Box style={box} x={x} y={y}>
       {piece.kind === 'counter' ? (
         <Counter piece={piece} color={color} selected={selected} k={laidOut} />
       ) : piece.kind === 'die' ? (
@@ -424,10 +428,42 @@ export const TablePieceView = memo(function TablePieceView({
       ) : (
         <PlayingPiece piece={piece} color={color} w={w} h={h} selected={selected} />
       )}
-    </View>
+    </Box>
     </OversampleContext.Provider>
   );
 });
+
+type BoxProps = { style: StyleProp<ViewStyle>; x: number; y: number; children: ReactNode };
+/** A piece's own box, where it lies. */
+function PlainBox({ style, children }: BoxProps) {
+  return (
+    <View pointerEvents="none" style={style}>
+      {children}
+    </View>
+  );
+}
+/** Standees are layered over the other pieces, by how far down the screen each stands (above STANDEE_LAYER). */
+const STANDEE_LAYER = 100000;
+/**
+ * A standee's box: layered by how far down the screen it is as the camera turns (one further down stands in front),
+ * over the other pieces.
+ */
+function StandeeBox({ style, x, y, children }: BoxProps) {
+  const camera = useContext(CameraTurnContext);
+  const fallback = useSharedValue(1);
+  const zero = useSharedValue(0);
+  const a = camera?.a ?? fallback;
+  const b = camera?.b ?? zero;
+  const layer = useAnimatedStyle(() => {
+    const turn = Math.atan2(b.value, a.value);
+    return { zIndex: STANDEE_LAYER + Math.round(x * Math.sin(turn) + y * Math.cos(turn)) };
+  });
+  return (
+    <Reanimated.View pointerEvents="none" style={[style, layer]}>
+      {children}
+    </Reanimated.View>
+  );
+}
 
 /** Sizes a piece's parts (its buttons, lettering, edges) at its scale `k`, so it's drawn at the size it's shown. */
 const scaled = (k: number) => (n: number) => n * k;
@@ -1512,7 +1548,7 @@ function Token(props: { piece: TablePiece; color: string; size: number; selected
   return (
     <>
       {shape === 'circle' || shape === 'square' ? <RoundToken {...base} square={shape === 'square'} /> : <ShapedToken {...base} shape={shape} />}
-      {standing ? <Standee image={piece.image!} size={props.size} angle={piece.angle ?? 0} /> : null}
+      {standing ? <Standee image={piece.image!} size={props.size} angle={piece.angle ?? 0} figure={piece.figure} /> : null}
     </>
   );
 }
@@ -1523,24 +1559,20 @@ function Token(props: { piece: TablePiece; color: string; size: number; selected
  */
 export const CameraTurnContext = createContext<{ a: SharedValue<number>; b: SharedValue<number> } | null>(null);
 
-/** How tall a standing picture can be, and how wide, against its token's size; and how far its feet are below the token's middle. */
-const STANDEE_H = 2.1;
-const STANDEE_W = 1.6;
-const STANDEE_FEET = 0.12;
-
 /**
- * A token's picture standing up on it: fitted into a tall box whose foot is at the token's middle, with a soft
- * shadow at its feet, turned against the camera (and the token's own turn) so it stays upright on screen.
+ * A token's picture standing up on it, set on it as its figure says (see standeeFrame), with a soft shadow at its
+ * feet, turned about the token's middle against the camera (and the token's own turn) so it stays upright on screen.
  */
-function Standee({ image, size, angle }: { image: string; size: number; angle: number }) {
+function Standee({ image, size, angle, figure }: { image: string; size: number; angle: number; figure?: StandeeFigure }) {
   const OS = useContext(OversampleContext);
   const camera = useContext(CameraTurnContext);
   const picture = useImage(imageUri(image));
-  const w = size * STANDEE_W;
-  const h = size * STANDEE_H;
-  // Its box: centered across the token, its foot a little below the middle.
-  const left = (size - w) / 2;
-  const top = size / 2 + size * STANDEE_FEET - h;
+  const f = standeeFrame(figure, picture ? picture.width() / Math.max(1, picture.height()) : undefined);
+  const w = size * f.w;
+  const h = size * f.h;
+  // Its box, against the token's own (its middle at size / 2).
+  const left = size / 2 + f.left * size;
+  const top = size / 2 + f.top * size;
   const fallback = useSharedValue(0);
   const a = camera?.a ?? fallback;
   const b = camera?.b ?? fallback;
@@ -1548,20 +1580,17 @@ function Standee({ image, size, angle }: { image: string; size: number; angle: n
     const turn = camera ? Math.atan2(b.value, a.value) : 0;
     return { transform: [{ rotate: `${-turn - (angle * Math.PI) / 180}rad` }] };
   });
-  // The picture, its foot at the box's foot and centered across it, as big as fits (shares of the box).
-  const pw = picture?.width() ?? 1;
-  const ph = picture?.height() ?? 1;
-  const fit = Math.min(w / pw, h / ph);
-  const fw = (pw * fit) / w;
-  const fh = (ph * fit) / h;
+  // The picture fills its box (the box is its shape).
   const art = artFrame(w, h, OS);
-  const [x0, y0] = art.at([(1 - fw) / 2, 1 - fh]);
-  const [x1, y1] = art.at([(1 + fw) / 2, 1]);
+  const [x0, y0] = art.at([0, 0]);
+  const [x1, y1] = art.at([1, 1]);
   // Its shadow at its feet: a soft oval on the base.
   const [sx, sy] = art.at([0.5, 1 - (size * STANDEE_FEET * 0.4) / h]);
-  const sw = art.len(fw * 0.62);
+  const sw = art.len(Math.min(0.62, (0.8 * size) / w));
+  // Turned about the token's middle, so where it stands on its base holds as the table turns.
+  const origin = `${((size / 2 - left) / w) * 100}% ${((size / 2 - top) / h) * 100}%`;
   return (
-    <Reanimated.View pointerEvents="none" style={[{ position: 'absolute', left, top, width: w, height: h, transformOrigin: `50% ${((h - size * STANDEE_FEET) / h) * 100}%` }, style]}>
+    <Reanimated.View pointerEvents="none" style={[{ position: 'absolute', left, top, width: w, height: h, transformOrigin: origin }, style]}>
       <Canvas style={art.style}>
         {picture ? (
           <Group>

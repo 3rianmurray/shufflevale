@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { alignItems, trashPiece, takePiecesFromTrash, addPiece, clearTable, movePiece, snapToGrid, newPiece, pieceAt, piecesInShape, removePiece, rollDie, setPiece, newSandbox, PIECE_SIZE, THROW_MAX, THROW_MIN, throwDice, separateDice, movePieces, gridDice, DICE_SPACE, toggleTimer, parseTimerText, timerText, zoneAt, spotAt, zoneGripAt, resizeZone, ZONE_MIN, putInBag, drawFromBag, emptyBag, tableCardCount, prune, bagItems, itemKey, reorderBag, shuffleBag, allAlike, bagTakes, endSupply, raiseArt, artLevel, layerFlat, keepArtLevels, copyItems, pasteItems, clipCards, fitZone, trackSize, trackSpaceAt, pieceSizeOf, playground, keepCards, upgradeTable, fitSpots, settleStacks, zoneCellAt, labelAt, addScore, scoreColumns, scoreSize, scoreSpotAt, setScorePlayers, setScore, SCORE_PAD, SCORE_HEAD, SCORE_ROW, scoreWindow, resizeScore, faceCount, withFace, inDrawOrder, gridItems, pasteCopies, groupItems, ungroupItems, withGroups, groupMembers, groupBoxes, liesOver, lockGroups, staysPut, moveStacks, centerOnTable, TABLE_W, TABLE_H } from './sandbox.ts';
+import { alignItems, trashPiece, takePiecesFromTrash, addPiece, clearTable, movePiece, snapToGrid, newPiece, pieceAt, piecesInShape, removePiece, rollDie, setPiece, newSandbox, PIECE_SIZE, THROW_MAX, THROW_MIN, throwDice, separateDice, movePieces, gridDice, DICE_SPACE, toggleTimer, parseTimerText, timerText, zoneAt, spotAt, zoneGripAt, resizeZone, ZONE_MIN, putInBag, drawFromBag, emptyBag, tableCardCount, prune, bagItems, itemKey, reorderBag, shuffleBag, allAlike, bagTakes, endSupply, raiseArt, artLevel, layerFlat, keepArtLevels, copyItems, pasteItems, clipCards, fitZone, trackSize, trackSpaceAt, pieceSizeOf, playground, keepCards, upgradeTable, fitSpots, settleStacks, zoneCellAt, labelAt, addScore, scoreColumns, scoreSize, scoreSpotAt, setScorePlayers, setScore, SCORE_PAD, SCORE_HEAD, SCORE_ROW, scoreWindow, resizeScore, faceCount, withFace, inDrawOrder, gridItems, pasteCopies, groupItems, ungroupItems, withGroups, groupMembers, groupBoxes, liesOver, lockGroups, staysPut, moveStacks, centerOnTable, TABLE_W, TABLE_H, standeeFrame } from './sandbox.ts';
 import type { TablePiece } from './sandbox.ts';
 
 test('dice are drawn (and found) the one further down and right in front; other pieces keep their places', () => {
@@ -390,6 +390,34 @@ test('a card spot takes the size of the cards put in it, and a stack let go in i
   assert.deepEqual([t.pieces![0].w, t.pieces![0].h], [116, 86]);
   // Nothing to change: the same table.
   assert.equal(fitSpots(t, size), t);
+});
+
+test('a standee is picked up by its figure, which stands up as the table is seen, as well as by its base', () => {
+  const size = PIECE_SIZE.token.w;
+  const t = addPiece(table(), { ...newPiece('token', 's', { x: 500, y: 500 }), image: 'decks/x/a.png', standing: true, figure: { h: 2, ratio: 0.5 } });
+  // Its base, and its figure's head, above it as seen.
+  assert.equal(pieceAt(t, 500, 500)?.piece.id, 's');
+  assert.equal(pieceAt(t, 500, 500 - size * 1.5)?.piece.id, 's');
+  // Not beside its head (it's narrow), nor above it once it's lying down.
+  assert.equal(pieceAt(t, 500 + size * 0.8, 500 - size * 1.5), null);
+  assert.equal(pieceAt({ ...t, pieces: t.pieces!.map((p) => ({ ...p, standing: undefined })) }, 500, 500 - size * 1.5), null);
+  // The table seen turned a quarter: its figure stands the other way across the table.
+  assert.equal(pieceAt(t, 500, 500 - size * 1.5, 0, 90), null);
+  assert.equal(pieceAt(t, 500 - size * 1.5, 500, 0, 90)?.piece.id, 's');
+  // Set further over on its base, it's found there.
+  const moved = { ...t, pieces: t.pieces!.map((p) => ({ ...p, figure: { h: 2, ratio: 0.5, x: 0.4 } })) };
+  assert.equal(pieceAt(moved, 500 + size * 0.4, 500 - size * 1.5)?.piece.id, 's');
+});
+
+test('a standee fits its box until it is sized, its feet a little below its base’s middle', () => {
+  const tall = standeeFrame(undefined, 0.5);
+  assert.equal(tall.h, 2.1);
+  assert.equal(tall.w, 1.05);
+  const wide = standeeFrame(undefined, 2);
+  assert.equal(wide.w, 1.6);
+  assert.equal(wide.h, 0.8);
+  const sized = standeeFrame({ h: 3, x: 0.2 }, 0.5);
+  assert.deepEqual([sized.h, sized.w, sized.feet.x, sized.left], [3, 1.5, 0.2, 0.2 - 0.75]);
 });
 
 test('a card spot turned a quarter lays the cards put in it that way, and keeps its own size', () => {

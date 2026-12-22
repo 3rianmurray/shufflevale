@@ -39,7 +39,7 @@ type Picture = { uri: string; width: number; height: number; source: string };
 type View2D = { s: number; tx: number; ty: number };
 
 /** A slider from -1 to 1, its middle marked. Dragged from where it is (not jumped to the finger), so it's fine to set. */
-function Slider({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+export function Slider({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
   const [width, setWidth] = useState(0);
   const [latest] = useState(() => {
     const live = { value: 0, width: 0, from: 0, trail: [] as { t: number; v: number }[], onChange: (() => {}) as (v: number) => void };
