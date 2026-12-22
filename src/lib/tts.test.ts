@@ -18,13 +18,6 @@ const save: TtsSave = {
   SaveName: 'Test Game',
   Table: 'Table_Custom',
   TableURL: 'http://example.com/board.jpg',
-  SnapPoints: [
-    // Under the loose card (a little off), one in line with it, and two together (for a token).
-    { Position: { x: -10.3, y: 1, z: -5.2 } },
-    { Position: { x: -10, y: 1, z: -25 } },
-    { Position: { x: 30, y: 1, z: 20 } },
-    { Position: { x: 30.2, y: 1, z: 20 } },
-  ],
   ObjectStates: [
     {
       Name: 'DeckCustom',
@@ -113,22 +106,10 @@ test('decks, a table laid out as it was, and what came differently', () => {
   assert.ok((loose.cards[0].scale ?? 1) > 1.9);
   // Further right in TTS is further right here; further away is further up.
   assert.ok(deckStack.x > loose.x && deckStack.y < loose.y);
-  const board = table.pieces![0];
-  assert.equal(board.kind, 'art');
-  assert.equal(board.locked, true);
+  const kinds = (table.pieces ?? []).map((p) => p.kind);
+  assert.deepEqual(kinds.slice(0, 2), ['art', 'art']);
+  const board = table.pieces!.find((p) => p.locked)!;
   assert.equal(board.shadow, false);
-  // Snap points as card spots, on the board: the card on one moved into its middle and the spot its size (lying
-  // sideways, as it does); the one in line with it the same; one of the two together.
-  const spots = table.pieces!.filter((p) => p.kind === 'spot');
-  assert.equal(spots.length, 3);
-  assert.deepEqual(table.pieces!.slice(1, 4).map((p) => p.kind), ['spot', 'spot', 'spot']);
-  const [held, lined] = spots;
-  assert.deepEqual([loose.x, loose.y], [held.x, held.y]);
-  assert.equal(held.angle, -90);
-  assert.ok(held.w! < held.h!);
-  assert.equal(lined.angle, -90);
-  assert.deepEqual([lined.w, lined.h], [held.w, held.h]);
-  assert.ok(Math.abs(lined.x - held.x) < 15 && lined.y > held.y);
   const die = table.pieces!.find((p) => p.kind === 'die')!;
   assert.equal(die.value, 2);
   assert.equal(die.color, '#e24b4a');

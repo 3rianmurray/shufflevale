@@ -43,8 +43,6 @@ export interface TtsSave {
   Table?: string;
   TableURL?: string;
   ObjectStates?: TtsObject[];
-  /** Places on the table things snap to (where cards are put, mostly). */
-  SnapPoints?: { Position?: { x?: number; y?: number; z?: number } }[];
 }
 
 /** Whether some JSON (parsed) is a TTS table. */
@@ -73,9 +71,6 @@ const CARD_LONG = 88.9 * UNITS_PER_MM;
 const FILL = 0.92;
 /** The most different pictures a table can need. */
 export const MAX_TTS_PICTURES = 400;
-/** The most snap points brought in as card spots, and a card spot's room round its card (as SPOT_ROOM in sandbox.ts). */
-const MAX_SPOTS = 200;
-const SPOT_ROOM = 8;
 
 // ---- Pictures ----
 
@@ -388,11 +383,6 @@ export function ttsFile(save: TtsSave, pixels: (key: string) => TtsPixels | unde
   const board = save.TableURL && save.Table === 'Table_Custom' ? { url: ttsUrl(save.TableURL) } : null;
   const xs = placed.map((o) => num(o.Transform?.posX));
   const zs = placed.map((o) => num(o.Transform?.posZ));
-  for (const s of save.SnapPoints ?? []) {
-    if (!s.Position) continue;
-    xs.push(num(s.Position.x));
-    zs.push(num(s.Position.z));
-  }
   if (board && pixels(pictureKey(board))) {
     xs.push(-TTS_TABLE.w / 2, TTS_TABLE.w / 2);
     zs.push(-TTS_TABLE.h / 2, TTS_TABLE.h / 2);
@@ -544,81 +534,6 @@ export function ttsFile(save: TtsSave, pixels: (key: string) => TtsPixels | unde
     const [w, h] = ratio < 1 ? [88.9 * ratio, 88.9] : [88.9, 88.9 / ratio];
     return { kind: 'custom', width: Math.round(w * 10) / 10, height: Math.round(h * 10) / 10, unit: 'mm' };
   };
-  // Snap points: card spots. One a card lies on takes its size (the card moved into its middle); the rest, the size
-  // most of those took. One that would mostly cover another (snap points close together, for tokens) is left out.
-  const mmOf = (deckId: string) => {
-    const d = decks.find((x) => x.id === deckId);
-    const s = d && shapeOf(d);
-    if (s?.kind === 'custom') return { w: s.width as number, h: s.height as number };
-    return s?.landscape ? { w: 88.9, h: 63.5 } : { w: 63.5, h: 88.9 };
-  };
-  type Placed = { x: number; y: number; angle: number; cards: { deckId: string; scale?: number }[] };
-  const footprint = (s: Placed) => {
-    const top = s.cards[s.cards.length - 1];
-    const mm = mmOf(top.deckId);
-    const scale = top.scale ?? 1;
-    const sideways = Math.abs(Math.abs(s.angle) - 90) < 45;
-    const [w, h] = [mm.w * UNITS_PER_MM * scale, mm.h * UNITS_PER_MM * scale];
-    return sideways ? { w: h, h: w } : { w, h };
-  };
-  const snapAt = (save.SnapPoints ?? []).flatMap((p) => (p.Position ? [at({ posX: num(p.Position.x), posZ: num(p.Position.z) })] : []));
-  const used = new Set<Placed>();
-  const matched = snapAt.map((p) => {
-    let best: Placed | undefined;
-    let near = Infinity;
-    for (const s of stacks as Placed[]) {
-      if (used.has(s)) continue;
-      const f = footprint(s);
-      const d = Math.hypot(s.x - p.x, s.y - p.y);
-      if (d < Math.min(f.w, f.h) / 2 && d < near) [best, near] = [s, d];
-    }
-    if (!best) return null;
-    used.add(best);
-    const f = footprint(best);
-    best.x = p.x;
-    best.y = p.y;
-    // Turned as its card is (to the nearest quarter), so cards put in it lie that way too.
-    const angle = normalizeQuarter(best.angle);
-    return { w: Math.round(f.w + 2 * SPOT_ROOM), h: Math.round(f.h + 2 * SPOT_ROOM), angle };
-  });
-  const sizes = matched.filter((m): m is { w: number; h: number; angle: number } => !!m);
-  const usualSpot = sizes.length
-    ? sizes[sizes.map((m) => `${m.w}x${m.h}`).indexOf(mostOf(sizes.map((m) => `${m.w}x${m.h}`))!)]
-    : { w: Math.round(63.5 * UNITS_PER_MM * cardScale(usual) + 2 * SPOT_ROOM), h: Math.round(88.9 * UNITS_PER_MM * cardScale(usual) + 2 * SPOT_ROOM), angle: 0 };
-  // (Sizes here are across and down the table; a spot turned a quarter keeps its own the other way round.)
-  const spots: { x: number; y: number; w: number; h: number; angle: number }[] = [];
-  const overlap = (a: (typeof spots)[number], b: (typeof spots)[number]) =>
-    Math.max(0, Math.min(a.x + a.w / 2, b.x + b.w / 2) - Math.max(a.x - a.w / 2, b.x - b.w / 2)) *
-    Math.max(0, Math.min(a.y + a.h / 2, b.y + b.h / 2) - Math.max(a.y - a.h / 2, b.y - b.h / 2));
-  // An empty one in line with one holding a card (the nearest in its column, or in its row): that one's size; of
-  // the two, the one that leaves it clear of the snap points round it (a column's, if both do).
-  const LINED_UP = 15;
-  const filled = snapAt.flatMap((p, i) => (matched[i] ? [{ ...p, ...matched[i]! }] : []));
-  const linedUp = (p: { x: number; y: number }) => {
-    const nearest = (list: typeof filled, d: (o: (typeof filled)[number]) => number) => [...list].sort((a, b) => d(a) - d(b))[0];
-    const column = nearest(filled.filter((o) => Math.abs(o.x - p.x) < LINED_UP), (o) => Math.abs(o.y - p.y));
-    const row = nearest(filled.filter((o) => Math.abs(o.y - p.y) < LINED_UP), (o) => Math.abs(o.x - p.x));
-    const crowding = (s: { w: number; h: number }) => snapAt.filter((o) => o !== p && Math.abs(o.x - p.x) < s.w && Math.abs(o.y - p.y) < s.h).length;
-    if (column && row) return crowding(row) < crowding(column) ? row : column;
-    return column ?? row;
-  };
-  const sizeAt = (p: { x: number; y: number }, i: number) => {
-    const own = matched[i] ?? linedUp(p) ?? usualSpot;
-    return { w: own.w, h: own.h, angle: own.angle };
-  };
-  // Those with cards first, so they're the ones kept.
-  const tried = snapAt.map((p, i) => ({ ...p, ...sizeAt(p, i), held: !!matched[i] })).sort((a, b) => Number(b.held) - Number(a.held));
-  for (const s of tried) if (s.held || !spots.some((o) => overlap(s, o) > 0.25 * Math.min(s.w * s.h, o.w * o.h))) spots.push(s);
-  // Under everything but the board.
-  pieces.splice(
-    board && pieces[0]?.locked ? 1 : 0,
-    0,
-    ...spots.slice(0, MAX_SPOTS).map((s) => {
-      const quarter = Math.abs(s.angle) === 90;
-      return { id: '', kind: 'spot', value: 0, x: s.x, y: s.y, w: quarter ? s.h : s.w, h: quarter ? s.w : s.h, ...(s.angle ? { angle: s.angle } : {}) };
-    }),
-  );
-
   const fileDecks = decks
     .filter((d) => d.cards.length)
     .map((d) => {
@@ -652,12 +567,6 @@ export function ttsFile(save: TtsSave, pixels: (key: string) => TtsPixels | unde
     file: { kind: 'shufflevale-decks', version: 2, decks: fileDecks, images: {}, tables: [table] },
     summary: { decks: fileDecks.length, cards, art, dice, bags, standIns, figures, left },
   };
-}
-
-/** An angle to the nearest quarter turn (−90, 0, 90 or 180). */
-function normalizeQuarter(a: number): number {
-  const q = (((Math.round(a / 90) % 4) + 4) % 4) * 90;
-  return q === 270 ? -90 : q;
 }
 
 /** The commonest of some values (the first, of those as common). */
