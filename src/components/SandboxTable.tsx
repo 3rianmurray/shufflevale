@@ -3709,6 +3709,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const up = (changed: Touch[]) => {
       const L = latest.get();
       const lifted = changed.map((t) => t.id);
+      // The finger sliding the table under what's carried, lifted: done with. (At once: the next finger down may
+      // come with the same id, and it'd slide on from where this one began, the view jumping back.)
+      if (touch.piece?.pan && lifted.includes(touch.piece.pan.id)) touch.piece.pan = null;
+      if (touch.piece?.twist && lifted.includes(touch.piece.twist.id)) touch.piece.twist = null;
       if (touch.mode === 'lasso' && lifted.includes(touch.first)) {
         L.setLassoPath(null);
         const f = touch.fingers.get(touch.first);
