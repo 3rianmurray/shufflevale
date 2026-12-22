@@ -5802,16 +5802,16 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             label: 'Custom token',
             icon: { ios: 'square.on.circle', android: 'category', web: 'category' } as SheetTile['icon'],
             drawn: 'shapes' as const,
-            opensModal: pro,
             pro: !pro,
-            onPress: () => (pro ? choosePicture({ kind: 'token' }) : setTimeout(openPro, 250)),
+            // (The system's menu once this has quite gone, as a token's Picture waits: waiting on this sheet's own
+            // dismissal instead, it was lost the first time.)
+            onPress: () => setTimeout(() => (pro ? choosePicture({ kind: 'token' }) : openPro()), pro ? 450 : 250),
           },
           {
             label: 'Standee',
             icon: { ios: 'figure.stand', android: 'accessibility_new', web: 'accessibility_new' } as SheetTile['icon'],
-            opensModal: pro,
             pro: !pro,
-            onPress: () => (pro ? choosePicture({ kind: 'standee' }) : setTimeout(openPro, 250)),
+            onPress: () => setTimeout(() => (pro ? choosePicture({ kind: 'standee' }) : openPro()), pro ? 450 : 250),
           },
         ],
         actions: [],
