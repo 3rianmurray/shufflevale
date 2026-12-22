@@ -6606,7 +6606,14 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         clear
         // Scaling is kept as it's made: put away, it's done (and one undo).
         closeLabel={
-          menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'align'
+          menu?.kind === 'scale' ||
+          menu?.kind === 'rotate' ||
+          menu?.kind === 'dieValue' ||
+          menu?.kind === 'faces' ||
+          menu?.kind === 'align' ||
+          menu?.kind === 'tokenThickness' ||
+          menu?.kind === 'standeeTilt' ||
+          menu?.kind === 'zoneOpacity'
             ? 'Done'
             : undefined
         }
