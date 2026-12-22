@@ -323,7 +323,8 @@ export function ActionSheet(props: Props) {
               {row.map((t) => tileButton(t, 1, !!moreLocked))}
             </View>
           ))}
-          {wideTiles.length ? <View style={styles.tileRow}>{wideTiles.map((t) => tileButton(t, 2))}</View> : null}
+          {/* Each as wide as two tiles, but all of them side by side within the width. */}
+          {wideTiles.length ? <View style={styles.tileRow}>{wideTiles.map((t) => tileButton(t, Math.min(2, 100 / cellShare / wideTiles.length)))}</View> : null}
         </View>
       ) : null}
       {actions.map((a, i) =>

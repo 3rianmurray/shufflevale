@@ -1545,11 +1545,38 @@ function Token(props: { piece: TablePiece; color: string; size: number; selected
   const standing = !!piece.standing && !!piece.image;
   const base = standing ? { ...props, piece: { ...piece, image: undefined } } : props;
   const shape = tokenShapeOf(piece);
+  const look = useContext(StandeeLookContext);
+  const drawn = shape === 'circle' || shape === 'square' ? <RoundToken {...base} square={shape === 'square'} /> : <ShapedToken {...base} shape={shape} />;
   return (
     <>
-      {shape === 'circle' || shape === 'square' ? <RoundToken {...base} square={shape === 'square'} /> : <ShapedToken {...base} shape={shape} />}
-      {standing ? <Standee image={piece.image!} size={props.size} angle={piece.angle ?? 0} figure={piece.figure} /> : null}
+      {standing && look.base !== 1 ? <SquashedBase squash={look.base} angle={piece.angle ?? 0}>{drawn}</SquashedBase> : drawn}
+      {standing ? <Standee image={piece.image!} size={props.size} angle={piece.angle ?? 0} figure={piece.figure} look={look} /> : null}
     </>
+  );
+}
+
+/**
+ * How the table's standees are seen (see standeeLook): their bases and figures each drawn this tall. None off a
+ * table: as they are.
+ */
+export const StandeeLookContext = createContext({ base: 1, figure: 1 });
+
+/** A standee's base, squashed up and down the screen (`squash`: how tall it's drawn), however it and the table are turned. */
+function SquashedBase({ squash, angle, children }: { squash: number; angle: number; children: ReactNode }) {
+  const camera = useContext(CameraTurnContext);
+  const fallback = useSharedValue(1);
+  const zero = useSharedValue(0);
+  const a = camera?.a ?? fallback;
+  const b = camera?.b ?? zero;
+  const style = useAnimatedStyle(() => {
+    // Turned to the screen, squashed, and turned back.
+    const turn = Math.atan2(b.value, a.value) + (angle * Math.PI) / 180;
+    return { transform: [{ rotate: `${-turn}rad` }, { scaleY: squash }, { rotate: `${turn}rad` }] };
+  });
+  return (
+    <Reanimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, style]}>
+      {children}
+    </Reanimated.View>
   );
 }
 
@@ -1563,7 +1590,7 @@ export const CameraTurnContext = createContext<{ a: SharedValue<number>; b: Shar
  * A token's picture standing up on it, set on it as its figure says (see standeeFrame), with a soft shadow at its
  * feet, turned about the token's middle against the camera (and the token's own turn) so it stays upright on screen.
  */
-function Standee({ image, size, angle, figure }: { image: string; size: number; angle: number; figure?: StandeeFigure }) {
+function Standee({ image, size, angle, figure, look }: { image: string; size: number; angle: number; figure?: StandeeFigure; look: { base: number; figure: number } }) {
   const OS = useContext(OversampleContext);
   const camera = useContext(CameraTurnContext);
   const picture = useImage(imageUri(image));
@@ -1576,9 +1603,14 @@ function Standee({ image, size, angle, figure }: { image: string; size: number; 
   const fallback = useSharedValue(0);
   const a = camera?.a ?? fallback;
   const b = camera?.b ?? fallback;
+  // As the table's standees are seen: its feet where its squashed base puts them, its figure squashed from them.
+  const feet = f.feet.y * size;
+  const { base: squash, figure: tall } = look;
   const style = useAnimatedStyle(() => {
     const turn = camera ? Math.atan2(b.value, a.value) : 0;
-    return { transform: [{ rotate: `${-turn - (angle * Math.PI) / 180}rad` }] };
+    return {
+      transform: [{ rotate: `${-turn - (angle * Math.PI) / 180}rad` }, { translateY: feet * squash }, { scaleY: tall }, { translateY: -feet }],
+    };
   });
   // The picture fills its box (the box is its shape).
   const art = artFrame(w, h, OS);

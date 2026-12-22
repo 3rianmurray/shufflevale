@@ -824,6 +824,7 @@ function tableFrom(v: unknown, known: Map<string, Set<string>>, pictureKey: (key
       ...flag('snapToGrid'),
       ...flag('lockCamera'),
       ...flag('lockRotation'),
+      ...(finite(v.standeeTilt) && v.standeeTilt !== 0 ? { standeeTilt: Math.max(-1, Math.min(1, v.standeeTilt)) } : {}),
       ...flag('showGrid'),
       ...flag('hideCounts'),
       ...flag('hideHands'),

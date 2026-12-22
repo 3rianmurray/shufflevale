@@ -257,6 +257,8 @@ export interface SandboxTable {
   lockCamera?: boolean;
   /** The view keeps its turn: two fingers still slide and zoom it, but don't turn it. */
   lockRotation?: boolean;
+  /** How this table's standees are seen, -1 to 1 (none: 0): toward -1 their bases flatten, toward 1 their figures do (see standeeLook). */
+  standeeTilt?: number;
   /** The table's theme (a key of TABLE_THEMES in tableThemes.ts): its cloth, and a tray to go with it. None is the classic felt. */
   background?: string;
   /** The grid's lines are drawn (snapping is separate: see snapToGrid). */
@@ -1108,9 +1110,10 @@ export function inDrawOrder(pieces: TablePiece[]): TablePiece[] {
  * The topmost piece (not a zone: see zoneAt) under a table point, if any, and which part of it the point is on.
  * A small piece can be caught a little way off it too (`reach`: at least this far from its middle each way, in
  * table units), so it's easy to get a finger on; but only when nothing's right under the point. A standee is caught
- * by its figure too, which stands up as the table's seen (turned `turn` degrees: see onStandee).
+ * by its figure too, which stands up as the table's seen (turned `turn` degrees, and tilted: see onStandee).
  */
 export function pieceAt(t: SandboxTable, x: number, y: number, reach = 0, turn = 0): { piece: TablePiece; part: PiecePart } | null {
+  const look = standeeLook(t.standeeTilt);
   // Custom art lies among the cards, under every other piece: looked for last.
   // (The rest in the order they're drawn: see inDrawOrder.)
   const all = inDrawOrder((t.pieces ?? []).filter((p) => !onCloth(p)));
@@ -1120,7 +1123,7 @@ export function pieceAt(t: SandboxTable, x: number, y: number, reach = 0, turn =
       const p = pieces[i];
       const { w, h } = pieceSizeOf(p);
       const { x: dx, y: dy } = inPiece(p, x, y);
-      if (onStandee(p, x, y, turn)) return { piece: p, part: 'body' as PiecePart };
+      if (onStandee(p, x, y, turn, look)) return { piece: p, part: 'body' as PiecePart };
       if (Math.abs(dx) > Math.max(w / 2, grow) || Math.abs(dy) > Math.max(h / 2, grow)) continue;
       const button = COUNTER_BUTTON * (p.scale ?? 1);
       const part: PiecePart = p.kind !== 'counter' ? 'body' : dx < -w / 2 + button ? 'minus' : dx > w / 2 - button ? 'plus' : 'body';
@@ -1155,6 +1158,18 @@ export const STANDEE_MIN_H = 0.5;
 export const STANDEE_MAX_H = 5;
 
 /**
+ * Standees as their table's tilt (see SandboxTable.standeeTilt) shows them: how tall their bases are drawn (squashed
+ * up and down the screen, as if seen from the side) and their figures. Untilted, both as they are; tilted one way
+ * (-1), the bases flatten, the other (1), the figures do.
+ */
+export function standeeLook(tilt = 0): { base: number; figure: number } {
+  // How flat a base (or figure) gets, at the tilt's end.
+  const flattest = 0.35;
+  const t = Math.max(-1, Math.min(1, Number.isFinite(tilt) ? tilt : 0));
+  return { base: t < 0 ? 1 + t * (1 - flattest) : 1, figure: t > 0 ? 1 - t * (1 - flattest) : 1 };
+}
+
+/**
  * Where a standee's figure is, against its base (shares of the base's width, from its middle, as seen: x right, y
  * down): its feet, and the box it's drawn in. `ratio` is its picture's own shape, if known (it's drawn as it is).
  */
@@ -1170,7 +1185,7 @@ export function standeeFrame(figure: StandeeFigure | undefined, ratio = figure?.
  * Whether a table point is on a standing token's figure, with the table seen turned `turn` degrees (the figure
  * stands upright on screen, whichever way the table and the token are turned).
  */
-export function onStandee(p: TablePiece, x: number, y: number, turn = 0): boolean {
+export function onStandee(p: TablePiece, x: number, y: number, turn = 0, look = { base: 1, figure: 1 }): boolean {
   if (p.kind !== 'token' || !p.standing || !p.image) return false;
   const size = pieceSizeOf(p).w;
   const r = (turn * Math.PI) / 180;
@@ -1180,7 +1195,9 @@ export function onStandee(p: TablePiece, x: number, y: number, turn = 0): boolea
   const sx = (dx * Math.cos(r) - dy * Math.sin(r)) / size;
   const sy = (dx * Math.sin(r) + dy * Math.cos(r)) / size;
   const f = standeeFrame(p.figure);
-  return sx >= f.left && sx <= f.left + f.w && sy >= f.top && sy <= f.feet.y;
+  // (As it's seen: its feet where its squashed base puts them, its figure squashed from there.)
+  const feet = f.feet.y * look.base;
+  return sx >= f.left && sx <= f.left + f.w && sy >= feet - f.h * look.figure && sy <= feet;
 }
 
 /** A new piece at a table point: a counter at 0, or a d6 showing a 6 (or a die of `sides`, showing its highest). */

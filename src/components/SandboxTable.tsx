@@ -21,6 +21,7 @@ import {
   addCards,
   addDeck,
   cameraAngle,
+  standeeLook,
   cameraSquare,
   cameraZoom,
   cardsOf,
@@ -237,7 +238,7 @@ import { TrashModal } from './TrashModal';
 import { DealPanel } from './DealPanel';
 import { RIFFLE_MS, Riffle } from './Riffle';
 import { StackSearchPanel } from './StackSearchPanel';
-import { CameraTurnContext, Dice3DContext, ROLL_MS, TablePieceView, faceShape } from './TablePieceView';
+import { CameraTurnContext, Dice3DContext, ROLL_MS, StandeeLookContext, TablePieceView, faceShape } from './TablePieceView';
 import { ScreenPointContext, SelectionRing } from './selectionRing';
 import { NumberSlider } from './NumberSlider';
 import { ScaleControl } from './ScaleControl';
@@ -431,6 +432,8 @@ type Menu =
   | { kind: 'tokenThickness'; id: string }
   /** How see-through a zone or card spot is. */
   | { kind: 'zoneOpacity'; id: string }
+  /** How every standee on the table is seen (see standeeLook). */
+  | { kind: 'standeeTilt' }
   /** For one counter or die, or (with no id) every one picked out. */
   | { kind: 'dieKind'; id?: string }
   /** For one counter or die, or (with no id) every one picked out; marker for a track's marker. */
@@ -910,6 +913,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   // The camera's turn, for pictures standing up on tokens to keep facing the player (see Standee).
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const cameraTurn = useMemo(() => ({ a: camA, b: camB }), []);
+  // How this table's standees are seen (see standeeLook): the same for each, so drawn from one.
+  const tiltNow = table?.standeeTilt;
+  const standeeLookNow = useMemo(() => standeeLook(tiltNow), [tiltNow]);
 
   /** The table's units in one screen point: what keeps the gold outlines one width however zoomed (see selectionRing). */
   const screenPoint = useDerivedValue(() => 1 / Math.max(0.01, Math.hypot(camA.value, camB.value)));
@@ -1022,6 +1028,16 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const previewZoneOpacity = (percent: number) => {
     if (!scaleBase || menu?.kind !== 'zoneOpacity') return;
     updateSandbox(setPiece(scaleBase, menu.id, { opacity: percent >= 100 ? undefined : percent / 100 }));
+  };
+  /** The table's standee tilt set as its slider moves (in tenths, -10 to 10): one undo, as scaling is. */
+  const openStandeeTilt = () => {
+    if (!table) return;
+    setScaleBase(table);
+    setTimeout(() => setMenu({ kind: 'standeeTilt' }), 300);
+  };
+  const previewStandeeTilt = (tenths: number) => {
+    if (!scaleBase || menu?.kind !== 'standeeTilt') return;
+    updateSandbox({ ...scaleBase, standeeTilt: tenths ? tenths / 10 : undefined, camera: readCamera() });
   };
   const previewScale = (k: number) => {
     if (!scaleBase || menu?.kind !== 'scale') return;
@@ -5058,7 +5074,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           return focus(
             standee ? 'Standee' : 'Token',
             [
-              ...(standee ? [tile('Figure', 'figure.stand', 'accessibility_new', setUp)] : []),
+              // Its figure; and how all the table's standees are seen (see standeeLook).
+              ...(standee ? [tile('Figure', 'figure.stand', 'accessibility_new', setUp), tile('Tilt', 'perspective', 'view_in_ar', openStandeeTilt)] : []),
               // The system's menu, once this has gone (see choosePicture).
               tile('Picture', 'photo', 'image', () => setTimeout(() => choosePicture({ kind: standee ? 'standee' : 'token', id }), 450)),
               tile('Shape', 'square.on.circle', 'category', next({ kind: 'tokenShape', id })),
@@ -5496,6 +5513,15 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         title: 'Opacity',
         tiles: [],
         banner: <NumberSlider min={ZONE_OPACITY_MIN * 100} max={100} value={Math.round((zone.opacity ?? 1) * 100)} onChange={previewZoneOpacity} />,
+        actions: [],
+      };
+    }
+    if (menu.kind === 'standeeTilt') {
+      // Every standee on the table: one way, bases flatten; the other, figures do.
+      return {
+        title: 'Standee tilt',
+        tiles: [],
+        banner: <NumberSlider min={-10} max={10} value={Math.round((table.standeeTilt ?? 0) * 10)} onChange={previewStandeeTilt} />,
         actions: [],
       };
     }
@@ -6215,6 +6241,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     // Dice on a table in 3D (see Dice3DContext).
     <Dice3DContext.Provider value>
     <CameraTurnContext.Provider value={cameraTurn}>
+    <StandeeLookContext.Provider value={standeeLookNow}>
     <View
       style={[styles.root, { backgroundColor: theme.outside }]}
       // Every finger, wherever on the screen (menus' windows too: they're inside this): where menus open, on iPad.
@@ -7310,6 +7337,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       {/* A standee: its picture set on its base, sized and cut out. (Cutting out is Pro's, but on the Playground.) */}
       <StandeeModal
         edit={standeeEdit}
+        look={standeeLookNow}
         canCut={canCutOut() && (pro || playgroundHere)}
         onDone={(done) => {
           const edit = standeeEdit;
@@ -7320,7 +7348,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       />
       {/* The table's menu, and choosing a deck to add. */}
       <ActionSheet
-        visible={!!sheet && !docked && (menu?.kind === 'table' || menu?.kind === 'settings' || menu?.kind === 'addDeck' || menu?.kind === 'color' || menu?.kind === 'dieKind' || menu?.kind === 'pieceColor' || menu?.kind === 'components' || menu?.kind === 'addDie' || menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'pieceShape' || menu?.kind === 'align' || menu?.kind === 'addShape' || menu?.kind === 'tokenShape' || menu?.kind === 'tokenThickness' || menu?.kind === 'zoneOpacity' ||menu?.kind === 'scorePlayers' || menu?.kind === 'scoreList' || menu?.kind === 'scoreEntry' || menu?.kind === 'number')}
+        visible={!!sheet && !docked && (menu?.kind === 'table' || menu?.kind === 'settings' || menu?.kind === 'addDeck' || menu?.kind === 'color' || menu?.kind === 'dieKind' || menu?.kind === 'pieceColor' || menu?.kind === 'components' || menu?.kind === 'addDie' || menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'pieceShape' || menu?.kind === 'align' || menu?.kind === 'addShape' || menu?.kind === 'tokenShape' || menu?.kind === 'tokenThickness' || menu?.kind === 'zoneOpacity' || menu?.kind === 'standeeTilt' || menu?.kind === 'scorePlayers' || menu?.kind === 'scoreList' || menu?.kind === 'scoreEntry' || menu?.kind === 'number')}
         title={sheet?.title}
         banner={sheet && 'banner' in sheet ? sheet.banner : undefined}
         wideTile={sheet && 'wideTile' in sheet ? sheet.wideTile : undefined}
@@ -7351,6 +7379,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         }}
       />
     </View>
+    </StandeeLookContext.Provider>
     </CameraTurnContext.Provider>
     </Dice3DContext.Provider>
   );
