@@ -2651,8 +2651,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       if (hit && L.theirStack(hit.stack.id)) return L.warnTheirs();
       const c = hit && [...hit.stack.cards].reverse().find((k) => !carried.has(k.iid));
       if (hit && c) add = { src: { kind: 'card', stackId: hit.stack.id, iid: c.iid }, card: c };
-      // A tap on empty table (no card there, nor a piece): what's carried turns over.
-      if (!hit && !pieceAt(L.untouched(L.table), w.x, w.y)) return turnOver();
+      // A tap on empty table (no card there, nor a piece), or on custom art locked in place (a board): what's
+      // carried turns over.
+      const under = hit ? null : pieceAt(L.untouched(L.table), w.x, w.y)?.piece;
+      if (!hit && (!under || (under.kind === 'art' && staysPut(L.table, under)))) return turnOver();
     }
     if (!add) return;
     // Only cards facing the same way as what's carried: a pile never mixes the two. Nor is a card that never
