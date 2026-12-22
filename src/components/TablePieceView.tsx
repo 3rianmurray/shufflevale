@@ -1,6 +1,7 @@
 import { BlurMask, Canvas, Circle, FilterMode, Group, Image as SkImage, matchFont, MipmapMode, Oval, Path, PathOp, Shadow, Skia, Text as SkText, useImage, vec } from '@shopify/react-native-skia';
 import type { SamplingOptions, SkFont, SkImage as SkiaImage, SkPath } from '@shopify/react-native-skia';
-import Reanimated, { Easing as ReEasing, interpolate, makeMutable, useAnimatedStyle, useDerivedValue, useSharedValue, withDelay, withSpring, withTiming } from 'react-native-reanimated';
+import Reanimated, { Easing as ReEasing, interpolate, makeMutable, useAnimatedStyle, useDerivedValue, useFrameCallback, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import { scheduleOnUI } from 'react-native-worklets';
 import type { SharedValue } from 'react-native-reanimated';
 import { drawCubeSlots, restingTurn, SIDE_VALUES, tumbleFor, tumblingTurn } from '../lib/cube3d';
 import type { Mat, SideSlot, Tumble } from '../lib/cube3d';
@@ -398,8 +399,9 @@ export const TablePieceView = memo(function TablePieceView({
   // (A die turns its shape itself, still lit and seen from the top left, and a coin its face: see Die, Coin.)
   const spin = `${piece.kind === 'die' || piece.kind === 'coin' ? 0 : (turn ?? piece.angle ?? 0)}deg`;
   const grow = ((piece.scale ?? 1) / laidOut) * (lifted ? LIFT : 1);
-  const place = [styles.piece, { left: x - w / 2, top: y - h / 2, width: w, height: h }, layer !== undefined && { zIndex: layer }];
-  const box = [...place, { transform: [{ rotate: spin }, { scale: grow }] }];
+  const box = [styles.piece, { left: x - w / 2, top: y - h / 2, width: w, height: h, transform: [{ rotate: spin }, { scale: grow }] }, layer !== undefined && { zIndex: layer }];
+  // (A MovingBox places itself, from the corner: see there.)
+  const cornered = [styles.piece, { left: 0, top: 0, width: w, height: h }, layer !== undefined && { zIndex: layer }];
   // A standee stands up: the one nearer the bottom of the screen in front, however the table's turned (see StandeeBox).
   const standee = piece.kind === 'token' && !!piece.standing && !!piece.image && layer !== undefined;
   // What can be scooped up in a handful (see handfulOf) is boxed to trail after the finger as it's carried; the
@@ -407,7 +409,7 @@ export const TablePieceView = memo(function TablePieceView({
   const Box = handfulOf(piece) ? MovingBox : standee ? StandeeBox : PlainBox;
   return (
     <OversampleContext.Provider value={os}>
-    <Box style={handfulOf(piece) ? place : box} x={x} y={y} lag={trail} standee={standee} spin={spin} grow={grow}>
+    <Box style={handfulOf(piece) ? cornered : box} x={x} y={y} w={w} h={h} lag={trail} standee={standee} spin={spin} grow={grow}>
       {piece.kind === 'counter' ? (
         <Counter piece={piece} color={color} selected={selected} k={laidOut} />
       ) : piece.kind === 'die' ? (
@@ -447,7 +449,9 @@ type BoxProps = {
   x: number;
   y: number;
   children: ReactNode;
-  /** MovingBox's own (see there). */
+  /** MovingBox's own (see there): its size, and the rest. */
+  w?: number;
+  h?: number;
   lag?: number;
   standee?: boolean;
   spin?: string;
@@ -455,44 +459,89 @@ type BoxProps = {
 };
 
 /**
- * A box for what can be carried in a handful: where it's moved to, it springs after (rather than jumping there) while
- * it's one of a handful (`lag`: how far back in the handful, from 0, under the finger), so a handful trails after the
- * finger, jostling; and once more as it's set down. A standee's layered as in StandeeBox.
+ * How a handful trails the finger (see MovingBox): the second one's pace (ms to close most of the gap), each further
+ * back this much slower, never slower than the most; and how they glide into the grid once set down.
  */
-function MovingBox({ style, x, y, lag, standee, spin = '0deg', grow = 1, children }: BoxProps) {
+const HANDFUL_TRAIL_MS = 45;
+const HANDFUL_TRAIL_STEP_MS = 18;
+const HANDFUL_TRAIL_MOST_MS = 140;
+const HANDFUL_SETTLE_MS = 70;
+
+/**
+ * A box for what can be carried in a handful: where it's moved to, it catches up smoothly (rather than jumping there)
+ * while it's one of a handful (`lag`: how far back in the handful, from 0, under the finger), so a handful trails
+ * after the finger; and once more as it's set down. A standee's layered as in StandeeBox.
+ */
+function MovingBox({ style, x, y, w = 0, h = 0, lag, standee, spin = '0deg', grow = 1, children }: BoxProps) {
   const camera = useContext(CameraTurnContext);
   const fallback = useSharedValue(1);
   const zero = useSharedValue(0);
   const a = camera?.a ?? fallback;
   const b = camera?.b ?? zero;
-  // How far it still has to go to where it lies (springing to nothing).
-  const tx = useSharedValue(0);
-  const ty = useSharedValue(0);
-  const was = useRef({ x, y, lag });
-  useEffect(() => {
+  // Where it's shown (its middle), and where it's headed: only this places it (its box sits at the corner), so it's
+  // never put somewhere by one thread and pulled back by the other. Headed somewhere, it closes a share of the gap
+  // each frame (never overshooting), at its pace (ms to close most of it); with no pace, it's just there.
+  const px = useSharedValue(x);
+  const py = useSharedValue(y);
+  const gx = useSharedValue(x);
+  const gy = useSharedValue(y);
+  const pace = useSharedValue(0);
+  const frame = useFrameCallback((info) => {
+    const p = pace.get();
+    const k = p > 0 ? Math.exp(-(info.timeSincePreviousFrame ?? 16) / p) : 0;
+    const step = (now: number, to: number) => (Math.abs((now - to) * k) < 0.05 ? to : to + (now - to) * k);
+    const nx = step(px.get(), gx.get());
+    const ny = step(py.get(), gy.get());
+    if (nx !== px.get()) px.set(nx);
+    if (ny !== py.get()) py.set(ny);
+  }, false);
+  const was = useRef(lag);
+  const stop = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useLayoutEffect(() => {
     const before = was.current;
-    was.current = { x, y, lag };
-    // One of a handful, or one just set down from one.
-    const back = lag ?? before.lag;
-    const dx = before.x - x;
-    const dy = before.y - y;
-    if (back === undefined || (!dx && !dy)) return;
-    // Further back in the handful, looser: it lags further and swings about more.
-    const spring = { damping: 12 + Math.min(4, back), stiffness: Math.max(70, 300 - back * 30), mass: 1 };
-    tx.set(tx.get() + dx);
-    ty.set(ty.get() + dy);
-    tx.set(withSpring(0, spring));
-    ty.set(withSpring(0, spring));
-  }, [x, y, lag, tx, ty]);
+    was.current = lag;
+    // One of a handful, or one just set down from one: headed there at its pace. Otherwise just there.
+    const back = lag ?? before;
+    // The one under the finger keeps right up with it; each further back trails a little more; set down, they all
+    // glide into the grid alike.
+    const ms = back === undefined ? 0 : lag === undefined ? HANDFUL_SETTLE_MS : lag === 0 ? 0 : Math.min(HANDFUL_TRAIL_MOST_MS, HANDFUL_TRAIL_MS + lag * HANDFUL_TRAIL_STEP_MS);
+    scheduleOnUI(
+      (tx: number, ty: number, p: number) => {
+        'worklet';
+        gx.set(tx);
+        gy.set(ty);
+        pace.set(p);
+        if (!p) {
+          px.set(tx);
+          py.set(ty);
+        }
+      },
+      x,
+      y,
+      ms,
+    );
+    if (back === undefined) return;
+    if (stop.current) clearTimeout(stop.current);
+    stop.current = null;
+    frame.setActive(true);
+    // (Settled once it's set down: nothing left to do each frame.)
+    if (lag === undefined) stop.current = setTimeout(() => frame.setActive(false), HANDFUL_SETTLE_MS * 8);
+  }, [x, y, lag, gx, gy, px, py, pace, frame]);
+  useEffect(
+    () => () => {
+      if (stop.current) clearTimeout(stop.current);
+    },
+    [],
+  );
   const moved = useAnimatedStyle(() => {
     const turn = Math.atan2(b.value, a.value);
     return {
-      transform: [{ translateX: tx.value }, { translateY: ty.value }, { rotate: spin }, { scale: grow }],
+      transform: [{ translateX: px.value - w / 2 }, { translateY: py.value - h / 2 }, { rotate: spin }, { scale: grow }],
       // (A handful carried, over everything else.)
       ...(lag !== undefined
         ? { zIndex: STANDEE_LAYER * 2 + lag }
         : standee
-          ? { zIndex: STANDEE_LAYER + Math.round((x + tx.value) * Math.sin(turn) + (y + ty.value) * Math.cos(turn)) }
+          ? { zIndex: STANDEE_LAYER + Math.round(px.value * Math.sin(turn) + py.value * Math.cos(turn)) }
           : {}),
     };
   });
