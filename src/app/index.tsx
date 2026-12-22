@@ -56,6 +56,10 @@ import { deckSize } from '../lib/types';
 import { colors } from '../theme';
 import { Text } from '../components/Text';
 import { TourSpot } from '../components/TourSpot';
+import { CardMeter, ProPill, Wordmark } from '../components/ProBits';
+
+/** How tall the logo is in the top bar. */
+const WORDMARK_HEIGHT = 26;
 
 /** What the walkthrough's deck is called. */
 const SAMPLE_DECK = 'Sample Deck';
@@ -789,8 +793,22 @@ export default function HomeScreen() {
 
   return (
     <View style={styles.screen}>
-      {/* The app's menu (help, its files, the examples): just its three lines, without iOS's glass bubble behind. */}
+      {/* The logo, top left (the bar's title is left empty). */}
+      <Stack.Toolbar placement="left">
+        <Stack.Toolbar.View hidesSharedBackground>
+          <View style={styles.wordmark}>
+            <Wordmark height={WORDMARK_HEIGHT} />
+          </View>
+        </Stack.Toolbar.View>
+      </Stack.Toolbar>
+      {/* The app's menu (help, its files, the examples): just its three lines, without iOS's glass bubble behind.
+          Before Pro, a gold PRO beside it, to the Pro screen. */}
       <Stack.Toolbar placement="right">
+        {!pro ? (
+          <Stack.Toolbar.View hidesSharedBackground>
+            <ProPill onPress={() => openPro()} />
+          </Stack.Toolbar.View>
+        ) : null}
         <Stack.Toolbar.Button
           icon="line.3.horizontal"
           tintColor={colors.accent}
@@ -810,6 +828,14 @@ export default function HomeScreen() {
         dropRange={dropRange}
         groupAt={groupAt}
         onDrop={dropHome}
+        // Before Pro, once half the free cards are used: how many, leading to the Pro screen.
+        header={
+          !pro && used >= FREE_CARD_LIMIT / 2 ? (
+            <View style={styles.meterWrap}>
+              <CardMeter used={used} onPress={() => openPro('cards')} />
+            </View>
+          ) : undefined
+        }
         bottomInset={insets.bottom + 92}
         contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 120 }]}
         footer={
@@ -1166,6 +1192,8 @@ const styles = StyleSheet.create({
   name: { color: colors.text, fontSize: 17, fontWeight: '600' },
   meta: { color: colors.textMuted, fontSize: 13, marginTop: 2 },
   hint: { color: colors.textMuted, fontSize: 13, textAlign: 'center', marginTop: 8 },
+  wordmark: { paddingHorizontal: 4 },
+  meterWrap: { marginBottom: 16 },
   empty: { alignItems: 'center', justifyContent: 'center', paddingVertical: 80, paddingHorizontal: 16, gap: 10 },
   emptyTitle: { color: colors.text, fontSize: 22, fontWeight: '700' },
   emptyBody: { color: colors.textMuted, fontSize: 15, textAlign: 'center', lineHeight: 21 },
