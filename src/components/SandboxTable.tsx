@@ -906,8 +906,13 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const camB = useSharedValue(0);
   const camX = useSharedValue(0);
   const camY = useSharedValue(0);
-  const readCamera = (): Camera => ({ a: camA.get(), b: camB.get(), tx: camX.get(), ty: camY.get() });
+  // The camera as last set from here. (A shared value set from here only changes on the UI thread a moment later,
+  // and read back before then it's still the old one: a drag restarted from that jumped the view back.) Cleared as
+  // the camera glides somewhere, when it's read back from the shared values (as they go) instead.
+  const [camSet] = useState(() => ({ cam: null as Camera | null }));
+  const readCamera = (): Camera => camSet.cam ?? { a: camA.get(), b: camB.get(), tx: camX.get(), ty: camY.get() };
   const writeCamera = (c: Camera) => {
+    camSet.cam = c;
     camA.set(c.a);
     camB.set(c.b);
     camX.set(c.tx);
@@ -4206,6 +4211,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const cam = readCamera();
     const to = { x: area.w / 2, y: (insets.top + TOP_BAR_H + handTop) / 2 };
     const glide = { duration: ARRIVE_MS, easing: ReEasing.inOut(ReEasing.cubic) };
+    camSet.cam = null;
     camX.set(withTiming(to.x - (cam.a * at.x - cam.b * at.y), glide));
     camY.set(withTiming(to.y - (cam.b * at.x + cam.a * at.y), glide));
     setTimeout(() => latest.get().saveCamera(), ARRIVE_MS + 50);
@@ -4514,6 +4520,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const spotKey = spot?.key ?? null;
   const glideCamera = (to: Camera) => {
     const t = { duration: SPOT_MS, easing: ReEasing.out(ReEasing.cubic) };
+    camSet.cam = null;
     camA.set(withTiming(to.a, t));
     camB.set(withTiming(to.b, t));
     camX.set(withTiming(to.tx, t));
@@ -6023,6 +6030,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const cam = readCamera();
     const to = { x: area.w / 2, y: (insets.top + TOP_BAR_H + handTop) / 2 };
     const glide = { duration: ARRIVE_MS, easing: ReEasing.inOut(ReEasing.cubic) };
+    camSet.cam = null;
     camX.set(withTiming(to.x - (cam.a * at.x - cam.b * at.y), glide));
     camY.set(withTiming(to.y - (cam.b * at.x + cam.a * at.y), glide));
     setTimeout(() => latest.get().saveCamera(), ARRIVE_MS + 50);
