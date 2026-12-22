@@ -14,10 +14,10 @@ import { colors } from '../theme';
 /** Why the screen was opened: the card limit reached, a deck file wanted, or something made with your own pictures. */
 type Reason = 'cards' | 'files' | 'components';
 
-const REASONS: Record<Reason, string> = {
+// (None for a Pro component: the perks below say it.)
+const REASONS: Partial<Record<Reason, string>> = {
   cards: `The free version holds ${FREE_CARD_LIMIT} cards. Pro removes the limit.`,
   files: 'Sharing and backing up decks and tables are part of Pro. Opening a file someone sends you is free.',
-  components: 'Adding custom art, custom tokens and your own faces on dice and coins is part of Pro. Every other component is free, and so is playing with ones a friend shares.',
 };
 
 const PERKS: [string, string][] = [

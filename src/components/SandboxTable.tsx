@@ -5262,7 +5262,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       const icon = (ios: string, android: string) => ({ ios, android, web: android }) as SheetTile['icon'];
       // Free, every one: cards (whole decks, or chosen one by one), dice, and the rest of the table's components, for
       // playing alongside a game.
-      // What's made with the player's own pictures, part of Pro. Without it: all three under one PRO heading (rather
+      // What's made with the player's own pictures, part of Pro. Without it: all four under one PRO heading (rather
       // than a tag on each), opening Pro. With it: custom art among the rest, as a token or a d6 of your own is made
       // from the Pieces and Dice menus.
       const customArt: SheetTile = {
@@ -5296,7 +5296,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         ...(pro
           ? {}
           : {
-              moreTiles: [customArt, toPro('Custom token', 'square.on.circle', 'category', 'shapes'), toPro('Custom d6', 'die.face.6', 'casino')],
+              moreTiles: [
+                customArt,
+                toPro('Custom token', 'square.on.circle', 'category', 'shapes'),
+                toPro('Custom standee', 'figure.stand', 'accessibility_new'),
+                toPro('Custom d6', 'die.face.6', 'casino'),
+              ],
               moreLocked: true,
             }),
         // Under them, always there: what's been copied, put down where the table was held (or in the middle of the
