@@ -18,7 +18,7 @@ import { useDecks } from '../lib/DecksContext';
 import { pageOrder, TOOL_NAMES } from '../lib/kit';
 import { askName } from '../lib/names';
 import { DeckFileError, deckIdsOn } from '../lib/deckFile';
-import { everythingFile, pickDeckFiles, readDeckFile, sizeOfContents, tableFile } from '../lib/deckExport';
+import { everythingFile, isTtsFile, pickDeckFiles, readDeckFile, sizeOfContents, tableFile } from '../lib/deckExport';
 import type { FileContents } from '../lib/deckExport';
 import { whileBusy } from '../lib/busy';
 import { backUpWithNotice, shareWithNotice } from '../lib/fileActions';
@@ -291,6 +291,8 @@ export default function HomeScreen() {
       const picked = await pickDeckFiles();
       if (!picked) return;
       if (picked.length > 1 && !pro) return openPro('files');
+      // A Tabletop Simulator table: its own screen says how its pictures are coming along.
+      if (picked.length === 1 && isTtsFile(picked[0])) return router.push({ pathname: '/open', params: { file: picked[0] } });
       let tooBig = false;
       let choose = false;
       await whileBusy('Opening')(async () => {

@@ -10,6 +10,7 @@ import { useDecks } from '../lib/DecksContext';
 import { DeckFileError } from '../lib/deckFile';
 import { readDeckFile } from '../lib/deckExport';
 import type { OpenedFile } from '../lib/deckExport';
+import type { TtsProgress } from '../lib/ttsImport';
 import { anyMatches, defaultChoices, fileSummary, takeHeldFile, useFileImport } from '../lib/useFileImport';
 import type { DeckChoice, FileChoices, FilePlan, TableChoice } from '../lib/useFileImport';
 import { colors } from '../theme';
@@ -39,6 +40,8 @@ export default function OpenFileScreen() {
   const [choices, setChoices] = useState<FileChoices | null>(handed ? defaultChoices(handed.plan) : null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  // A Tabletop Simulator table's pictures, as they're downloaded and cut.
+  const [progress, setProgress] = useState<TtsProgress | null>(null);
 
   // Read once, as it's opened (the copy iOS handed over goes once this screen's done with it); one handed over goes
   // the same way.
@@ -46,7 +49,7 @@ export default function OpenFileScreen() {
     let gone = false;
     let opened: OpenedFile | null = handed?.file ?? null;
     if (!handed && file) {
-      readDeckFile(file)
+      readDeckFile(file, (p) => !gone && setProgress(p), () => gone)
         .then((f) => {
           opened = f;
           if (gone) f.done();
@@ -182,9 +185,17 @@ export default function OpenFileScreen() {
               </Text>
             )}
             {matches}
+            {found.notes?.map((n) => (
+              <Text key={n} style={styles.body}>
+                {n}
+              </Text>
+            ))}
           </>
         ) : file || held ? (
-          <ActivityIndicator color={colors.accent} size="large" />
+          <>
+            <ActivityIndicator color={colors.accent} size="large" />
+            {progress ? <Text style={styles.body}>{`${progress.step}… ${progress.done} of ${progress.of}`}</Text> : null}
+          </>
         ) : (
           <Text style={styles.title}>No file to open</Text>
         )}

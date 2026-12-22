@@ -13,6 +13,9 @@ import type { DeckGroup } from './groups';
 import type { SavedKit } from './kitFile';
 import type { SandboxTable } from './sandbox';
 import { imageSize, readImageBytes } from './storage';
+import { looksLikeTts } from './tts';
+import { readTtsFile } from './ttsImport';
+import type { TtsProgress } from './ttsImport';
 import type { Deck } from './types';
 import { entryBytes, entryHead, isZip, ZipError, zipEntries, ZipWriter } from './zip';
 import type { ReadAt } from './zip';
@@ -186,8 +189,11 @@ export async function readFileAt(uri: string, earlier?: Map<string, Set<string>>
   return unpackFile(await file.text(), earlier);
 }
 
-/** A file read, its pictures still to be read from it as they're saved: `done` once they have been. */
-export type OpenedFile = UnpackedFile & { done: () => void };
+/**
+ * A file read, its pictures still to be read from it as they're saved: `done` once they have been. One made from
+ * something else (a Tabletop Simulator table) says what came differently, or not at all, in `notes`.
+ */
+export type OpenedFile = UnpackedFile & { done: () => void; notes?: string[] };
 
 /** A damaged zipped file, saying what's wrong with it (so a file that won't open can be told apart from another). */
 const damaged = (e?: unknown) => new DeckFileError(`This deck file is damaged.${e instanceof Error && e.message ? ` (${e.message})` : ''}`);
@@ -225,9 +231,10 @@ const partAlone = (part: FilePart) => `This is part ${part.n} of ${part.of}. Ope
 /**
  * Reads a Shufflevale file's decks, groups and tables from where it is (a copy of it, which goes once it's `done`
  * with: one picked, or one opened in the app from elsewhere). Throws a DeckFileError, with a message for the
- * player, if it isn't one, or is only a part of one.
+ * player, if it isn't one, or is only a part of one. A Tabletop Simulator table opens too (see ttsImport), saying how
+ * far along it is through `progress`, and stopping if `stopped` says so.
  */
-export async function readDeckFile(uri: string): Promise<OpenedFile> {
+export async function readDeckFile(uri: string, progress?: (p: TtsProgress) => void, stopped?: () => boolean): Promise<OpenedFile> {
   const file = new File(uri);
   let handle: ReturnType<File['open']> | null = null;
   const done = () => {
@@ -263,9 +270,17 @@ export async function readDeckFile(uri: string): Promise<OpenedFile> {
       return got === want ? out : out.subarray(0, got);
     };
     if (isZip(readAt(0, 4))) return { ...readZip(readAt, size), done };
-    // An older file.
+    const head = strFromU8(readAt(0, 256));
     opened.close();
     handle = null;
+    // A Tabletop Simulator table: made into one (its pictures downloaded), the copy of it no longer needed.
+    if (looksLikeTts(head)) {
+      if (size > MAX_FILE_BYTES) throw new DeckFileError('This file is too big to open (over 250 MB).');
+      const text = await file.text();
+      done();
+      return await readTtsFile(text, progress, stopped);
+    }
+    // An older file.
     const found = await readFileAt(uri);
     if (found.part && found.part.of > 1) throw new DeckFileError(partAlone(found.part));
     done();
@@ -273,6 +288,15 @@ export async function readDeckFile(uri: string): Promise<OpenedFile> {
   } catch (e) {
     done();
     throw e;
+  }
+}
+
+/** Whether a picked file is a Tabletop Simulator table (opened on its own screen, as it's downloaded: see app/open). */
+export function isTtsFile(uri: string): boolean {
+  try {
+    return looksLikeTts(headOf(uri));
+  } catch {
+    return false;
   }
 }
 

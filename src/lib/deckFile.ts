@@ -490,6 +490,12 @@ export function unpackManifest(text: string, picture: (name: string, ext: string
   });
 }
 
+/**
+ * A file made here from something else (a Tabletop Simulator table: see tts.ts), as its JSON, read back as any
+ * file is (so it's checked the same way); `picture` gives its pictures, by key.
+ */
+export const unpackBuilt = (file: Record<string, unknown>, picture: (key: string) => FilePicture): UnpackedFile => unpackWith(file, picture);
+
 /** The most groups a file is opened with. */
 const MAX_GROUPS = 200;
 
