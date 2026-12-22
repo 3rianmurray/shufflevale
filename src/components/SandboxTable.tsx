@@ -4757,7 +4757,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           ...(online && isManager && whoseTurn(online, table) !== null && whoseTurn(online, table) !== online.seat
             ? [{ label: `Skip ${playerName(table, whoseTurn(online, table)!)}’s turn`, onPress: () => endTurn(id) }]
             : []),
-          ...(online && !isGuestTable(id)
+          // Your own table, online or not (a guest's is the host's to save).
+          ...(!isGuestTable(id)
             ? [
                 {
                   label: 'Save this setup',
@@ -4767,7 +4768,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                       const { stacks, hands, pieces, trash, trashPieces, lockedGroups } = table;
                       updateSandbox({ ...table, savePoint: { stacks, hands, pieces, trash, trashPieces, lockedGroups } });
                       haptics.success();
-                      say(id, 'Saved');
+                      // (Told to the table's players; at a table that isn't online, the buzz is enough.)
+                      if (online) say(id, 'Saved');
                     };
                     if (!table.savePoint) return save();
                     Alert.alert('Replace your saved setup?', undefined, [
@@ -7411,7 +7413,15 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         clear
         // Scaling is kept as it's made: put away, it's done (and one undo).
         closeLabel={
-          menu?.kind === 'settings' || menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'align'
+          menu?.kind === 'settings' ||
+          menu?.kind === 'scale' ||
+          menu?.kind === 'rotate' ||
+          menu?.kind === 'dieValue' ||
+          menu?.kind === 'faces' ||
+          menu?.kind === 'align' ||
+          menu?.kind === 'tokenThickness' ||
+          menu?.kind === 'standeeTilt' ||
+          menu?.kind === 'zoneOpacity'
             ? 'Done'
             : undefined
         }
