@@ -121,6 +121,8 @@ export interface TablePiece {
   tokenShape?: TokenShape;
   /** How thick a token is, as a share of the usual (0 for flat, see TOKEN_THICKNESSES); none for the usual. */
   thickness?: number;
+  /** A token whose picture stands up on it, as a cardboard figure on its base does, facing whoever's looking. */
+  standing?: boolean;
   /** A running timer: when it runs out (ms since 1970). A paused one: how many seconds it had left. */
   endsAt?: number;
   left?: number;

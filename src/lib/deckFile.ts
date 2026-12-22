@@ -686,6 +686,7 @@ function pieceFrom(
   if (typeof v.shape === 'string' && PIECE_SHAPES.has(v.shape as PieceShape)) p.shape = v.shape as PieceShape;
   if (typeof v.look === 'string' && ZONE_LOOKS.has(v.look as ZoneLook)) p.look = v.look as ZoneLook;
   if (kind === 'token' && typeof v.tokenShape === 'string' && TOKEN_SHAPES.has(v.tokenShape as TokenShape)) p.tokenShape = v.tokenShape as TokenShape;
+  if (kind === 'token' && v.standing === true) p.standing = true;
   if (kind === 'token' && finite(v.thickness) && v.thickness >= 0 && v.thickness <= MAX_THICKNESS && v.thickness !== 1) p.thickness = v.thickness;
   const over = idFrom(v.over);
   if (over) p.over = over;

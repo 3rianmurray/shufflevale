@@ -235,7 +235,7 @@ import { TrashModal } from './TrashModal';
 import { DealPanel } from './DealPanel';
 import { RIFFLE_MS, Riffle } from './Riffle';
 import { StackSearchPanel } from './StackSearchPanel';
-import { Dice3DContext, ROLL_MS, TablePieceView, faceShape } from './TablePieceView';
+import { CameraTurnContext, Dice3DContext, ROLL_MS, TablePieceView, faceShape } from './TablePieceView';
 import { ScreenPointContext, SelectionRing } from './selectionRing';
 import { NumberSlider } from './NumberSlider';
 import { ScaleControl } from './ScaleControl';
@@ -902,6 +902,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       { scale: Math.hypot(camA.value, camB.value) },
     ],
   }));
+
+  // The camera's turn, for pictures standing up on tokens to keep facing the player (see Standee).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const cameraTurn = useMemo(() => ({ a: camA, b: camB }), []);
 
   /** The table's units in one screen point: what keeps the gold outlines one width however zoomed (see selectionRing). */
   const screenPoint = useDerivedValue(() => 1 / Math.max(0.01, Math.hypot(camA.value, camB.value)));
@@ -5021,7 +5025,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               scaleTile,
             ],
             [
-              ...(piece.image ? [{ kind: 'action' as const, label: 'Take the picture off', onPress: () => commit(setPiece(table, id, { image: undefined })) }] : []),
+              ...(piece.image
+                ? [
+                    { kind: 'toggle' as const, label: 'Stand up', value: !!piece.standing, onChange: (on: boolean) => commit(setPiece(table, id, { standing: on || undefined })) },
+                    { kind: 'action' as const, label: 'Take the picture off', onPress: () => commit(setPiece(table, id, { image: undefined })) },
+                  ]
+                : []),
               takeOffRow,
             ],
           );
@@ -6139,6 +6148,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   return (
     // Dice on a table in 3D (see Dice3DContext).
     <Dice3DContext.Provider value>
+    <CameraTurnContext.Provider value={cameraTurn}>
     <View
       style={[styles.root, { backgroundColor: theme.outside }]}
       // Every finger, wherever on the screen (menus' windows too: they're inside this): where menus open, on iPad.
@@ -7264,6 +7274,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         }}
       />
     </View>
+    </CameraTurnContext.Provider>
     </Dice3DContext.Provider>
   );
 }
