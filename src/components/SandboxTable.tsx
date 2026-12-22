@@ -262,6 +262,8 @@ import { Text } from './Text';
 const UNDO_STEPS = 30;
 /** A second tap on the same card within this long is a double tap (flipping it); a single tap's menu waits this long. */
 const DOUBLE_TAP_MS = 260;
+/** How long the photo picker (or camera, or Files) takes to go, so a full screen can come up after it. */
+const PICKER_GONE_MS = 450;
 /** A tap on empty table, then another held down within this long and this near: a lasso. */
 const LASSO_TAP_MS = 400;
 const LASSO_TAP_REACH = 40;
@@ -1771,7 +1773,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       // A standee's: set on its base, cut out to begin with (see StandeeModal).
       if (target.kind === 'standee') {
         const token = target.id ? now.table.pieces?.find((p) => p.id === target.id) : undefined;
-        return setStandeeEdit({ id: token?.id, uri, base: token ?? newPiece('token', 'standee', { x: 0, y: 0 }), figure: token?.figure, fresh: true });
+        const edit = { id: token?.id, uri, base: token ?? newPiece('token', 'standee', { x: 0, y: 0 }), figure: token?.figure, fresh: true };
+        // (Once the picker has quite gone: a full screen coming up while it's still going was lost, the first time.)
+        setTimeout(() => setStandeeEdit(edit), PICKER_GONE_MS);
+        return;
       }
       // A token's: cropped to a shape, chosen as it's cropped (a token's own to start with, or the last chosen).
       if (forToken) {
