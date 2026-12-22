@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { alignItems, trashPiece, takePiecesFromTrash, addPiece, clearTable, movePiece, snapToGrid, newPiece, pieceAt, piecesInShape, removePiece, rollDie, setPiece, newSandbox, PIECE_SIZE, THROW_MAX, THROW_MIN, throwDice, separateDice, movePieces, gridDice, DICE_SPACE, toggleTimer, parseTimerText, timerText, zoneAt, spotAt, zoneGripAt, resizeZone, ZONE_MIN, putInBag, drawFromBag, emptyBag, tableCardCount, prune, bagItems, itemKey, reorderBag, shuffleBag, allAlike, bagTakes, endSupply, raiseArt, artLevel, layerFlat, keepArtLevels, copyItems, pasteItems, clipCards, fitZone, trackSize, trackSpaceAt, pieceSizeOf, playground, keepCards, upgradeTable, fitSpots, settleStacks, zoneCellAt, labelAt, addScore, scoreColumns, scoreSize, scoreSpotAt, setScorePlayers, setScore, SCORE_PAD, SCORE_HEAD, SCORE_ROW, scoreWindow, resizeScore, faceCount, withFace, inDrawOrder, gridItems, pasteCopies, groupItems, ungroupItems, withGroups, groupMembers, groupBoxes, liesOver, lockGroups, staysPut, moveStacks, centerOnTable, TABLE_W, TABLE_H, standeeFrame } from './sandbox.ts';
+import { alignItems, trashPiece, takePiecesFromTrash, addPiece, clearTable, movePiece, snapToGrid, newPiece, pieceAt, piecesInShape, removePiece, rollDie, setPiece, newSandbox, PIECE_SIZE, THROW_MAX, THROW_MIN, throwDice, separateDice, movePieces, gridDice, DICE_SPACE, toggleTimer, parseTimerText, timerText, zoneAt, spotAt, zoneGripAt, resizeZone, ZONE_MIN, putInBag, drawFromBag, emptyBag, tableCardCount, prune, bagItems, itemKey, reorderBag, shuffleBag, allAlike, bagTakes, endSupply, raiseArt, artLevel, layerFlat, keepArtLevels, copyItems, pasteItems, clipCards, fitZone, trackSize, trackSpaceAt, pieceSizeOf, playground, keepCards, upgradeTable, fitSpots, settleStacks, zoneCellAt, labelAt, addScore, scoreColumns, scoreSize, scoreSpotAt, setScorePlayers, setScore, SCORE_PAD, SCORE_HEAD, SCORE_ROW, scoreWindow, resizeScore, faceCount, withFace, inDrawOrder, gridItems, pasteCopies, groupItems, ungroupItems, withGroups, groupMembers, groupBoxes, liesOver, lockGroups, staysPut, moveStacks, centerOnTable, TABLE_W, TABLE_H, standeeFrame, standeeLook } from './sandbox.ts';
 import type { TablePiece } from './sandbox.ts';
 
 test('dice are drawn (and found) the one further down and right in front; other pieces keep their places', () => {
@@ -407,6 +407,18 @@ test('a standee is picked up by its figure, which stands up as the table is seen
   // Set further over on its base, it's found there.
   const moved = { ...t, pieces: t.pieces!.map((p) => ({ ...p, figure: { h: 2, ratio: 0.5, x: 0.4 } })) };
   assert.equal(pieceAt(moved, 500 + size * 0.4, 500 - size * 1.5)?.piece.id, 's');
+});
+
+test('a table’s standee tilt flattens bases one way and figures the other, and they’re picked up as they’re drawn', () => {
+  assert.deepEqual(standeeLook(0), { base: 1, figure: 1 });
+  assert.deepEqual(standeeLook(-1), { base: 0.35, figure: 1 });
+  assert.deepEqual(standeeLook(1), { base: 1, figure: 0.35 });
+  const size = PIECE_SIZE.token.w;
+  const t = addPiece(table(), { ...newPiece('token', 's', { x: 500, y: 500 }), image: 'decks/x/a.png', standing: true, figure: { h: 2, ratio: 0.5 } });
+  assert.equal(pieceAt(t, 500, 500 - size * 1.5)?.piece.id, 's');
+  // Its figure flattened: no longer up there.
+  assert.equal(pieceAt({ ...t, standeeTilt: 1 }, 500, 500 - size * 1.5), null);
+  assert.equal(pieceAt({ ...t, standeeTilt: 1 }, 500, 500 - size * 0.5)?.piece.id, 's');
 });
 
 test('a standee fits its box until it is sized, its feet a little below its base’s middle', () => {

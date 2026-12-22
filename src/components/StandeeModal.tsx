@@ -50,11 +50,14 @@ const round = (v: number) => Math.round(v * 1000) / 1000;
  */
 export function StandeeModal({
   edit,
+  look = { base: 1, figure: 1 },
   canCut,
   onDone,
   onCancel,
 }: {
   edit: StandeeEdit | null;
+  /** How its table's standees are seen (see standeeLook), so it's shown as it'll look there. */
+  look?: { base: number; figure: number };
   /** Whether pictures can be cut out here (and the player may). */
   canCut: boolean;
   onDone: (r: StandeeResult) => void;
@@ -133,6 +136,7 @@ export function StandeeModal({
     const live = {
       figure: {} as StandeeFigure,
       S: 1,
+      squash: 1,
       h: 2,
       start: { x: 0, y: 0, h: 2 },
       from: { x: 0, y: 0 },
@@ -141,7 +145,7 @@ export function StandeeModal({
     };
     return { set: (next: Partial<typeof live>) => Object.assign(live, next), get: () => live };
   });
-  latest.set({ figure, S, h: f.h });
+  latest.set({ figure, S, h: f.h, squash: Math.max(0.1, look.base) });
   const [responder] = useState(() =>
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
@@ -163,7 +167,8 @@ export function StandeeModal({
         if (pinch) {
           return void latest.set({ pinch: 0, from: { x: g.dx, y: g.dy }, start: { x: now.x ?? 0, y: now.y ?? standeeFrame(now).feet.y, h } });
         }
-        setFigure({ ...now, x: clampFeet(start.x + (g.dx - from.x) / size), y: clampFeet(start.y + (g.dy - from.y) / size) });
+        // (Up and down the base as it's shown: squashed by the table's tilt.)
+        setFigure({ ...now, x: clampFeet(start.x + (g.dx - from.x) / size), y: clampFeet(start.y + (g.dy - from.y) / (size * latest.get().squash)) });
       },
     }),
   );
@@ -171,7 +176,9 @@ export function StandeeModal({
   const base: TablePiece | null = edit
     ? { ...edit.base, image: undefined, standing: undefined, angle: 0, x: mid.x, y: mid.y, scale: S / PIECE_SIZE.token.w }
     : null;
-  const box = { left: mid.x + f.left * S, top: mid.y + f.top * S, w: f.w * S, h: f.h * S };
+  // As its table shows standees: its feet where its squashed base puts them, its figure squashed from there.
+  const feetY = mid.y + f.feet.y * look.base * S;
+  const box = { left: mid.x + f.left * S, top: feetY - f.h * look.figure * S, w: f.w * S, h: f.h * look.figure * S };
   const shadow = Math.min(f.w * 0.62, 0.8) * S;
   const touched = figure.h !== undefined || figure.x !== undefined || figure.y !== undefined;
 
@@ -195,13 +202,13 @@ export function StandeeModal({
           {/* (Touches land on this, the whole space; nothing inside takes them.) */}
           <View style={StyleSheet.absoluteFill} {...responder.panHandlers}>
             {base && S > 0 ? (
-              <View style={StyleSheet.absoluteFill} pointerEvents="none">
+              <View style={[StyleSheet.absoluteFill, { transform: [{ translateY: mid.y - (area?.h ?? 0) / 2 }, { scaleY: look.base }, { translateY: (area?.h ?? 0) / 2 - mid.y }] }]} pointerEvents="none">
                 <TablePieceView piece={base} />
               </View>
             ) : null}
             {picture && S > 0 ? (
               <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-                <Oval x={mid.x + f.feet.x * S - shadow / 2} y={mid.y + f.feet.y * S - shadow * 0.14 - S * 0.02} width={shadow} height={shadow * 0.28} color="rgba(0,0,0,0.35)">
+                <Oval x={mid.x + f.feet.x * S - shadow / 2} y={feetY - shadow * 0.14 - S * 0.02} width={shadow} height={shadow * 0.28} color="rgba(0,0,0,0.35)">
                   <BlurMask blur={3} style="normal" />
                 </Oval>
                 <SkiaImage image={picture} x={box.left} y={box.top} width={box.w} height={box.h} fit="fill">
