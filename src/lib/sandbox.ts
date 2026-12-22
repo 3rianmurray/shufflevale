@@ -915,6 +915,9 @@ export function zoneCellAt(t: SandboxTable, x: number, y: number, card: { w: num
   return { at: { ...byNear[0], angle: 0 }, onto: there(byNear[0]) };
 }
 
+/** How a card settles in a card spot: turned as the spot is (upright, for one that isn't). */
+export const spotAngle = (spot: TablePiece) => normalizeAngle(spot.angle ?? 0);
+
 /** Whether a stack lies in a card spot (its middle on the spot's). */
 const inSpot = (s: { x: number; y: number }, spot: TablePiece) => Math.hypot(s.x - spot.x, s.y - spot.y) < 1;
 
@@ -929,9 +932,9 @@ export function settleStacks(t: SandboxTable, ids: string[], size: CardSize): Sa
     if (!s || s.locked) continue;
     const spot = spotAt(out, s.x, s.y);
     const settled = spot
-      ? { at: { x: spot.x, y: spot.y, angle: 0 } }
+      ? { at: { x: spot.x, y: spot.y, angle: spotAngle(spot) } }
       : zoneCellAt({ ...out, stacks: out.stacks.filter((x) => x.id !== id) }, s.x, s.y, cardSizeOf(s.cards[s.cards.length - 1], size));
-    if (settled) out = updateStack(out, id, (x) => ({ ...x, x: settled.at.x, y: settled.at.y, angle: 0 }));
+    if (settled) out = updateStack(out, id, (x) => ({ ...x, x: settled.at.x, y: settled.at.y, angle: settled.at.angle }));
   }
   return out;
 }
@@ -947,8 +950,8 @@ export function fitSpots(t: SandboxTable, size: CardSize): SandboxTable {
     for (let i = t.stacks.length - 1; i >= 0 && !held; i--) if (inSpot(t.stacks[i], spot)) held = t.stacks[i];
     if (!held) continue;
     const card = cardSizeOf(held.cards[held.cards.length - 1], size);
-    // A card turned a quarter of the way round lies the other way across.
-    const sideways = Math.abs(Math.abs(normalizeAngle(held.angle)) - 90) < 45;
+    // A card turned a quarter of the way round (from the spot) lies the other way across.
+    const sideways = Math.abs(Math.abs(normalizeAngle(held.angle - (spot.angle ?? 0))) - 90) < 45;
     const k = spot.scale ?? 1;
     const w = Math.round(((sideways ? card.h : card.w) + 2 * SPOT_ROOM) / k);
     const h = Math.round(((sideways ? card.w : card.h) + 2 * SPOT_ROOM) / k);

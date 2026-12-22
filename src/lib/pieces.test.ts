@@ -392,6 +392,15 @@ test('a card spot takes the size of the cards put in it, and a stack let go in i
   assert.equal(fitSpots(t, size), t);
 });
 
+test('a card spot turned a quarter lays the cards put in it that way, and keeps its own size', () => {
+  const size = () => ({ w: 100, h: 140 });
+  let t = addPiece(table(), { ...newPiece('spot', 's', { x: 500, y: 500 }), w: 116, h: 156, angle: -90 });
+  t = { ...t, stacks: [{ id: 'k', x: 520, y: 490, angle: 10, cards: [{ iid: 'a', deckId: 'd', cardId: 'c', faceUp: true }] }] };
+  t = fitSpots(settleStacks(t, ['k'], size), size);
+  assert.deepEqual([t.stacks[0].x, t.stacks[0].y, t.stacks[0].angle], [500, 500, -90]);
+  assert.deepEqual([t.pieces![0].w, t.pieces![0].h], [116, 156]);
+});
+
 test('a zone that lines up cards puts each in the free place nearest where it’s let go', () => {
   const card = { w: 100, h: 140 };
   // Room for three across and one down.
