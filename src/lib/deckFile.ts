@@ -642,8 +642,8 @@ const ZONE_LOOKS = new Set<ZoneLook>(['outline', 'filled', 'dashed']);
 /** The faintest a zone or card spot is drawn (as ZONE_OPACITY_MIN in sandbox.ts). */
 const ZONE_OPACITY_MIN = 0.1;
 const TOKEN_SHAPES = new Set<TokenShape>(['circle', 'square', 'hexagon', 'triangle', 'diamond', 'star']);
-/** The thickest a token can be (as TOKEN_THICKNESSES' thickest, in tokenShapes.ts). */
-const MAX_THICKNESS = 1.75;
+/** The thickest a token can be (as MAX_THICKNESS in tokenShapes.ts). */
+const MAX_THICKNESS = 3.5;
 const DIE_SIDES = [4, 6, 8, 10, 12, 20, 100];
 /** The most pieces a table is opened with, the most custom art (as ART_MAX), and a track's spaces (as TRACK_MAX). */
 const MAX_PIECES = 500;

@@ -1103,9 +1103,10 @@ function SolidSide({
  * A drawing for a piece `w` × `h` on the table, oversampled to stay sharp zoomed in (see OVERSAMPLE), with room
  * round it for a shadow. `at` takes a point in a 0–1 box over the piece to the drawing's own.
  */
-function artFrame(w: number, h: number, OS: number) {
-  // (At least as far as the shadow reaches, which is the same at any size: a small piece's would be cut off.)
-  const pad = Math.max(Math.max(w, h) * PAD, SHADOW_ROOM);
+function artFrame(w: number, h: number, OS: number, extra = 0) {
+  // (At least as far as the shadow reaches, which is the same at any size: a small piece's would be cut off. More,
+  // `extra`, for what reaches further: a thick token's side.)
+  const pad = Math.max(Math.max(w, h) * PAD, SHADOW_ROOM) + extra;
   const cw = (w + pad * 2) * OS;
   const ch = (h + pad * 2) * OS;
   const at = (p: Pt) => [(p[0] * w + pad) * OS, (p[1] * h + pad) * OS] as const;
@@ -1415,7 +1416,6 @@ function PlayingPiece({ piece, color, w, h, selected }: { piece: TablePiece; col
   const OS = useContext(OversampleContext);
   const rim = useRingWidth(OS);
   const art = artFrame(w, h, OS);
-  const shift = (pts: Pt[]): Pt[] => pts.map((p) => [p[0] + PIECE_DEPTH[0], p[1] + PIECE_DEPTH[1]]);
   const shape = piece.shape ?? 'meeple';
   // Each shape as outlines (several, drawn as one) and circles.
   const outlines: Pt[][] = [];
@@ -1455,26 +1455,15 @@ function PlayingPiece({ piece, color, w, h, selected }: { piece: TablePiece; col
     );
   }
   const sideColor = shade(color, -0.42);
-  /** Its whole outline, its parts and its side as one (for its gold rim, picked out: only round the outside). */
-  const silhouette = () => {
-    const all = Skia.PathBuilder.Make();
-    for (const moved of [false, true]) {
-      for (const o of outlines) all.addPath(art.poly(moved ? shift(o) : o));
-      for (const ci of circles) {
-        const q = art.at(moved ? [ci.at[0] + PIECE_DEPTH[0], ci.at[1] + PIECE_DEPTH[1]] : ci.at);
-        all.addCircle(q[0], q[1], art.len(ci.r));
-      }
-    }
-    return outsideOf(all.build());
-  };
-  const draw = (fill: string, moved: boolean, extra?: object) => (
+  /** Its top: its parts, in its color. */
+  const drawTop = () => (
     <>
       {outlines.map((o, i) => (
-        <Path key={`o${i}`} path={art.poly(moved ? shift(o) : o)} color={fill} {...extra} />
+        <Path key={`o${i}`} path={art.poly(o)} color={color} />
       ))}
       {circles.map((ci, i) => {
-        const q = art.at(moved ? [ci.at[0] + PIECE_DEPTH[0], ci.at[1] + PIECE_DEPTH[1]] : ci.at);
-        return <Circle key={`c${i}`} cx={q[0]} cy={q[1]} r={art.len(ci.r)} color={fill} {...extra} />;
+        const q = art.at(ci.at);
+        return <Circle key={`c${i}`} cx={q[0]} cy={q[1]} r={art.len(ci.r)} color={color} />;
       })}
     </>
   );
@@ -1508,32 +1497,40 @@ function PlayingPiece({ piece, color, w, h, selected }: { piece: TablePiece; col
       </View>
     );
   }
+  // A solid slab, as the cube and disc are: its top swept down and right to its foot, all one body, so its side
+  // reads as solid all the way down (not a second copy behind it).
+  const parts = (t: number, into: ReturnType<typeof Skia.PathBuilder.Make>) => {
+    const dx = PIECE_DEPTH[0] * t;
+    const dy = PIECE_DEPTH[1] * t;
+    for (const o of outlines) into.addPath(art.poly(o.map((p) => [p[0] + dx, p[1] + dy] as Pt)));
+    for (const ci of circles) {
+      const q = art.at([ci.at[0] + dx, ci.at[1] + dy]);
+      into.addCircle(q[0], q[1], art.len(ci.r));
+    }
+  };
+  const sweep = Skia.PathBuilder.Make();
+  for (let i = 0; i <= PIECE_SIDE_STEPS; i++) parts(i / PIECE_SIDE_STEPS, sweep);
+  const body = outsideOf(sweep.build());
+  const topOnly = Skia.PathBuilder.Make();
+  parts(0, topOnly);
+  const top = outsideOf(topOnly.build());
   return (
     <View style={StyleSheet.absoluteFill}>
       <Canvas style={art.style}>
-        {/* Its shadow, then its side (the shape again, a little down and right, darker), then its top. */}
-        <Group>
-          {outlines.map((o, i) => (
-            <Path key={`s${i}`} path={art.poly(shift(o))} color={sideColor}>
-              {pieceShadow(OS)}
-            </Path>
-          ))}
-          {circles.map((ci, i) => {
-            const q = art.at([ci.at[0] + PIECE_DEPTH[0], ci.at[1] + PIECE_DEPTH[1]]);
-            return (
-              <Circle key={`sc${i}`} cx={q[0]} cy={q[1]} r={art.len(ci.r)} color={sideColor}>
-                {pieceShadow(OS)}
-              </Circle>
-            );
-          })}
-        </Group>
-        {draw(sideColor, true)}
-        {draw(color, false)}
-        {selected ? <Path path={silhouette()} color={colors.accent} style="stroke" strokeWidth={rim} /> : null}
+        {/* Its shadow and side (the whole body, darker), then its top, lit along its edge as the cube's is. */}
+        <Path path={body} color={sideColor}>
+          {pieceShadow(OS)}
+        </Path>
+        <Path path={body} color={sideColor} />
+        {drawTop()}
+        <Path path={top} color={shade(color, 0.3)} style="stroke" strokeWidth={art.len(0.02)} opacity={0.55} />
+        {selected ? <Path path={body} color={colors.accent} style="stroke" strokeWidth={rim} /> : null}
       </Canvas>
     </View>
   );
 }
+/** How many copies of a meeple's or pawn's top make up its side (enough that it's one smooth body). */
+const PIECE_SIDE_STEPS = 10;
 
 /**
  * A token: a raised disc (or rounded square) with the player's own picture on top, or plain in its color. One
@@ -1722,7 +1719,8 @@ function Standee({ image, size, angle, figure, look }: { image: string; size: nu
 function RoundToken({ piece, color, size, selected, k, square }: { piece: TablePiece; color: string; size: number; selected: boolean; k: number; square: boolean }) {
   const OS = useContext(OversampleContext);
   const rim = useRingWidth(OS);
-  const art = artFrame(size, size, OS);
+  // (Room for a thick one's side, past the usual.)
+  const art = artFrame(size, size, OS, tokenSideRoom(piece, size));
   const c = art.at([0.5, 0.5]);
   // Its side, as thick as it's set (none at all, flat).
   const thick = thicknessOf(piece);
@@ -1805,6 +1803,8 @@ const SMOOTH: SamplingOptions = { filter: FilterMode.Linear, mipmap: MipmapMode.
 
 /** How far down and right a token's top is from its foot, as a share of its width, at the usual thickness. */
 const TOKEN_DEPTH: Pt = [0.04, 0.06];
+/** The room past a piece's usual a token needs for its side, thicker than the usual (none for one no thicker). */
+const tokenSideRoom = (piece: TablePiece, size: number) => size * TOKEN_DEPTH[1] * Math.max(0, thicknessOf(piece) - 1);
 /** How many copies of its outline make up a shaped token's side (enough that it reads as solid). */
 const TOKEN_SIDE_STEPS = 6;
 
@@ -1816,7 +1816,7 @@ function ShapedToken({ piece, shape, color, size, selected, k }: { piece: TableP
   const OS = useContext(OversampleContext);
   const rim = useRingWidth(OS);
   const picture = useImage(piece.image ? imageUri(piece.image) : null);
-  const art = artFrame(size, size, OS);
+  const art = artFrame(size, size, OS, tokenSideRoom(piece, size));
   // Its top inside the box, room left for its sides down and right of it; its picture a little inside that.
   const fit = (p: Pt, s = 1, mid: Pt = [0.47, 0.46]): Pt => [mid[0] + (p[0] - 0.5) * 0.92 * s, mid[1] + (p[1] - 0.5) * 0.92 * s];
   const outline = tokenOutline(shape);
