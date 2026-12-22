@@ -1543,14 +1543,18 @@ function Token(props: { piece: TablePiece; color: string; size: number; selected
   // Standing up: the token, plain, as its base, and its picture standing on it.
   const { piece } = props;
   const standing = !!piece.standing && !!piece.image;
-  const base = standing ? { ...props, piece: { ...piece, image: undefined } } : props;
+  // (A standee's base: just its top, flat; its side's drawn as it's seen, below: see StandeeBase.)
+  const base = standing ? { ...props, piece: { ...piece, image: undefined, thickness: 0 } } : props;
   const shape = tokenShapeOf(piece);
   const look = useContext(StandeeLookContext);
   const drawn = shape === 'circle' || shape === 'square' ? <RoundToken {...base} square={shape === 'square'} /> : <ShapedToken {...base} shape={shape} />;
+  if (!standing) return drawn;
   return (
     <>
-      {standing && look.base !== 1 ? <SquashedBase squash={look.base} angle={piece.angle ?? 0}>{drawn}</SquashedBase> : drawn}
-      {standing ? <Standee image={piece.image!} size={props.size} angle={piece.angle ?? 0} figure={piece.figure} look={look} /> : null}
+      <StandeeBase shape={shape} color={props.color} size={props.size} thickness={thicknessOf(piece)} angle={piece.angle ?? 0} look={look}>
+        {drawn}
+      </StandeeBase>
+      <Standee image={piece.image!} size={props.size} angle={piece.angle ?? 0} figure={piece.figure} look={look} />
     </>
   );
 }
@@ -1561,22 +1565,97 @@ function Token(props: { piece: TablePiece; color: string; size: number; selected
  */
 export const StandeeLookContext = createContext({ base: 1, figure: 1 });
 
-/** A standee's base, squashed up and down the screen (`squash`: how tall it's drawn), however it and the table are turned. */
-function SquashedBase({ squash, angle, children }: { squash: number; angle: number; children: ReactNode }) {
+/** How deep a standee's base's side looks (a share of its width), at the usual thickness, seen from low down. */
+const STANDEE_BASE_DEPTH = 0.09;
+/** Room round a standee's base's side for it to turn into (a share of its width each way). */
+const STANDEE_BASE_ROOM = 0.3;
+
+/**
+ * A standee's base as it's seen from the side (see standeeLook): its top (`children`, drawn flat) squashed up and
+ * down the screen, and its side under it, straight down the screen and deeper the lower it's seen from, however it
+ * and the table are turned.
+ */
+function StandeeBase({
+  shape,
+  color,
+  size,
+  thickness,
+  angle,
+  look,
+  children,
+}: {
+  shape: TokenShape;
+  color: string;
+  size: number;
+  thickness: number;
+  angle: number;
+  look: { base: number; figure: number };
+  children: ReactNode;
+}) {
+  const OS = useContext(OversampleContext);
   const camera = useContext(CameraTurnContext);
   const fallback = useSharedValue(1);
   const zero = useSharedValue(0);
   const a = camera?.a ?? fallback;
   const b = camera?.b ?? zero;
-  const style = useAnimatedStyle(() => {
+  const squash = look.base;
+  // Its side, as deep as it is thick, as much as it shows from this low.
+  const depth = size * STANDEE_BASE_DEPTH * thickness * look.figure;
+  const room = size * STANDEE_BASE_ROOM;
+  // Its outline round its middle (its top's: see RoundToken's and ShapedToken's), in the base's own units.
+  const outline = useMemo(() => tokenOutline(shape).map(([x, y]) => [(x - 0.5) * 0.96 * size, (y - 0.5) * 0.96 * size] as const), [shape, size]);
+  const top = useAnimatedStyle(() => {
     // Turned to the screen, squashed, and turned back.
     const turn = Math.atan2(b.value, a.value) + (angle * Math.PI) / 180;
     return { transform: [{ rotate: `${-turn}rad` }, { scaleY: squash }, { rotate: `${turn}rad` }] };
   });
+  const upright = useAnimatedStyle(() => {
+    const turn = Math.atan2(b.value, a.value) + (angle * Math.PI) / 180;
+    return { transform: [{ rotate: `${-turn}rad` }] };
+  });
+  // The side: its outline as seen (turned, squashed), copied a step at a time down to its foot, as one shape.
+  const side = useDerivedValue(() => {
+    const turn = Math.atan2(b.value, a.value) + (angle * Math.PI) / 180;
+    const cos = Math.cos(turn);
+    const sin = Math.sin(turn);
+    const mid = size / 2 + room;
+    const path = Skia.PathBuilder.Make();
+    const steps = depth > 0 ? Math.max(2, Math.ceil(depth / Math.max(1, size * 0.01))) : 0;
+    for (let i = 0; i <= steps; i++) {
+      const drop = steps ? (depth * i) / steps : 0;
+      outline.forEach(([x, y], j) => {
+        const px = (mid + x * cos - y * sin) * OS;
+        const py = (mid + (x * sin + y * cos) * squash + drop) * OS;
+        if (j === 0) path.moveTo(px, py);
+        else path.lineTo(px, py);
+      });
+      path.close();
+    }
+    return path.build();
+  });
+  const box = size + room * 2;
+  const tall = box + depth;
+  // (Drawn bigger and scaled down, as every piece is, to stay sharp zoomed in: see artFrame.)
+  const canvas = { position: 'absolute' as const, width: box * OS, height: tall * OS, left: -(box * OS - box) / 2, top: -(tall * OS - tall) / 2, transform: [{ scale: 1 / OS }] };
   return (
-    <Reanimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, style]}>
-      {children}
-    </Reanimated.View>
+    <>
+      {depth > 0 ? (
+        <Reanimated.View
+          pointerEvents="none"
+          // (Turned about the base's middle.)
+          style={[{ position: 'absolute', left: -room, top: -room, width: box, height: tall, transformOrigin: [room + size / 2, room + size / 2, 0] }, upright]}>
+          <Canvas style={canvas}>
+            <Path path={side} color={shade(color, -0.45)}>
+              {pieceShadow(OS)}
+            </Path>
+            <Path path={side} color={shade(color, -0.45)} />
+          </Canvas>
+        </Reanimated.View>
+      ) : null}
+      <Reanimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, top]}>
+        {children}
+      </Reanimated.View>
+    </>
   );
 }
 

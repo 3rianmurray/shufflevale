@@ -1150,14 +1150,19 @@ export const STANDEE_MAX_H = 5;
 
 /**
  * Standees as their table's tilt (see SandboxTable.standeeTilt) shows them: how tall their bases are drawn (squashed
- * up and down the screen, as if seen from the side) and their figures. Untilted, both as they are; tilted one way
- * (-1), the bases flatten, the other (1), the figures do.
+ * up and down the screen) and their figures, together, as if seen from higher or lower: toward -1, from low down,
+ * the bases flatten as the figures stand taller; toward 1, from overhead, the bases round out as the figures shorten.
+ * Each is at its full height at its own end (and both at about three quarters, untilted).
  */
 export function standeeLook(tilt = 0): { base: number; figure: number } {
-  // How flat a base (or figure) gets, at the tilt's end.
-  const flattest = 0.35;
   const t = Math.max(-1, Math.min(1, Number.isFinite(tilt) ? tilt : 0));
-  return { base: t < 0 ? 1 + t * (1 - flattest) : 1, figure: t > 0 ? 1 - t * (1 - flattest) : 1 };
+  // Seen from 20° above the table (at -1) to 70° (at 1): a base is drawn as tall as the sine of that, a figure the
+  // cosine, each against its tallest.
+  const low = (20 * Math.PI) / 180;
+  const high = (70 * Math.PI) / 180;
+  const v = low + ((t + 1) / 2) * (high - low);
+  const round = (n: number) => Math.round(n * 1000) / 1000;
+  return { base: round(Math.sin(v) / Math.sin(high)), figure: round(Math.cos(v) / Math.cos(low)) };
 }
 
 /**

@@ -397,27 +397,31 @@ test('a standee is picked up by its figure, which stands up as the table is seen
   const t = addPiece(table(), { ...newPiece('token', 's', { x: 500, y: 500 }), image: 'decks/x/a.png', standing: true, figure: { h: 2, ratio: 0.5 } });
   // Its base, and its figure's head, above it as seen.
   assert.equal(pieceAt(t, 500, 500)?.piece.id, 's');
-  assert.equal(pieceAt(t, 500, 500 - size * 1.5)?.piece.id, 's');
+  assert.equal(pieceAt(t, 500, 500 - size * 1.2)?.piece.id, 's');
   // Not beside its head (it's narrow), nor above it once it's lying down.
-  assert.equal(pieceAt(t, 500 + size * 0.8, 500 - size * 1.5), null);
-  assert.equal(pieceAt({ ...t, pieces: t.pieces!.map((p) => ({ ...p, standing: undefined })) }, 500, 500 - size * 1.5), null);
+  assert.equal(pieceAt(t, 500 + size * 0.8, 500 - size * 1.2), null);
+  assert.equal(pieceAt({ ...t, pieces: t.pieces!.map((p) => ({ ...p, standing: undefined })) }, 500, 500 - size * 1.2), null);
   // The table seen turned a quarter: its figure stands the other way across the table.
-  assert.equal(pieceAt(t, 500, 500 - size * 1.5, 0, 90), null);
-  assert.equal(pieceAt(t, 500 - size * 1.5, 500, 0, 90)?.piece.id, 's');
+  assert.equal(pieceAt(t, 500, 500 - size * 1.2, 0, 90), null);
+  assert.equal(pieceAt(t, 500 - size * 1.2, 500, 0, 90)?.piece.id, 's');
   // Set further over on its base, it's found there.
   const moved = { ...t, pieces: t.pieces!.map((p) => ({ ...p, figure: { h: 2, ratio: 0.5, x: 0.4 } })) };
-  assert.equal(pieceAt(moved, 500 + size * 0.4, 500 - size * 1.5)?.piece.id, 's');
+  assert.equal(pieceAt(moved, 500 + size * 0.4, 500 - size * 1.2)?.piece.id, 's');
 });
 
-test('a table’s standee tilt flattens bases one way and figures the other, and they’re picked up as they’re drawn', () => {
-  assert.deepEqual(standeeLook(0), { base: 1, figure: 1 });
-  assert.deepEqual(standeeLook(-1), { base: 0.35, figure: 1 });
-  assert.deepEqual(standeeLook(1), { base: 1, figure: 0.35 });
+test('a table’s standee tilt flattens bases as figures stand taller, together, and they’re picked up as they’re drawn', () => {
+  assert.deepEqual(standeeLook(-1), { base: 0.364, figure: 1 });
+  assert.deepEqual(standeeLook(1), { base: 1, figure: 0.364 });
+  assert.deepEqual(standeeLook(0), { base: 0.752, figure: 0.752 });
+  // Every step one way: the base rounder, the figure shorter.
+  const a = standeeLook(0.2);
+  const b = standeeLook(0.4);
+  assert.ok(b.base > a.base && b.figure < a.figure);
   const size = PIECE_SIZE.token.w;
   const t = addPiece(table(), { ...newPiece('token', 's', { x: 500, y: 500 }), image: 'decks/x/a.png', standing: true, figure: { h: 2, ratio: 0.5 } });
-  assert.equal(pieceAt(t, 500, 500 - size * 1.5)?.piece.id, 's');
+  assert.equal(pieceAt(t, 500, 500 - size * 1.2)?.piece.id, 's');
   // Its figure flattened: no longer up there.
-  assert.equal(pieceAt({ ...t, standeeTilt: 1 }, 500, 500 - size * 1.5), null);
+  assert.equal(pieceAt({ ...t, standeeTilt: 1 }, 500, 500 - size * 1.2), null);
   assert.equal(pieceAt({ ...t, standeeTilt: 1 }, 500, 500 - size * 0.5)?.piece.id, 's');
 });
 
