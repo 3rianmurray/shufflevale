@@ -2518,6 +2518,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         handful?: string[];
         /** How far the finger's gone since the handful last clattered (screen points), and when it did. */
         clatter?: { travel: number; at: number; last: Pt };
+        /** A second finger sliding the table as several are carried (which, where it came down, the camera then). */
+        pan?: { id: number; from: Pt; cam: Camera } | null;
       },
       /** Waiting to see if a press on a stack is held (the whole stack comes) rather than dragged (its top card). */
       holdTimer: null as null | ReturnType<typeof setTimeout>,
@@ -3377,6 +3379,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           touch.piece.twist = { id: c.id, from: fingerAngle(first.now, { x: c.x, y: c.y }), base: touch.piece.turn ?? art.angle ?? 0 };
           touch.piece.moved = true;
         }
+        // Several carried (a handful, or a picked-out group): a second finger anywhere else slides the table under
+        // them, so they can be taken further than the screen shows.
+        if (c && touch.piece.moved && touch.piece.group.length > 1 && !touch.piece.pan && !L.cameraLocked) {
+          clearHold();
+          touch.piece.pan = { id: c.id, from: { x: c.x, y: c.y }, cam: readCamera() };
+        }
         return;
       }
       // Other fingers while a lasso is drawn: ignored.
@@ -3535,6 +3543,15 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             if (riders.stackIds.length || riders.pieceIds.length) touch.piece.riders = riders;
           }
           haptics.lift();
+        }
+        // Slid by a second finger: the table follows it (not turned or zoomed), what's carried staying under the first.
+        const pan = touch.piece.pan && touch.fingers.get(touch.piece.pan.id);
+        if (touch.piece.pan && pan) {
+          const cam = moveCamera(touch.piece.pan.cam, [touch.piece.pan.from], [pan.now], false);
+          const mid = latest.get().viewMid;
+          writeCamera(mid ? keepTableInView(cam, mid) : cam);
+        } else if (touch.piece.pan) {
+          touch.piece.pan = null;
         }
         const w = toTable(readCamera(), f.now.x, f.now.y);
         // Twisted by a second finger: turned round with it, settling onto the table's 45° steps when close.
