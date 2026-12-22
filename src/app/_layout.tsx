@@ -47,11 +47,12 @@ export default function RootLayout() {
             headerTintColor: colors.text,
             headerShadowVisible: false,
             contentStyle: { backgroundColor: colors.bg },
-            // Just the back arrow, not the previous screen's title (e.g. "My Decks"), which crowded the header.
+            // Just the back arrow, not the previous screen's title (e.g. "Shufflevale"), which crowded the header.
             headerBackButtonDisplayMode: 'minimal',
           }}
         >
-          <Stack.Screen name="index" options={{ title: 'My Decks' }} />
+          {/* The logo stands in for a title (see index). */}
+          <Stack.Screen name="index" options={{ title: 'Shufflevale', headerTitle: () => null }} />
           {/* No swipe-back: dragging a card to reorder it would leave the screen instead (see play/[id]). */}
           <Stack.Screen name="deck/[id]" options={{ title: 'Edit Deck', gestureEnabled: false }} />
           {/*

@@ -3,11 +3,12 @@ import { useEffect, useRef } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AppIcon } from '../components/AppIcon';
 import { Button } from '../components/Button';
+import { CardMeter, ProPill, Wordmark } from '../components/ProBits';
 import { Text } from '../components/Text';
-import { FREE_CARD_LIMIT } from '../lib/limits';
-import { buyPro, isPro, restorePro, useProState } from '../lib/pro';
+import { useDecks } from '../lib/DecksContext';
+import { cardsUsed, FREE_CARD_LIMIT } from '../lib/limits';
+import { buyPro, exampleAllowances, isPro, restorePro, useProState } from '../lib/pro';
 import { colors } from '../theme';
 
 /** Why the screen was opened: the card limit reached, a deck file wanted, or something made with your own pictures. */
@@ -21,8 +22,8 @@ const REASONS: Record<Reason, string> = {
 
 const PERKS: [string, string][] = [
   ['Unlimited cards', `No ${FREE_CARD_LIMIT}-card limit: every deck for every game, and every prototype.`],
-  ['Custom pieces', 'Add custom art to the table: game boards, player dashboards, score tracks, and more. Plus custom tokens and your own faces on dice and coins.'],
-  ['Share decks, tables and kits', 'Send a deck, a group, a whole table or a kit to a friend as one file. Opening it is free for them.'],
+  ['Custom pieces', 'Game boards, dashboards and score tracks from your own art. Plus standees, custom tokens and your own faces on dice and coins.'],
+  ['Share decks, tables and kits', 'Send any of them to a friend as one file. Opening it is free for them.'],
   ['Back up', 'Keep everything safe in Files, and bring it to a new device.'],
   ['Support Shufflevale', 'Made by one person. Every Pro keeps it growing.'],
 ];
@@ -34,6 +35,8 @@ export default function ProScreen() {
   const { width, height } = useWindowDimensions();
   const pro = useProState();
   const on = isPro(pro);
+  const { decks } = useDecks();
+  const used = cardsUsed(decks, exampleAllowances());
 
   // Bought (or restored) while it's open: done, back to what they were doing.
   const wasOn = useRef(on);
@@ -44,9 +47,17 @@ export default function ProScreen() {
 
   const body = (
     <>
-      <AppIcon size={96} />
-      <Text style={styles.title}>Shufflevale Pro</Text>
+      <View style={styles.brand} accessible accessibilityRole="header" accessibilityLabel="Shufflevale Pro">
+        <Wordmark height={40} />
+        <ProPill big />
+      </View>
+      <Text style={styles.tagline}>Everything you make, without limits.</Text>
       {reason && REASONS[reason] && !on ? <Text style={styles.reason}>{REASONS[reason]}</Text> : null}
+      {!on ? (
+        <View style={styles.meter}>
+          <CardMeter used={used} />
+        </View>
+      ) : null}
 
       <View style={styles.perks}>
         {PERKS.map(([title, body]) => (
@@ -139,7 +150,9 @@ const styles = StyleSheet.create({
   // Only as tall as what's in it (up to the card's most).
   cardScroll: { flexGrow: 0 },
   content: { alignItems: 'center', padding: 24, paddingTop: 32 },
-  title: { color: colors.text, fontSize: 26, fontWeight: '700', marginTop: 14 },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
+  tagline: { color: colors.textMuted, fontSize: 16, textAlign: 'center', marginTop: 12 },
+  meter: { alignSelf: 'stretch', marginTop: 20 },
   reason: { color: colors.accent, fontSize: 15, textAlign: 'center', marginTop: 10, lineHeight: 21 },
   perks: { alignSelf: 'stretch', backgroundColor: colors.surface, borderRadius: 14, padding: 16, gap: 14, marginTop: 22 },
   perk: { flexDirection: 'row', gap: 12 },
