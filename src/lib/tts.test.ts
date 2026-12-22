@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { unpackBuilt } from './deckFile.ts';
-import { cellRect, isTtsSave, looksLikeTts, pictureKey, ttsFile, ttsNotes, ttsPictures, ttsUrl } from './tts.ts';
+import { cellRect, isTtsSave, looksLikeTts, pictureKey, standeeOf, ttsFile, ttsNotes, ttsPictures, ttsUrl } from './tts.ts';
 import type { TtsSave } from './tts.ts';
 
 const SHEET = { FaceURL: 'http://cloud-3.steamusercontent.com/ugc/1/A/', BackURL: 'http://example.com/back.jpg', NumWidth: 10, NumHeight: 7 };
@@ -140,6 +140,55 @@ test('decks, a table laid out as it was, and what came differently', () => {
   assert.equal(figure.color, '#e24b4a');
   assert.equal(bag.items!.filter((i) => i.card).length, 1);
   assert.deepEqual(ttsNotes(built.summary), ['1 3D figure is shown as a playing piece.', 'Left out: 1 PDF.']);
+});
+
+// A cardboard standee: its figure front and back (the picture's left three quarters), on a base 0.6 across.
+const STANDEE_OBJ = `
+v -0.6 0.05 0
+v 0.6 0.05 0
+v 0.6 1.4 0
+v -0.6 1.4 0
+v -0.3 0.05 -0.3
+v 0.3 0.05 -0.3
+v 0.3 0.05 0.3
+v -0.3 0.05 0.3
+vt 0 0
+vt 0.75 0
+vt 0.75 1
+vt 0 1
+vt 0.8 0.4
+vt 1 0.4
+vt 1 0.6
+vt 0.8 0.6
+f 1/1 2/2 3/3 4/4
+f 4/4 3/3 2/2 1/1
+f 8/8 7/7 6/6 5/5
+`;
+
+test('a 3D model that is a cardboard standee: its figure, and its base', () => {
+  const s = standeeOf(STANDEE_OBJ)!;
+  assert.deepEqual([s.x0, s.y0, s.x1, s.y1], [0, 0, 0.75, 1]);
+  assert.ok(Math.abs(s.base - 0.6) < 1e-9);
+  // A solid one (a cube) isn't.
+  const cube = 'v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\nvt 0 0\nf 1/1 2/1 3/1 4/1\nf 5/1 8/1 7/1 6/1\nf 1/1 5/1 6/1 2/1\nf 4/1 3/1 7/1 8/1\nf 1/1 4/1 8/1 5/1\nf 2/1 6/1 7/1 3/1';
+  assert.equal(standeeOf(cube), null);
+});
+
+test('a standee comes as a token with its picture standing on it, in its bag’s color', () => {
+  const model = { Name: 'Custom_Model', Nickname: 'Dweller', CustomMesh: { MeshURL: 'http://example.com/m.obj', DiffuseURL: 'http://example.com/m.png' }, Transform: { posX: 0, posZ: 0, scaleX: 2 } };
+  const withModel: TtsSave = { ...save, ObjectStates: [{ Name: 'Bag', Nickname: 'Blue Dwellers', Transform: { posX: 1, posZ: 1 }, ContainedObjects: [model] }] };
+  const key = 'f:https://example.com/m.png#https://example.com/m.obj';
+  assert.ok(ttsPictures(withModel).some((p) => pictureKey(p) === key));
+  const built = ttsFile(withModel, (k) => (k === key ? { w: 400, h: 500, base: 0.6 } : allThere()));
+  const bag = unpackBuilt(built.file, (k) => ({ ext: 'png', data: k })).tables[0].pieces!.find((p) => p.kind === 'bag')!;
+  const figure = bag.items![0].piece!;
+  assert.equal(figure.kind, 'token');
+  assert.equal(figure.standing, true);
+  assert.equal(figure.color, '#378add');
+  assert.deepEqual(built.summary.figures, 1);
+  // Its picture couldn't be cut (not a standee): a playing piece stands in.
+  const plain = ttsFile(withModel, (k) => (k === key ? undefined : allThere()));
+  assert.equal(unpackBuilt(plain.file, (k) => ({ ext: 'png', data: k })).tables[0].pieces!.find((p) => p.kind === 'bag')!.items![0].piece!.kind, 'meeple');
 });
 
 test('cards and art whose pictures could not be had are left out', () => {

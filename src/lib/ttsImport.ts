@@ -10,8 +10,9 @@ import type { FilePicture } from './deckFile';
 import type { OpenedFile } from './deckExport';
 import { newId } from './id';
 import { hasTransparency } from './images';
-import { cellRect, isTtsSave, MAX_TTS_PICTURES, pictureKey, ttsFile, ttsNotes, ttsPictures } from './tts';
-import type { TtsPicture } from './tts';
+import { pngDrawnBox } from './pngAlpha';
+import { cellRect, isTtsSave, MAX_TTS_PICTURES, pictureKey, standeeOf, ttsFile, ttsNotes, ttsPictures } from './tts';
+import type { TtsPicture, TtsPixels } from './tts';
 
 /** How far along opening one is, to show: what's being done, and how many of how many. */
 export interface TtsProgress {
@@ -25,6 +26,10 @@ const CARD_SIDE = 1100;
 const PICTURE_SIDE = 2048;
 /** The most pixels a sheet is opened at (made smaller as it's read, if it's bigger): 160 MB of memory. */
 const SHEET_PIXELS = 40_000_000;
+/** The biggest 3D model read for whether it's a cardboard figure, a figure's tallest once cut, and how wide a copy is looked at to trim it. */
+const MAX_MESH_BYTES = 2_000_000;
+const FIGURE_SIDE = 900;
+const TRIM_LOOK = 240;
 /** How many pictures are downloaded at once. */
 const AT_ONCE = 4;
 
@@ -153,8 +158,50 @@ export async function readTtsFile(text: string, progress?: (p: TtsProgress) => v
         opened.release();
       }
     }
+    // Cardboard figures: each model's shape downloaded and read (see standeeOf), and its figure cut from its picture,
+    // trimmed to what's drawn. One that isn't a standee stays a playing piece.
+    const figureSizes = new Map<string, { w: number; h: number; base: number }>();
+    const models = wanted.filter((p): p is Extract<TtsPicture, { mesh: string }> => 'mesh' in p && got.has(p.url));
+    for (const p of models) {
+      if (stopped?.()) throw new DeckFileError('Stopped.');
+      try {
+        const mesh = await File.downloadFileAsync(p.mesh, new File(folder, `m${newId()}.obj`));
+        const shape = (mesh.size ?? 0) <= MAX_MESH_BYTES ? standeeOf(await mesh.text()) : null;
+        mesh.delete();
+        if (!shape) continue;
+        const pic = got.get(p.url)!;
+        const rect = { originX: Math.round(shape.x0 * pic.w), originY: Math.round(shape.y0 * pic.h), width: Math.round((shape.x1 - shape.x0) * pic.w), height: Math.round((shape.y1 - shape.y0) * pic.h) };
+        if (rect.width < 8 || rect.height < 8) continue;
+        const ref = await ImageManipulator.manipulate(pic.file.uri).crop(rect).renderAsync();
+        let figure = ref;
+        try {
+          // Trimmed to what's drawn, from a small copy's see-through parts.
+          if (pic.ext === 'png') {
+            const look = await (await ImageManipulator.manipulate(ref).resize({ width: Math.min(TRIM_LOOK, ref.width) }).renderAsync()).saveAsync({ format: SaveFormat.PNG });
+            const box = pngDrawnBox(new File(look.uri).bytesSync());
+            new File(look.uri).delete();
+            if (box) {
+              const pad = 0.01;
+              const x0 = Math.max(0, box.x0 - pad);
+              const y0 = Math.max(0, box.y0 - pad);
+              const trim = { originX: Math.round(x0 * ref.width), originY: Math.round(y0 * ref.height), width: Math.round((Math.min(1, box.x1 + pad) - x0) * ref.width), height: Math.round((Math.min(1, box.y1 + pad) - y0) * ref.height) };
+              const trimmed = ImageManipulator.manipulate(ref).crop(trim);
+              figure = await (trim.height > FIGURE_SIDE ? trimmed.resize({ height: FIGURE_SIDE }) : trimmed).renderAsync();
+            }
+          }
+          const kept = await keep(figure, pic.ext === 'png', 'f');
+          pictures.set(pictureKey(p), kept);
+          figureSizes.set(pictureKey(p), { w: figure.width, h: figure.height, base: shape.base });
+        } finally {
+          if (figure !== ref) figure.release();
+          ref.release();
+        }
+      } catch {
+        // Its shape couldn't be had or read: a playing piece stands in for it.
+      }
+    }
     for (const p of wanted) {
-      if ('cell' in p) continue;
+      if ('cell' in p || 'mesh' in p) continue;
       const pic = got.get(p.url);
       if (!pic) continue;
       const small = Math.max(pic.w, pic.h) <= PICTURE_SIDE;
@@ -173,10 +220,13 @@ export async function readTtsFile(text: string, progress?: (p: TtsProgress) => v
     }
 
     // The table worked out with the sizes of what came, then read back as any file is.
-    const sizeOf = new Map(wanted.flatMap((p) => {
-      const pic = got.get(p.url);
-      return pic && pictures.has(pictureKey(p)) ? [[pictureKey(p), { w: pic.w, h: pic.h }] as const] : [];
-    }));
+    const sizeOf = new Map<string, TtsPixels>(
+      wanted.flatMap((p) => {
+        const pic = got.get(p.url);
+        if ('mesh' in p) return figureSizes.has(pictureKey(p)) ? [[pictureKey(p), figureSizes.get(pictureKey(p))!] as const] : [];
+        return pic && pictures.has(pictureKey(p)) ? [[pictureKey(p), { w: pic.w, h: pic.h }] as const] : [];
+      }),
+    );
     const built = ttsFile(save, (key) => sizeOf.get(key));
     const missing = urls.length - got.size;
     const notes = [...ttsNotes(built.summary), ...(missing ? [`${missing} ${missing === 1 ? 'picture' : 'pictures'} couldn’t be downloaded.`] : [])];

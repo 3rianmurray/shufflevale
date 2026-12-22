@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { zlibSync } from 'fflate';
 
-import { pngHasTransparency } from './pngAlpha.ts';
+import { pngDrawnBox, pngHasTransparency } from './pngAlpha.ts';
 
 /** A PNG chunk: length, type, data and a (dummy) checksum, which the reader doesn't check. */
 function chunk(type: string, data: Uint8Array): Uint8Array {
@@ -59,4 +59,13 @@ test('gray with alpha, and no alpha channel at all', () => {
 });
 test('not a PNG at all', () => {
   assert.equal(pngHasTransparency(new Uint8Array([255, 216, 255, 224, 0, 16])), false);
+  assert.equal(pngDrawnBox(new Uint8Array([255, 216, 255, 224, 0, 16])), null);
+});
+test('where a cut-out is drawn: the box round what isn’t clear', () => {
+  // Drawn from (2, 1) to (5, 3) on a 10 by 5 picture.
+  for (const filter of [0, 1, 2]) {
+    const box = pngDrawnBox(png(10, 5, 6, (x, y) => [9, 9, 9, x >= 2 && x <= 5 && y >= 1 && y <= 3 ? 255 : 0], filter));
+    assert.deepEqual(box, { x0: 0.2, y0: 0.2, x1: 0.6, y1: 0.8 });
+  }
+  assert.equal(pngDrawnBox(png(4, 4, 6, () => [1, 2, 3, 0])), null);
 });

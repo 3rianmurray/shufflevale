@@ -21,6 +21,7 @@ export interface TtsObject {
   SidewaysCard?: boolean;
   CustomDeck?: Record<string, TtsSheet>;
   CustomImage?: { ImageURL?: string; ImageSecondaryURL?: string };
+  CustomMesh?: { MeshURL?: string; DiffuseURL?: string };
   RotationValues?: { Value?: number | string; Rotation?: { x?: number; y?: number; z?: number } }[];
   Value?: number;
   Text?: { Text?: string };
@@ -62,6 +63,8 @@ const TTS_TOKEN = 3;
 /** A die's side, and a bag's width, at scale 1. */
 const TTS_DIE = 1;
 const TTS_BAG = 2;
+/** TTS's own cardboard figure's base, across, at scale 1 (an estimate). */
+const TTS_FIGURINE_BASE = 1.2;
 /** The custom table's top, which its picture (the board) is stretched over. */
 const TTS_TABLE = { w: 88, h: 52 };
 /** A card's long side in Shufflevale (a standard card's height), in table units. */
@@ -76,11 +79,17 @@ const SPOT_ROOM = 8;
 
 // ---- Pictures ----
 
-/** A picture the table needs: a whole one, or one cell of a sheet (numbered across rows). */
-export type TtsPicture = { url: string } | { url: string; columns: number; rows: number; cell: number };
+/**
+ * A picture the table needs: a whole one, one cell of a sheet (numbered across rows), or the figure on a cardboard
+ * standee's picture (the part its model's upright faces show: see standeeOf).
+ */
+export type TtsPicture = { url: string } | { url: string; columns: number; rows: number; cell: number } | { url: string; mesh: string };
 
 /** A picture's key (as in a Shufflevale file's `images`). */
-export const pictureKey = (p: TtsPicture) => ('cell' in p ? `c:${p.url}#${p.columns}x${p.rows}#${p.cell}` : `u:${p.url}`);
+export const pictureKey = (p: TtsPicture) => ('cell' in p ? `c:${p.url}#${p.columns}x${p.rows}#${p.cell}` : 'mesh' in p ? `f:${p.url}#${p.mesh}` : `u:${p.url}`);
+
+/** A picture's size, and for a standee's figure, its base's width (TTS units at scale 1). */
+export type TtsPixels = { w: number; h: number; base?: number };
 
 /**
  * Where a link's picture can be had now: Steam's old address for pictures has a certificate that no longer matches
@@ -98,6 +107,76 @@ export function cellRect(p: Extract<TtsPicture, { cell: number }>, width: number
   return cellRects(width, height, { rows: p.rows, columns: p.columns, count: p.cell + 1, order: 'rows' })[p.cell];
 }
 
+/**
+ * Whether a 3D model (an .obj's text) is a cardboard standee: a flat upright figure (its two biggest faces, front
+ * and back, facing across, most of its surface) on a low base. If so, which part of its picture the figure shows
+ * (shares of the picture across and down, as cropped: top-left first) and its base's width (the model's units,
+ * which are TTS's at scale 1).
+ */
+export function standeeOf(obj: string): { x0: number; y0: number; x1: number; y1: number; base: number } | null {
+  const vs: number[][] = [];
+  const vts: number[][] = [];
+  const faces: { v: number[]; t: number[] }[] = [];
+  for (const line of obj.split(/\r?\n/)) {
+    const p = line.trim().split(/\s+/);
+    if (p[0] === 'v') vs.push(p.slice(1, 4).map(Number));
+    else if (p[0] === 'vt') vts.push(p.slice(1, 3).map(Number));
+    else if (p[0] === 'f') {
+      const parts = p.slice(1).map((s) => s.split('/'));
+      faces.push({ v: parts.map((q) => Number(q[0]) - 1), t: parts.map((q) => Number(q[1]) - 1) });
+    }
+  }
+  if (!faces.length || faces.length > 20000) return null;
+  // Faces grouped by which way they face (to a tenth), with their area, and what they cover of the picture.
+  const groups = new Map<string, { area: number; up: number; u0: number; u1: number; v0: number; v1: number; ys: number[]; xs: number[]; zs: number[] }>();
+  let total = 0;
+  for (const f of faces) {
+    const P = f.v.map((i) => vs[i]);
+    if (P.length < 3 || P.some((q) => !q || q.some((n) => !Number.isFinite(n)))) return null;
+    // Its normal and area (a polygon's, by fanning it into triangles).
+    const n = [0, 0, 0];
+    for (let i = 1; i + 1 < P.length; i++) {
+      const a = P[i].map((x, k) => x - P[0][k]);
+      const b = P[i + 1].map((x, k) => x - P[0][k]);
+      n[0] += a[1] * b[2] - a[2] * b[1];
+      n[1] += a[2] * b[0] - a[0] * b[2];
+      n[2] += a[0] * b[1] - a[1] * b[0];
+    }
+    const len = Math.hypot(...n);
+    if (!len) continue;
+    const area = len / 2;
+    total += area;
+    const key = n.map((x) => Math.round((x / len) * 10) / 10).join(',');
+    const g = groups.get(key) ?? { area: 0, up: n[1] / len, u0: Infinity, u1: -Infinity, v0: Infinity, v1: -Infinity, ys: [], xs: [], zs: [] };
+    g.area += area;
+    for (const i of f.t) {
+      const t = vts[i];
+      if (!t) continue;
+      g.u0 = Math.min(g.u0, t[0]);
+      g.u1 = Math.max(g.u1, t[0]);
+      g.v0 = Math.min(g.v0, t[1]);
+      g.v1 = Math.max(g.v1, t[1]);
+    }
+    for (const q of P) {
+      g.xs.push(q[0]);
+      g.ys.push(q[1]);
+      g.zs.push(q[2]);
+    }
+    groups.set(key, g);
+  }
+  const all = [...groups.values()];
+  const front = all.filter((g) => Math.abs(g.up) < 0.2).sort((a, b) => b.area - a.area)[0];
+  // Its figure (front and back, the same picture) most of it; and a picture part to show.
+  if (!front || (front.area * 2) / total < 0.6 || !(front.u1 > front.u0 && front.v1 > front.v0)) return null;
+  const span = (xs: number[]) => Math.max(...xs) - Math.min(...xs);
+  // Its base: the faces facing up, at its foot; or, with none, half as wide as the figure.
+  const tops = all.filter((g) => g.up > 0.9);
+  const base = tops.length ? Math.max(...tops.map((g) => Math.max(span(g.xs), span(g.zs)))) : Math.max(span(front.xs), span(front.zs)) / 2;
+  const clamp = (v: number) => Math.min(1, Math.max(0, v));
+  // (A picture's up is v's 1: down the picture is 1 − v.)
+  return { x0: clamp(front.u0), x1: clamp(front.u1), y0: clamp(1 - front.v1), y1: clamp(1 - front.v0), base };
+}
+
 // ---- Reading ----
 
 const num = (v: unknown, or = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : or);
@@ -107,8 +186,13 @@ const isDeck = (o: TtsObject) => /^Deck(Custom)?$/.test(kindOf(o));
 const isBag = (o: TtsObject) => /Bag$/.test(kindOf(o));
 const isInfinite = (o: TtsObject) => /Infinite_Bag$/.test(kindOf(o));
 const isDie = (o: TtsObject) => /^Die_(4|6|6_Rounded|8|10|12|20)$/.test(kindOf(o));
-const isArt = (o: TtsObject) => !!o.CustomImage?.ImageURL && /^(Custom_Token|Custom_Tile|Custom_Board|Figurine_Custom)$/.test(kindOf(o));
+const isArt = (o: TtsObject) => !!o.CustomImage?.ImageURL && /^(Custom_Token|Custom_Tile|Custom_Board)$/.test(kindOf(o));
 const isModel = (o: TtsObject) => /^Custom_(Model|Assetbundle)$/.test(kindOf(o));
+/** TTS's own cardboard figure: a picture standing on a base. */
+const isFigurine = (o: TtsObject) => !!o.CustomImage?.ImageURL && kindOf(o) === 'Figurine_Custom';
+/** A 3D model's figure, if it might be a cardboard standee (a model and its picture: see standeeOf). */
+const figureOf = (o: TtsObject): Extract<TtsPicture, { mesh: string }> | null =>
+  kindOf(o) === 'Custom_Model' && o.CustomMesh?.MeshURL && o.CustomMesh.DiffuseURL ? { url: ttsUrl(o.CustomMesh.DiffuseURL), mesh: ttsUrl(o.CustomMesh.MeshURL) } : null;
 /** Plain pieces TTS has, and the playing piece each becomes. */
 const PLAIN: [RegExp, 'meeple' | 'pawn' | 'cube' | 'disc'][] = [
   [/^Block/, 'cube'],
@@ -201,6 +285,8 @@ export interface TtsSummary {
   bags: number;
   /** 3D models, each brought as a playing piece standing in for it. */
   standIns: number;
+  /** Cardboard figures, each brought as a token with its picture standing on it. */
+  figures: number;
   /** Things left out, by what they are ("PDF"…), and how many. */
   left: Record<string, number>;
 }
@@ -230,7 +316,8 @@ export function ttsPictures(save: TtsSave): TtsPicture[] {
         add(f?.back ?? null);
       }
     }
-    if (isArt(o)) add({ url: ttsUrl(o.CustomImage!.ImageURL!) });
+    if (isArt(o) || isFigurine(o)) add({ url: ttsUrl(o.CustomImage!.ImageURL!) });
+    add(figureOf(o));
     // A deck's own cards are read from its DeckIDs; the rest of what's inside things, as it is.
     if (!isDeck(o)) for (const c of o.ContainedObjects ?? []) walk(c, own);
   };
@@ -243,7 +330,7 @@ export function ttsPictures(save: TtsSave): TtsPicture[] {
  * Shufflevale card's size, and all of it fits), with what's in it in words. `pixels` gives each picture's size (by
  * key: see ttsPictures), or nothing for one that couldn't be had: cards without their picture are left out, and art.
  */
-export function ttsFile(save: TtsSave, pixels: (key: string) => { w: number; h: number } | undefined): TtsBuilt {
+export function ttsFile(save: TtsSave, pixels: (key: string) => TtsPixels | undefined): TtsBuilt {
   const name = (save.SaveName ?? '').trim().slice(0, 60) || 'Tabletop Simulator table';
   const left: Record<string, number> = {};
   const leave = (what: string) => (left[what] = (left[what] ?? 0) + 1);
@@ -329,6 +416,7 @@ export function ttsFile(save: TtsSave, pixels: (key: string) => { w: number; h: 
   let dice = 0;
   let bags = 0;
   let standIns = 0;
+  let figures = 0;
   const tableCard = (f: { deck: Deck; card: Card }, up: boolean, s: number) => {
     const scale = cardScale(s);
     return { deckId: f.deck.id, cardId: f.card.id, faceUp: up, ...(Math.abs(scale - 1) >= 0.005 ? { scale } : {}) };
@@ -399,6 +487,15 @@ export function ttsFile(save: TtsSave, pixels: (key: string) => { w: number; h: 
         scale: pieceScale(TTS_BAG * s, PIECE_SIZE.bag.w),
         ...(isInfinite(o) ? (first ? { supply: first } : {}) : inside.length ? { items: inside } : {}),
       };
+    }
+    // A cardboard figure (TTS's own, or a model that's one): a token with its picture standing up on it.
+    const figure = figureOf(o);
+    const standee = figure && pixels(pictureKey(figure))?.base ? figure : isFigurine(o) ? { url: ttsUrl(o.CustomImage!.ImageURL!) } : null;
+    if (standee && pixels(pictureKey(standee))) {
+      figures++;
+      const base = pixels(pictureKey(standee))?.base ?? TTS_FIGURINE_BASE;
+      const color = (!untinted(o.ColorDiffuse) && nearestColor(o.ColorDiffuse)) || namedColor([label, ...names]) || PIECE_COLORS.Black;
+      return { ...where, kind: 'token', value: 1, image: pictureKey(standee), standing: true, tokenShape: 'circle', thickness: 0.5, color, scale: pieceScale(base * s, PIECE_SIZE.token.w) };
     }
     const shape = isModel(o) ? 'pawn' : plainShape(o);
     if (shape) {
@@ -553,7 +650,7 @@ export function ttsFile(save: TtsSave, pixels: (key: string) => { w: number; h: 
   const cards = fileDecks.reduce((n, d) => n + d.cards.length, 0);
   return {
     file: { kind: 'shufflevale-decks', version: 2, decks: fileDecks, images: {}, tables: [table] },
-    summary: { decks: fileDecks.length, cards, art, dice, bags, standIns, left },
+    summary: { decks: fileDecks.length, cards, art, dice, bags, standIns, figures, left },
   };
 }
 
