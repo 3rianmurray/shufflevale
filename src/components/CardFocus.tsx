@@ -46,9 +46,10 @@ interface Props {
   /** Shown over it, filling the screen (the card full size); this stays open underneath. */
   overlay?: ReactNode;
   /**
-   * Instead of a copy of the card: the thing itself, where it lies (the camera glides in on it), lit up over the
-   * darkened table. The options sit at the bottom of the screen (an iPhone on its side: at the right), and
-   * onOptionsAt says where they start, so it can be centered in the room above them (or left of them).
+   * Instead of a copy of the card: the thing itself, where it lies (the camera glides in on it), the table round it
+   * not darkened (so this isn't drawn: only its being given counts). The options sit at the bottom of the screen
+   * (an iPhone on its side: at the right), and onOptionsAt says where they start, so it can be centered in the room
+   * above them (or left of them).
    */
   spotlight?: ReactNode;
   onOptionsAt?: (at: Point) => void;
@@ -307,16 +308,13 @@ export function CardFocus(props: Props) {
 
   return (
     <Modal visible={mounted} transparent animationType="none" supportedOrientations={ALL_ORIENTATIONS} onRequestClose={onClose}>
-      {/* The screen behind, darkened; tapping it closes this. */}
-      <Animated.View style={[StyleSheet.absoluteFill, spotlight ? styles.darker : card ? styles.backdrop : null, { opacity: anim.shown }]}>
+      {/*
+        The screen behind (darkened behind a card shown on its own; left as it is with the thing framed above the
+        options, which is seen just where it lies); tapping it closes this.
+      */}
+      <Animated.View style={[StyleSheet.absoluteFill, !spotlight && card ? styles.backdrop : null, { opacity: anim.shown }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
       </Animated.View>
-      {/* The thing itself, lit up as the rest goes dark (a tap on it, as on the dark, closes this). */}
-      {spotlight ? (
-        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: anim.shown }]}>
-          {spotlight}
-        </Animated.View>
-      ) : null}
       <Animated.View
         pointerEvents="box-none"
         style={[
@@ -397,8 +395,6 @@ function compactSpot(
 
 const styles = StyleSheet.create({
   backdrop: { backgroundColor: 'rgba(0,0,0,0.3)' },
-  // Behind the thing lit up: the rest of the table, well darkened.
-  darker: { backgroundColor: 'rgba(0,0,0,0.62)' },
   middle: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', gap: 18 },
   // With the thing lit up where it lies: the options at the foot of the screen, under it.
   bottom: { justifyContent: 'flex-end' },
