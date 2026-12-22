@@ -1894,7 +1894,7 @@ export function handfulOf(p: TablePiece): 'dice' | 'pieces' | null {
  */
 export function clusterSlot(i: number): { x: number; y: number } {
   if (i <= 0) return { x: 0, y: 0 };
-  const r = 0.55 * Math.sqrt(i);
+  const r = 0.3 * Math.sqrt(i);
   const a = i * 2.39996;
   return { x: r * Math.cos(a), y: r * Math.sin(a) };
 }

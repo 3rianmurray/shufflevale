@@ -462,9 +462,9 @@ type BoxProps = {
  * How a handful trails the finger (see MovingBox): the second one's pace (ms to close most of the gap), each further
  * back this much slower, never slower than the most; and how they glide into the grid once set down.
  */
-const HANDFUL_TRAIL_MS = 45;
-const HANDFUL_TRAIL_STEP_MS = 18;
-const HANDFUL_TRAIL_MOST_MS = 140;
+const HANDFUL_TRAIL_MS = 22;
+const HANDFUL_TRAIL_STEP_MS = 7;
+const HANDFUL_TRAIL_MOST_MS = 65;
 const HANDFUL_SETTLE_MS = 70;
 
 /**
