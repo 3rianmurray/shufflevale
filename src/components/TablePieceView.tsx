@@ -1,4 +1,4 @@
-import { Canvas, Circle, FilterMode, Group, Image as SkImage, matchFont, MipmapMode, Path, PathOp, Shadow, Skia, Text as SkText, useImage, vec } from '@shopify/react-native-skia';
+import { BlurMask, Canvas, Circle, FilterMode, Group, Image as SkImage, matchFont, MipmapMode, Oval, Path, PathOp, Shadow, Skia, Text as SkText, useImage, vec } from '@shopify/react-native-skia';
 import type { SamplingOptions, SkFont, SkImage as SkiaImage, SkPath } from '@shopify/react-native-skia';
 import Reanimated, { Easing as ReEasing, interpolate, makeMutable, useAnimatedStyle, useDerivedValue, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
@@ -1504,8 +1504,78 @@ function PlayingPiece({ piece, color, w, h, selected }: { piece: TablePiece; col
  * standing for several shows how many.
  */
 function Token(props: { piece: TablePiece; color: string; size: number; selected: boolean; k: number }) {
-  const shape = tokenShapeOf(props.piece);
-  return shape === 'circle' || shape === 'square' ? <RoundToken {...props} square={shape === 'square'} /> : <ShapedToken {...props} shape={shape} />;
+  // Standing up: the token, plain, as its base, and its picture standing on it.
+  const { piece } = props;
+  const standing = !!piece.standing && !!piece.image;
+  const base = standing ? { ...props, piece: { ...piece, image: undefined } } : props;
+  const shape = tokenShapeOf(piece);
+  return (
+    <>
+      {shape === 'circle' || shape === 'square' ? <RoundToken {...base} square={shape === 'square'} /> : <ShapedToken {...base} shape={shape} />}
+      {standing ? <Standee image={piece.image!} size={props.size} angle={piece.angle ?? 0} /> : null}
+    </>
+  );
+}
+
+/**
+ * The table camera's turn (its matrix's a and b, as SandboxTable keeps them), so what stands up on the table can
+ * keep facing whoever's looking as it turns. None off the table (it faces up the screen).
+ */
+export const CameraTurnContext = createContext<{ a: SharedValue<number>; b: SharedValue<number> } | null>(null);
+
+/** How tall a standing picture can be, and how wide, against its token's size; and how far its feet are below the token's middle. */
+const STANDEE_H = 2.1;
+const STANDEE_W = 1.6;
+const STANDEE_FEET = 0.12;
+
+/**
+ * A token's picture standing up on it: fitted into a tall box whose foot is at the token's middle, with a soft
+ * shadow at its feet, turned against the camera (and the token's own turn) so it stays upright on screen.
+ */
+function Standee({ image, size, angle }: { image: string; size: number; angle: number }) {
+  const OS = useContext(OversampleContext);
+  const camera = useContext(CameraTurnContext);
+  const picture = useImage(imageUri(image));
+  const w = size * STANDEE_W;
+  const h = size * STANDEE_H;
+  // Its box: centered across the token, its foot a little below the middle.
+  const left = (size - w) / 2;
+  const top = size / 2 + size * STANDEE_FEET - h;
+  const fallback = useSharedValue(0);
+  const a = camera?.a ?? fallback;
+  const b = camera?.b ?? fallback;
+  const style = useAnimatedStyle(() => {
+    const turn = camera ? Math.atan2(b.value, a.value) : 0;
+    return { transform: [{ rotate: `${-turn - (angle * Math.PI) / 180}rad` }] };
+  });
+  // The picture, its foot at the box's foot and centered across it, as big as fits (shares of the box).
+  const pw = picture?.width() ?? 1;
+  const ph = picture?.height() ?? 1;
+  const fit = Math.min(w / pw, h / ph);
+  const fw = (pw * fit) / w;
+  const fh = (ph * fit) / h;
+  const art = artFrame(w, h, OS);
+  const [x0, y0] = art.at([(1 - fw) / 2, 1 - fh]);
+  const [x1, y1] = art.at([(1 + fw) / 2, 1]);
+  // Its shadow at its feet: a soft oval on the base.
+  const [sx, sy] = art.at([0.5, 1 - (size * STANDEE_FEET * 0.4) / h]);
+  const sw = art.len(fw * 0.62);
+  return (
+    <Reanimated.View pointerEvents="none" style={[{ position: 'absolute', left, top, width: w, height: h, transformOrigin: `50% ${((h - size * STANDEE_FEET) / h) * 100}%` }, style]}>
+      <Canvas style={art.style}>
+        {picture ? (
+          <Group>
+            <Oval x={sx - sw / 2} y={sy - sw * 0.14} width={sw} height={sw * 0.28} color="rgba(0,0,0,0.35)">
+              <BlurMask blur={3 * OS} style="normal" />
+            </Oval>
+            <SkImage image={picture} x={x0} y={y0} width={x1 - x0} height={y1 - y0} sampling={SMOOTH}>
+              <Shadow dx={1.5 * OS} dy={2 * OS} blur={2.5 * OS} color="rgba(0,0,0,0.35)" />
+            </SkImage>
+          </Group>
+        ) : null}
+      </Canvas>
+    </Reanimated.View>
+  );
 }
 
 /** A round token (or a rounded square one). */
