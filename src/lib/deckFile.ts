@@ -6,7 +6,7 @@
 import type { DeckGroup } from './groups';
 import { kitFrom, packKit } from './kitFile.ts';
 import type { FileKit, SavedKit } from './kitFile';
-import type { BagItem, PieceKind, PieceShape, SandboxCard, SandboxStack, SandboxTable, TablePiece, ZoneLook } from './sandbox';
+import type { BagItem, PieceKind, PieceShape, SandboxCard, SandboxStack, SandboxTable, StandeeFigure, TablePiece, ZoneLook } from './sandbox';
 import type { TokenShape } from './tokenShapes';
 import type { CardShape, Deck, PlayMode } from './types';
 
@@ -687,6 +687,17 @@ function pieceFrom(
   if (typeof v.look === 'string' && ZONE_LOOKS.has(v.look as ZoneLook)) p.look = v.look as ZoneLook;
   if (kind === 'token' && typeof v.tokenShape === 'string' && TOKEN_SHAPES.has(v.tokenShape as TokenShape)) p.tokenShape = v.tokenShape as TokenShape;
   if (kind === 'token' && v.standing === true) p.standing = true;
+  // A standee's figure: how it's set on its base (each number in its range, or left out).
+  if (kind === 'token' && v.figure && typeof v.figure === 'object') {
+    const g = v.figure as Record<string, unknown>;
+    const figure: StandeeFigure = {};
+    // (As STANDEE_MIN_H and STANDEE_MAX_H in sandbox.ts.)
+    if (finite(g.h) && g.h >= 0.5 && g.h <= 5) figure.h = g.h;
+    if (finite(g.x) && Math.abs(g.x) <= 1) figure.x = g.x;
+    if (finite(g.y) && Math.abs(g.y) <= 1) figure.y = g.y;
+    if (finite(g.ratio) && g.ratio > 0.01 && g.ratio < 100) figure.ratio = g.ratio;
+    if (Object.keys(figure).length) p.figure = figure;
+  }
   if (kind === 'token' && finite(v.thickness) && v.thickness >= 0 && v.thickness <= MAX_THICKNESS && v.thickness !== 1) p.thickness = v.thickness;
   const over = idFrom(v.over);
   if (over) p.over = over;
@@ -852,7 +863,9 @@ export function remapTable(t: FileTable, map: DeckIdMap, ids: () => string, pict
   });
   const item = (i: BagItem): BagItem[] => (i.card ? card(i.card).map((c) => ({ card: c })) : [{ piece: piece(i.piece!) }]);
   const piece = (p: TablePiece): TablePiece => {
-    const { image, over, items, supply, faces, faceColors, ...rest } = p;
+    // (What a standee was cut out of stays on this phone.)
+    const { image, over, items, supply, faces, faceColors, uncut, ...rest } = p;
+    void uncut;
     const path = image && picture ? picture(image) : undefined;
     const faceArt = faces && picture ? faces.map((f) => (f ? (picture(f) ?? null) : null)) : undefined;
     const under = over ? stackIds.get(over) : undefined;
