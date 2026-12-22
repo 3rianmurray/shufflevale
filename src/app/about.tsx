@@ -3,6 +3,7 @@ import { Linking, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDi
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppIcon } from '../components/AppIcon';
+import { Wordmark } from '../components/ProBits';
 import { Text } from '../components/Text';
 import { versionLines } from '../lib/version';
 import { colors } from '../theme';
@@ -17,6 +18,8 @@ const IS_PAD = Platform.OS === 'ios' && Platform.isPad;
 /** The iPad window's width at most (the Shufflevale menu's), and the room kept above and below it. */
 const WINDOW_WIDTH = 440;
 const WINDOW_ROOM = 24;
+/** The logo under the icon, in place of the name in type (as the Pro page's). */
+const WORDMARK_HEIGHT = 34;
 
 /** The app's name and icon, which version is running (down to the update), and where to get help. */
 export default function AboutScreen() {
@@ -32,7 +35,9 @@ export default function AboutScreen() {
   const body = (
     <>
       <AppIcon size={112} />
-      <Text style={styles.name}>Shufflevale</Text>
+      <View style={styles.name}>
+        <Wordmark height={WORDMARK_HEIGHT} />
+      </View>
       <Text style={styles.tagline}>Your own cards, ready to play</Text>
       <Text style={styles.version}>{version}</Text>
       {/* Which over-the-air update is running, smaller (only once one is). */}
@@ -99,7 +104,7 @@ const styles = StyleSheet.create({
   // Only as tall as what's in it (up to the window's most).
   windowScroll: { flexGrow: 0, borderRadius: 16 },
   content: { alignItems: 'center', padding: 24, paddingTop: 36 },
-  name: { color: colors.text, fontSize: 26, fontWeight: '700', marginTop: 16 },
+  name: { marginTop: 18, marginBottom: 2 },
   tagline: { color: colors.textMuted, fontSize: 15, marginTop: 4 },
   version: { color: colors.textMuted, fontSize: 13, marginTop: 14, textAlign: 'center' },
   update: { color: colors.textMuted, fontSize: 11, marginTop: 2, textAlign: 'center', opacity: 0.7 },
