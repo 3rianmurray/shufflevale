@@ -21,6 +21,7 @@ import {
   addCards,
   addDeck,
   cameraAngle,
+  standeeFrame,
   standeeLook,
   cameraSquare,
   cameraZoom,
@@ -4020,14 +4021,37 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   // (A die's number: the same spot as its options, so the view stays and the die stays lit.)
   const spotPiece = menu?.kind === 'piece' || menu?.kind === 'dieValue' ? table?.pieces?.find((p) => p.id === menu.id) : undefined;
   /** What's lit up: where it lies, how big, and its turn on the table. */
-  const spot: { key: string; x: number; y: number; w: number; h: number; angle: number; panOnly?: boolean } | null = (() => {
+  const spot: {
+    key: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    angle: number;
+    panOnly?: boolean;
+    /** A standee: how far it reaches up, down and each way from its middle as seen (upright on screen, whatever the turn). */
+    standee?: { up: number; down: number; half: number };
+  } | null = (() => {
     if (menuStack) {
       const { w, h } = cardSizeOf(menuStack.cards[menuStack.cards.length - 1], size);
       return { key: `s:${menuStack.id}`, x: menuStack.x, y: menuStack.y, w, h, angle: menuStack.angle };
     }
     if (spotPiece) {
       const { w, h } = pieceSizeOf(spotPiece);
-      return { key: `p:${spotPiece.id}`, x: spotPiece.x, y: spotPiece.y, w, h, angle: turnsFreely(spotPiece) ? (spotPiece.angle ?? 0) : 0 };
+      // A standee's figure stands up out of its base: all of it framed, as it's seen (see Standee, StandeeBase).
+      const standee =
+        spotPiece.kind === 'token' && spotPiece.standing && spotPiece.image
+          ? (() => {
+              const f = standeeFrame(spotPiece.figure);
+              const feet = f.feet.y * standeeLookNow.base;
+              return {
+                up: Math.max(0.5 * standeeLookNow.base, f.h * standeeLookNow.figure - feet) * w,
+                down: (0.5 * standeeLookNow.base + 0.1) * w,
+                half: Math.max(0.5, -f.left, f.left + f.w) * w,
+              };
+            })()
+          : undefined;
+      return { key: `p:${spotPiece.id}`, x: spotPiece.x, y: spotPiece.y, w, h, angle: turnsFreely(spotPiece) ? (spotPiece.angle ?? 0) : 0, standee };
     }
     // Scale or Rotate docked on an iPhone: everything being changed, framed in the room above the panel (no darkening).
     // Several picked out, with their options: the same, but only panned into the open area (zoomed out only if they don't fit).
@@ -4101,8 +4125,13 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const turn = Math.atan2(cam.b, cam.a);
     // Its outline as seen on screen (turned with the table), fitted to the room above the options.
     const seen = turn + (spot.angle * Math.PI) / 180;
-    const bw = Math.abs(spot.w * Math.cos(seen)) + Math.abs(spot.h * Math.sin(seen));
-    const bh = Math.abs(spot.w * Math.sin(seen)) + Math.abs(spot.h * Math.cos(seen));
+    // (A standee stands upright on screen: its own box, its middle part way up its figure.)
+    const stand = spot.standee;
+    const bw = stand ? stand.half * 2 : Math.abs(spot.w * Math.cos(seen)) + Math.abs(spot.h * Math.sin(seen));
+    const bh = stand ? stand.up + stand.down : Math.abs(spot.w * Math.sin(seen)) + Math.abs(spot.h * Math.cos(seen));
+    // Its middle as seen, on the table: down the screen from the piece's by `drop`, turned back to the table.
+    const drop = stand ? (stand.down - stand.up) / 2 : 0;
+    const mid = { x: spot.x + drop * Math.sin(turn), y: spot.y + drop * Math.cos(turn) };
     const roomTop = insets.top + 16;
     const roomLeft = insets.left + 32;
     const room = sideways
@@ -4114,7 +4143,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const at = sideways ? { x: roomLeft + room.w / 2, y: roomTop + room.h / 2 } : { x: screenW / 2, y: roomTop + room.h / 2 };
     const a = z * Math.cos(turn);
     const b = z * Math.sin(turn);
-    const to = { a, b, tx: at.x - (a * spot.x - b * spot.y), ty: at.y - (b * spot.x + a * spot.y) };
+    const to = { a, b, tx: at.x - (a * mid.x - b * mid.y), ty: at.y - (b * mid.x + a * mid.y) };
     glide.set({ before: cam, to });
     glideCamera(to);
     // As it opens (and if its options change size, or it changes).
