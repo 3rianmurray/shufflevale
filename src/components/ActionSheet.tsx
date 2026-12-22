@@ -80,6 +80,8 @@ interface Props {
   place?: { kind: 'window'; at?: Point; from?: Rect; avoid?: Rect } | { kind: 'drop'; corner?: 'right' } | { kind: 'center' };
   /** A window says where it is (its corner and size) as it opens and wherever it's let go, for a follow-up to open there. */
   onPlace?: (rect: Rect) => void;
+  /** Nothing behind it darkened (over a table: what it changes stays in plain sight); a tap there still closes it. */
+  clear?: boolean;
   /** Goes at once when closed, with no slide (e.g. for another screen to come up straight after: see `afterClose`). */
   closeInstantly?: boolean;
   /** Once it has fully gone (on iOS, after its modal has been dismissed): another screen can come up now. */
@@ -444,7 +446,7 @@ export function ActionSheet(props: Props) {
     const top = centered ? Math.max(insets.top + 8, (screenHeight - sheetHeight) / 2) : insets.top + 8;
     return modal(
       <>
-        <Animated.View style={[StyleSheet.absoluteFill, styles.backdropLight, { opacity: progress }]}>
+        <Animated.View style={[StyleSheet.absoluteFill, !props.clear && styles.backdropLight, { opacity: progress }]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
         </Animated.View>
         <Animated.View
@@ -468,7 +470,7 @@ export function ActionSheet(props: Props) {
   return modal(
     // Lifts the sheet above the keyboard when the header contains a text field.
     <KeyboardAvoidingView style={[styles.screen, pad && styles.padScreen]} behavior="padding">
-      <Animated.View style={[StyleSheet.absoluteFill, pad ? styles.backdropLight : styles.backdrop, { opacity: progress }]}>
+      <Animated.View style={[StyleSheet.absoluteFill, props.clear ? null : pad ? styles.backdropLight : styles.backdrop, { opacity: progress }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
       </Animated.View>
       <Animated.View

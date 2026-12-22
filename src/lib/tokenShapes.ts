@@ -12,14 +12,11 @@ export const TOKEN_SHAPES: { shape: TokenShape; name: string }[] = [
   { shape: 'star', name: 'Star' },
 ];
 
-/** How thick a token can be, as a share of the usual: flat (no side at all) up to a chunky one. */
-export const TOKEN_THICKNESSES: { thickness: number; name: string }[] = [
-  { thickness: 0, name: 'Flat' },
-  { thickness: 0.5, name: 'Thin' },
-  { thickness: 1, name: 'Standard' },
-  { thickness: 1.75, name: 'Thick' },
-];
-export const MAX_THICKNESS = 1.75;
+/**
+ * The thickest a token can be, as a share of the usual (from flat, 0, with no side at all): its slider goes up to
+ * this, in quarters (see SandboxTable's Thickness).
+ */
+export const MAX_THICKNESS = 3.5;
 
 /** A token's thickness (the usual, if it's never been set). */
 export const thicknessOf = (p: { thickness?: number }) => p.thickness ?? 1;

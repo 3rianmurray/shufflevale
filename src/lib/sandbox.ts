@@ -116,7 +116,7 @@ export interface TablePiece {
   cutFrom?: { image: string; w: number; h: number; lx: number; ly: number };
   square?: boolean;
   tokenShape?: TokenShape;
-  /** How thick a token is, as a share of the usual (0 for flat, see TOKEN_THICKNESSES); none for the usual. */
+  /** How thick a token is, as a share of the usual (0 for flat, up to MAX_THICKNESS in tokenShapes.ts); none for the usual. */
   thickness?: number;
   /** A token whose picture stands up on it, as a cardboard figure on its base does, facing whoever's looking. */
   standing?: boolean;

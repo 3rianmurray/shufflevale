@@ -189,7 +189,7 @@ import type { Alignment, BagItem, Camera, CardSize, PieceKind, PiecePart, PieceS
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { artPicture, faceArtColor, facePicture, hasTransparency, loadUpright, tokenPicture } from '../lib/images';
-import { thicknessOf, TOKEN_SHAPES, TOKEN_THICKNESSES, tokenOutline, tokenShapeOf } from '../lib/tokenShapes';
+import { MAX_THICKNESS, thicknessOf, TOKEN_SHAPES, tokenOutline, tokenShapeOf } from '../lib/tokenShapes';
 import type { TokenShape } from '../lib/tokenShapes';
 import { isPlayground, isProPiece, usePro } from '../lib/pro';
 import { updateSandbox, useSandbox } from '../lib/sandboxStore';
@@ -847,6 +847,25 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const previewZoneOpacity = (percent: number) => {
     if (!scaleBase || menu?.kind !== 'zoneOpacity') return;
     updateSandbox(setPiece(scaleBase, menu.id, { opacity: percent >= 100 ? undefined : percent / 100 }));
+  };
+  /**
+   * A token's thickness (or every one picked out's) set as its slider moves, in quarters of the usual: one undo, as
+   * scaling is. (The usual isn't kept: a token that's never been set is that.)
+   */
+  const openThickness = (id?: string) => {
+    if (!table) return;
+    setScaleBase(table);
+    setTimeout(() => setMenu({ kind: 'tokenThickness', id }), 250);
+  };
+  const previewThickness = (quarters: number) => {
+    if (!scaleBase || menu?.kind !== 'tokenThickness') return;
+    const ids = menu.id ? [menu.id] : pickedPieces;
+    const thickness = quarters / 4;
+    updateSandbox(
+      (scaleBase.pieces ?? [])
+        .filter((p) => p.kind === 'token' && ids.includes(p.id))
+        .reduce((t, p) => setPiece(t, p.id, { thickness: thickness === 1 ? undefined : thickness }), scaleBase),
+    );
   };
   /** The table's standee tilt set as its slider moves (in tenths, -10 to 10): one undo, as scaling is. */
   const openStandeeTilt = () => {
@@ -4496,7 +4515,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         ...(pieces.length ? [{ label: 'Color', icon: icon('paintpalette', 'palette'), onPress: () => setTimeout(() => setMenu({ kind: 'pieceColor' }), 250) }] : []),
         // Tokens: every one as thick; standees: the table's tilt for them all (as one token's or standee's own menu).
         ...(pieces.some((p) => p.kind === 'token')
-          ? [{ label: 'Thickness', icon: icon('square.stack.3d.up', 'layers'), onPress: () => setTimeout(() => setMenu({ kind: 'tokenThickness' }), 250) }]
+          ? [{ label: 'Thickness', icon: icon('square.stack.3d.up', 'layers'), onPress: () => openThickness() }]
           : []),
         ...(pieces.some((p) => p.kind === 'token' && p.standing && p.image) ? [{ label: 'Tilt', icon: icon('perspective', 'view_in_ar'), onPress: openStandeeTilt }] : []),
         { label: 'Copy', icon: COPY_ICON, onPress: () => copyThese(chosen, pieces.map((p) => p.id)) },
@@ -4715,7 +4734,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               // The system's menu, once this has gone (see choosePicture).
               tile('Picture', 'photo', 'image', () => setTimeout(() => choosePicture({ kind: standee ? 'standee' : 'token', id }), 450)),
               tile('Shape', 'square.on.circle', 'category', next({ kind: 'tokenShape', id })),
-              tile('Thickness', 'square.stack.3d.up', 'layers', next({ kind: 'tokenThickness', id })),
+              tile('Thickness', 'square.stack.3d.up', 'layers', () => openThickness(id)),
               colorTile,
               scaleTile,
             ],
@@ -4976,18 +4995,14 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       };
     }
     if (menu.kind === 'tokenThickness') {
-      // One token, or every one picked out.
+      // One token, or every one picked out: a slider in quarters of the usual (4), from flat up.
       const tokens = (table.pieces ?? []).filter((p) => p.kind === 'token' && (menu.id ? p.id === menu.id : pickedPieces.includes(p.id)));
       if (!tokens.length) return null;
-      const now = new Set(tokens.map(thicknessOf));
       return {
         title: 'Thickness',
         tiles: [],
-        actions: TOKEN_THICKNESSES.map(({ thickness, name }) => ({
-          label: `${name}${now.size === 1 && now.has(thickness) ? '  ✓' : ''}`,
-          // (The usual one isn't kept: a token that's never been set is that.)
-          onPress: () => commit(tokens.reduce((t, p) => setPiece(t, p.id, { thickness: thickness === 1 ? undefined : thickness }), table)),
-        })),
+        banner: <NumberSlider min={0} max={MAX_THICKNESS * 4} value={Math.round(thicknessOf(tokens[0]) * 4)} onChange={previewThickness} />,
+        actions: [],
       };
     }
     if (menu.kind === 'pieceShape') {
@@ -6587,8 +6602,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         moreTiles={sheet && 'moreTiles' in sheet ? sheet.moreTiles : undefined}
         moreLocked={sheet && 'moreLocked' in sheet ? sheet.moreLocked : undefined}
         actions={sheet?.actions ?? []}
-        // A die's number: the die lit up over the darkened table, as its options had it.
-        overlay={menu?.kind === 'dieValue' ? spotlight : undefined}
+        // Over a table nothing's darkened: what a menu changes (a slider's, say) stays in plain sight.
+        clear
         // Scaling is kept as it's made: put away, it's done (and one undo).
         closeLabel={
           menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'align'
