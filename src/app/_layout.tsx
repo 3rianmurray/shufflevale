@@ -50,7 +50,7 @@ export default function RootLayout() {
           }}
         >
           {/* The logo stands in for a title (see index). */}
-          <Stack.Screen name="index" options={{ title: 'Shufflevale', headerTitle: () => null }} />
+          <Stack.Screen name="index" options={{ title: '' }} />
           {/* No swipe-back: dragging a card to reorder it would leave the screen instead (see play/[id]). */}
           <Stack.Screen name="deck/[id]" options={{ title: 'Edit Deck', gestureEnabled: false }} />
           {/*
