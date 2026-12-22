@@ -1878,6 +1878,55 @@ export function gridDice(t: SandboxTable, ids: string[]): SandboxTable {
   return separateDice({ ...t, pieces }, others);
 }
 
+/**
+ * Which handful a piece can be scooped up into while one's dragged (see clusterSlot): dice with dice; meeples,
+ * pawns, cubes, discs and tokens (standees too) with each other; nothing else (not coins).
+ */
+export function handfulOf(p: TablePiece): 'dice' | 'pieces' | null {
+  if (p.kind === 'die') return 'dice';
+  if (p.kind === 'meeple' || p.kind === 'token') return 'pieces';
+  return null;
+}
+
+/**
+ * Where the `i`th piece of a handful sits round the first (under the finger), as a share of a piece's size: a
+ * tight clump spiraling out (each a golden angle round from the last), so a handful of any size looks heaped.
+ */
+export function clusterSlot(i: number): { x: number; y: number } {
+  if (i <= 0) return { x: 0, y: 0 };
+  const r = 0.55 * Math.sqrt(i);
+  const a = i * 2.39996;
+  return { x: r * Math.cos(a), y: r * Math.sin(a) };
+}
+
+/**
+ * A handful set down in a square grid (rows of as many as make it near square), in the order they were scooped up,
+ * round `mid`, square to the screen however the table's turned (`turn`, degrees, as cameraAngle), all of it kept on
+ * the table and over what's there. Other dice in the way move aside.
+ */
+export function setDownHandful(t: SandboxTable, ids: string[], mid: { x: number; y: number }, turn = 0): SandboxTable {
+  const all = t.pieces ?? [];
+  const hand = ids.map((id) => all.find((p) => p.id === id)).filter((p): p is TablePiece => !!p && !staysPut(t, p));
+  if (!hand.length) return t;
+  const dice = hand.every((p) => p.kind === 'die');
+  const cell = Math.max(...hand.map((p) => Math.max(pieceSizeOf(p).w, pieceSizeOf(p).h))) + (dice ? DICE_SPACE * 2 : GRID_ITEMS_GAP / 2);
+  const cols = Math.ceil(Math.sqrt(hand.length));
+  const rows = Math.ceil(hand.length / cols);
+  const r = (turn * Math.PI) / 180;
+  const cos = Math.cos(r);
+  const sin = Math.sin(r);
+  // Across and down the screen, then into the table's own directions (the screen is the table turned by `turn`).
+  const spots = hand.map((_, i) => {
+    const sx = ((i % cols) - (cols - 1) / 2) * cell;
+    const sy = (Math.floor(i / cols) - (rows - 1) / 2) * cell;
+    return { x: mid.x + sx * cos + sy * sin, y: mid.y - sx * sin + sy * cos };
+  });
+  const back = keepGroupOnTable(spots);
+  const placed = new Map(hand.map((p, i) => [p.id, { ...p, x: Math.round(spots[i].x + back.x), y: Math.round(spots[i].y + back.y) }]));
+  const pieces = [...all.filter((p) => !placed.has(p.id)), ...placed.values()];
+  return dice ? separateDice({ ...t, pieces }, pieces.filter((p) => p.kind === 'die' && !placed.has(p.id)).map((p) => p.id)) : { ...t, pieces };
+}
+
 /** The room between things laid out in a grid (see gridItems), and between pasted copies (see pasteCopies). */
 export const GRID_ITEMS_GAP = 16;
 
