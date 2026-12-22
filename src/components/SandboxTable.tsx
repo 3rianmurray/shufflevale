@@ -404,7 +404,8 @@ type Menu =
   | { kind: 'addDie' }
   /** A token's shape. */
   | { kind: 'tokenShape'; id: string }
-  | { kind: 'tokenThickness'; id: string }
+  /** For one token, or (with no id) every one picked out. */
+  | { kind: 'tokenThickness'; id?: string }
   /** How see-through a zone or card spot is. */
   | { kind: 'zoneOpacity'; id: string }
   /** How every standee on the table is seen (see standeeLook). */
@@ -4493,6 +4494,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         // (One in a group goes as its group does, locked or not.)
         { label: 'Scale', icon: icon('arrow.up.left.and.arrow.down.right', 'open_in_full'), onPress: () => openScale(chosen, pieces.filter((p) => !p.locked || inLiveGroup(table, p)).map((p) => p.id)) },
         ...(pieces.length ? [{ label: 'Color', icon: icon('paintpalette', 'palette'), onPress: () => setTimeout(() => setMenu({ kind: 'pieceColor' }), 250) }] : []),
+        // Tokens: every one as thick; standees: the table's tilt for them all (as one token's or standee's own menu).
+        ...(pieces.some((p) => p.kind === 'token')
+          ? [{ label: 'Thickness', icon: icon('square.stack.3d.up', 'layers'), onPress: () => setTimeout(() => setMenu({ kind: 'tokenThickness' }), 250) }]
+          : []),
+        ...(pieces.some((p) => p.kind === 'token' && p.standing && p.image) ? [{ label: 'Tilt', icon: icon('perspective', 'view_in_ar'), onPress: openStandeeTilt }] : []),
         { label: 'Copy', icon: COPY_ICON, onPress: () => copyThese(chosen, pieces.map((p) => p.id)) },
       ];
       const rows: FocusRow[] = [
@@ -4970,16 +4976,17 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       };
     }
     if (menu.kind === 'tokenThickness') {
-      const token = table.pieces?.find((p) => p.id === menu.id && p.kind === 'token');
-      if (!token) return null;
-      const now = thicknessOf(token);
+      // One token, or every one picked out.
+      const tokens = (table.pieces ?? []).filter((p) => p.kind === 'token' && (menu.id ? p.id === menu.id : pickedPieces.includes(p.id)));
+      if (!tokens.length) return null;
+      const now = new Set(tokens.map(thicknessOf));
       return {
         title: 'Thickness',
         tiles: [],
         actions: TOKEN_THICKNESSES.map(({ thickness, name }) => ({
-          label: `${name}${thickness === now ? '  ✓' : ''}`,
+          label: `${name}${now.size === 1 && now.has(thickness) ? '  ✓' : ''}`,
           // (The usual one isn't kept: a token that's never been set is that.)
-          onPress: () => commit(setPiece(table, token.id, { thickness: thickness === 1 ? undefined : thickness })),
+          onPress: () => commit(tokens.reduce((t, p) => setPiece(t, p.id, { thickness: thickness === 1 ? undefined : thickness }), table)),
         })),
       };
     }
