@@ -1,6 +1,6 @@
 import { BlurMask, Canvas, Circle, FilterMode, Group, Image as SkImage, matchFont, MipmapMode, Oval, Path, PathOp, Shadow, Skia, Text as SkText, useImage, vec } from '@shopify/react-native-skia';
 import type { SamplingOptions, SkFont, SkImage as SkiaImage, SkPath } from '@shopify/react-native-skia';
-import Reanimated, { Easing as ReEasing, interpolate, makeMutable, useAnimatedStyle, useDerivedValue, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import Reanimated, { Easing as ReEasing, interpolate, makeMutable, useAnimatedStyle, useDerivedValue, useSharedValue, withDelay, withSpring, withTiming } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
 import { drawCubeSlots, restingTurn, SIDE_VALUES, tumbleFor, tumblingTurn } from '../lib/cube3d';
 import type { Mat, SideSlot, Tumble } from '../lib/cube3d';
@@ -19,6 +19,7 @@ import {
   bagItems,
   defaultPieceColor,
   faceCount,
+  handfulOf,
   LABEL_SIZE,
   labelAlignOf,
   pieceSizeOf,
@@ -359,8 +360,11 @@ export const TablePieceView = memo(function TablePieceView({
   flash,
   oversample = OVERSAMPLE,
   standeeBase = false,
+  trail,
 }: {
   piece: TablePiece;
+  /** One of a handful carried (how far back in it, from 0): it trails after the finger (see MovingBox). */
+  trail?: number;
   /** A token drawn as a standee's base only, in 3D as its table draws it, with no figure (see StandeeModal). */
   standeeBase?: boolean;
   /** How many times bigger than it lies it's drawn, at most (see OVERSAMPLE): less where nothing's zoomed in on. */
@@ -391,17 +395,19 @@ export const TablePieceView = memo(function TablePieceView({
   // Drawn bigger to stay sharp zoomed in, within what the phone can draw (see OVERSAMPLE).
   const inSolid = useContext(Dice3DContext) && piece.kind === 'die' && isSolid(piece.sides ?? 6);
   const os = Math.max(1, Math.min(oversample, inSolid ? SOLID_MAX_CANVAS / (w * (1 + SOLID_PAD * 2)) : MAX_CANVAS / (Math.max(w, h) * (1 + PAD * 2))));
-  const box = [
-    styles.piece,
-    // (A die turns its shape itself, still lit and seen from the top left, and a coin its face: see Die, Coin.)
-    { left: x - w / 2, top: y - h / 2, width: w, height: h, transform: [{ rotate: `${piece.kind === 'die' || piece.kind === 'coin' ? 0 : (turn ?? piece.angle ?? 0)}deg` }, { scale: ((piece.scale ?? 1) / laidOut) * (lifted ? LIFT : 1) }] },
-    layer !== undefined && { zIndex: layer },
-  ];
+  // (A die turns its shape itself, still lit and seen from the top left, and a coin its face: see Die, Coin.)
+  const spin = `${piece.kind === 'die' || piece.kind === 'coin' ? 0 : (turn ?? piece.angle ?? 0)}deg`;
+  const grow = ((piece.scale ?? 1) / laidOut) * (lifted ? LIFT : 1);
+  const place = [styles.piece, { left: x - w / 2, top: y - h / 2, width: w, height: h }, layer !== undefined && { zIndex: layer }];
+  const box = [...place, { transform: [{ rotate: spin }, { scale: grow }] }];
   // A standee stands up: the one nearer the bottom of the screen in front, however the table's turned (see StandeeBox).
-  const Box = piece.kind === 'token' && piece.standing && piece.image && layer !== undefined ? StandeeBox : PlainBox;
+  const standee = piece.kind === 'token' && !!piece.standing && !!piece.image && layer !== undefined;
+  // What can be scooped up in a handful (see handfulOf) is boxed to trail after the finger as it's carried; the
+  // rest just lies where it's put. (Always the same box for the same kind, so it's never drawn afresh.)
+  const Box = handfulOf(piece) ? MovingBox : standee ? StandeeBox : PlainBox;
   return (
     <OversampleContext.Provider value={os}>
-    <Box style={box} x={x} y={y}>
+    <Box style={handfulOf(piece) ? place : box} x={x} y={y} lag={trail} standee={standee} spin={spin} grow={grow}>
       {piece.kind === 'counter' ? (
         <Counter piece={piece} color={color} selected={selected} k={laidOut} />
       ) : piece.kind === 'die' ? (
@@ -436,7 +442,66 @@ export const TablePieceView = memo(function TablePieceView({
   );
 });
 
-type BoxProps = { style: StyleProp<ViewStyle>; x: number; y: number; children: ReactNode };
+type BoxProps = {
+  style: StyleProp<ViewStyle>;
+  x: number;
+  y: number;
+  children: ReactNode;
+  /** MovingBox's own (see there). */
+  lag?: number;
+  standee?: boolean;
+  spin?: string;
+  grow?: number;
+};
+
+/**
+ * A box for what can be carried in a handful: where it's moved to, it springs after (rather than jumping there) while
+ * it's one of a handful (`lag`: how far back in the handful, from 0, under the finger), so a handful trails after the
+ * finger, jostling; and once more as it's set down. A standee's layered as in StandeeBox.
+ */
+function MovingBox({ style, x, y, lag, standee, spin = '0deg', grow = 1, children }: BoxProps) {
+  const camera = useContext(CameraTurnContext);
+  const fallback = useSharedValue(1);
+  const zero = useSharedValue(0);
+  const a = camera?.a ?? fallback;
+  const b = camera?.b ?? zero;
+  // How far it still has to go to where it lies (springing to nothing).
+  const tx = useSharedValue(0);
+  const ty = useSharedValue(0);
+  const was = useRef({ x, y, lag });
+  useEffect(() => {
+    const before = was.current;
+    was.current = { x, y, lag };
+    // One of a handful, or one just set down from one.
+    const back = lag ?? before.lag;
+    const dx = before.x - x;
+    const dy = before.y - y;
+    if (back === undefined || (!dx && !dy)) return;
+    // Further back in the handful, looser: it lags further and swings about more.
+    const spring = { damping: 12 + Math.min(4, back), stiffness: Math.max(70, 300 - back * 30), mass: 1 };
+    tx.set(tx.get() + dx);
+    ty.set(ty.get() + dy);
+    tx.set(withSpring(0, spring));
+    ty.set(withSpring(0, spring));
+  }, [x, y, lag, tx, ty]);
+  const moved = useAnimatedStyle(() => {
+    const turn = Math.atan2(b.value, a.value);
+    return {
+      transform: [{ translateX: tx.value }, { translateY: ty.value }, { rotate: spin }, { scale: grow }],
+      // (A handful carried, over everything else.)
+      ...(lag !== undefined
+        ? { zIndex: STANDEE_LAYER * 2 + lag }
+        : standee
+          ? { zIndex: STANDEE_LAYER + Math.round((x + tx.value) * Math.sin(turn) + (y + ty.value) * Math.cos(turn)) }
+          : {}),
+    };
+  });
+  return (
+    <Reanimated.View pointerEvents="none" style={[style, moved]}>
+      {children}
+    </Reanimated.View>
+  );
+}
 /** A piece's own box, where it lies. */
 function PlainBox({ style, children }: BoxProps) {
   return (

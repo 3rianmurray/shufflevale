@@ -23,6 +23,9 @@ import {
   cameraAngle,
   standeeFrame,
   standeeLook,
+  handfulOf,
+  clusterSlot,
+  setDownHandful,
   cameraSquare,
   cameraZoom,
   cardsOf,
@@ -240,6 +243,9 @@ import { Text } from './Text';
 const UNDO_STEPS = 30;
 /** A second tap on the same card within this long is a double tap (flipping it); a single tap's menu waits this long. */
 const DOUBLE_TAP_MS = 260;
+/** A handful clatters (a tick) every so far the finger swings it (screen points), at most this often. */
+const CLATTER_EVERY = 70;
+const CLATTER_GAP_MS = 90;
 /** How long the photo picker (or camera, or Files) takes to go, so a full screen can come up after it. */
 const PICKER_GONE_MS = 450;
 /** A tap on empty table, then another held down within this long and this near: a lasso. */
@@ -451,6 +457,8 @@ interface PieceDrag {
   turn?: number;
   /** Custom art's riders, carried with it (see ridersOf). */
   riders?: Riders;
+  /** A handful scooped up as it's dragged (the lead first): heaped round the lead, trailing it, set down in a grid. */
+  handful?: string[];
 }
 
 /** Where a token's (or custom art's) picture comes from. */
@@ -1400,6 +1408,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       return dropIntoBag(bag.id, pieces.map((piece) => ({ piece })), { ...table, pieces: (table.pieces ?? []).filter((p) => !drag.ids.includes(p.id)) });
     }
     const snapped = gridOn ? snapToGrid({ ...to, angle: 0 }, gridStep) : to;
+    // A handful: set down in a square grid where it was let go (one undo for the lot).
+    if (drag.handful && drag.handful.length > 1) {
+      commit(setDownHandful(table, drag.handful, snapped, cameraAngle(readCamera())));
+      return haptics.drop();
+    }
     // Kept on the table (all of them moved back in together, their layout kept).
     const by = { x: snapped.x - lead.x, y: snapped.y - lead.y };
     // Custom art's riders go round it as it's turned (see ridersOf).
@@ -2230,6 +2243,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         turn?: number;
         /** Custom art dragged on its own: what it carries (see ridersOf), found as the drag starts. */
         riders?: Riders;
+        /** A handful scooped up as it's dragged (see handfulOf), in the order they came, it first. */
+        handful?: string[];
+        /** How far the finger's gone since the handful last clattered (screen points), and when it did. */
+        clatter?: { travel: number; at: number; last: Pt };
       },
       /** Waiting to see if a press on a stack is held (the whole stack comes) rather than dragged (its top card). */
       holdTimer: null as null | ReturnType<typeof setTimeout>,
@@ -3023,6 +3040,30 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         const art = L.table?.pieces?.find((p) => p.id === touch.piece!.id && turnsFreely(p) && !staysPut(L.table!, p));
         const first = touch.fingers.get(touch.first);
         const c = changed.find((t) => t.id !== touch.first);
+        // Another of its kind tapped as one's carried (dice with dice; pieces and tokens with each other): scooped up
+        // into a handful under the finger. (Not one carried already, or locked down; nor into a picked-out group, a
+        // piece from a bag, or custom art with what's on it.)
+        if (c && first && L.table && !touch.piece.out && !touch.piece.riders && (touch.piece.handful || touch.piece.group.length === 1)) {
+          const t = L.table;
+          const lead = t.pieces?.find((p) => p.id === touch.piece!.id);
+          const w = toTable(readCamera(), c.x, c.y);
+          const hit = pieceAt(t, w.x, w.y, 0, cameraAngle(readCamera()))?.piece;
+          const kind = lead && !staysPut(t, lead) ? handfulOf(lead) : null;
+          if (kind && hit && handfulOf(hit) === kind && !staysPut(t, hit) && !touch.piece.group.includes(hit.id)) {
+            clearHold();
+            const handful = [...(touch.piece.handful ?? [touch.piece.id]), hit.id];
+            touch.piece.handful = handful;
+            touch.piece.group = handful;
+            touch.piece.twist = null;
+            // (Picked up from where it was let be: it's carried now, as a drag carries it.)
+            touch.piece.moved = true;
+            touch.piece.clatter ??= { travel: 0, at: 0, last: first.now };
+            const at = toTable(readCamera(), first.now.x, first.now.y);
+            L.setPieceDrag({ lead: touch.piece.id, ids: handful, dx: at.x - touch.piece.from.x, dy: at.y - touch.piece.from.y, handful });
+            haptics.lift();
+            return;
+          }
+        }
         // On the roll button, as dice are dragged: they're put down where they've got to, and rolled from there.
         if (first && c && touch.piece.moved && L.onDragRollButton(c.x, c.y)) {
           clearHold();
@@ -3036,6 +3077,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             dy: w.y - pressed.from.y,
             ...(pressed.turn !== undefined ? { turn: pressed.turn } : {}),
             ...(pressed.riders ? { riders: pressed.riders } : {}),
+            ...(pressed.handful ? { handful: pressed.handful } : {}),
           });
           touch.piece = null;
           touch.mode = 'button';
@@ -3217,7 +3259,19 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           // Its finger's lifted: the turn stays, and another finger can twist it on from there.
           touch.piece.twist = null;
         }
-        const { id, group, from, out, turn, riders } = touch.piece;
+        const { id, group, from, out, turn, riders, handful, clatter } = touch.piece;
+        // A handful clatters as it's swung about: a tick now and then as the finger goes, quicker the quicker it goes
+        // (never too often to feel apart).
+        if (handful && clatter) {
+          const now = Date.now();
+          clatter.travel += Math.hypot(f.now.x - clatter.last.x, f.now.y - clatter.last.y);
+          clatter.last = f.now;
+          if (clatter.travel > CLATTER_EVERY && now - clatter.at > CLATTER_GAP_MS) {
+            clatter.travel = 0;
+            clatter.at = now;
+            if (Math.random() < 0.7) haptics.tick();
+          }
+        }
         latest.get().setPieceDrag({
           lead: id,
           ids: group,
@@ -3226,6 +3280,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           ...(out ? { out } : {}),
           ...(turn !== undefined ? { turn } : {}),
           ...(riders ? { riders } : {}),
+          ...(handful ? { handful } : {}),
         });
         return;
       }
@@ -3462,6 +3517,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             ...(pressed.out ? { out: pressed.out } : {}),
             ...(pressed.turn !== undefined ? { turn: pressed.turn } : {}),
             ...(pressed.riders ? { riders: pressed.riders } : {}),
+            ...(pressed.handful ? { handful: pressed.handful } : {}),
           });
           // Dice dragged a few times: they can be rolled from where they're dragged to.
           if (L.table?.pieces?.some((p) => pressed.group.includes(p.id) && p.kind === 'die')) offerTipAfterUses('tables-drag-roll', undefined, 900);
@@ -5554,9 +5610,23 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const by = { x: pieceDrag!.dx, y: pieceDrag!.dy };
     return { stacks: new Set(riders.stackIds), pieces: new Set(riders.pieceIds), turn, at: (p: { x: number; y: number }) => carryPoint(p, lead, by, turn) };
   })();
+  // A handful: heaped round its lead, as big as it is (see clusterSlot), turned with the screen.
+  const handLead = pieceDrag?.handful ? table.pieces?.find((p) => p.id === pieceDrag.lead) : undefined;
+  const handAt = (p: TablePiece) => {
+    const i = pieceDrag?.handful?.indexOf(p.id) ?? -1;
+    if (!handLead || !pieceDrag || i < 1) return undefined;
+    const unit = Math.max(pieceSizeOf(handLead).w, pieceSizeOf(p).w);
+    const s = clusterSlot(i);
+    const r = (cameraAngle(readCamera()) * Math.PI) / 180;
+    // (Across and down the screen, into the table's own directions.)
+    return {
+      x: handLead.x + pieceDrag.dx + (s.x * Math.cos(r) + s.y * Math.sin(r)) * unit,
+      y: handLead.y + pieceDrag.dy + (-s.x * Math.sin(r) + s.y * Math.cos(r)) * unit,
+    };
+  };
   const movedTo = (p: TablePiece) =>
     pieceDrag?.ids.includes(p.id)
-      ? { x: p.x + pieceDrag.dx, y: p.y + pieceDrag.dy }
+      ? (handAt(p) ?? { x: p.x + pieceDrag.dx, y: p.y + pieceDrag.dy })
       : riding?.pieces.has(p.id)
         ? riding.at(p)
         : groupMoving && groupShift && pickedPieces.includes(p.id) && !staysPut(table, p)
@@ -5585,6 +5655,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         key={p.id}
         piece={shown}
         at={movedTo(p)}
+        trail={pieceDrag?.handful?.includes(p.id) ? pieceDrag.handful.indexOf(p.id) : undefined}
         turn={turn}
         rollKey={rolls[p.id]?.key}
         rollFrom={rolls[p.id]}

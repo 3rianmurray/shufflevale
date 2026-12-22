@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { alignItems, trashPiece, takePiecesFromTrash, addPiece, clearTable, movePiece, snapToGrid, newPiece, pieceAt, piecesInShape, removePiece, rollDie, setPiece, newSandbox, PIECE_SIZE, THROW_MAX, THROW_MIN, throwDice, separateDice, movePieces, gridDice, DICE_SPACE, toggleTimer, parseTimerText, timerText, zoneAt, spotAt, zoneGripAt, resizeZone, ZONE_MIN, putInBag, drawFromBag, emptyBag, tableCardCount, prune, bagItems, itemKey, reorderBag, shuffleBag, allAlike, bagTakes, endSupply, raiseArt, artLevel, layerFlat, keepArtLevels, copyItems, pasteItems, clipCards, fitZone, trackSize, trackSpaceAt, pieceSizeOf, playground, keepCards, upgradeTable, fitSpots, settleStacks, zoneCellAt, labelAt, addScore, scoreColumns, scoreSize, scoreSpotAt, setScorePlayers, setScore, SCORE_PAD, SCORE_HEAD, SCORE_ROW, scoreWindow, resizeScore, faceCount, withFace, inDrawOrder, gridItems, pasteCopies, groupItems, ungroupItems, withGroups, groupMembers, groupBoxes, liesOver, lockGroups, staysPut, moveStacks, centerOnTable, TABLE_W, TABLE_H, standeeFrame, standeeLook } from './sandbox.ts';
+import { alignItems, trashPiece, takePiecesFromTrash, addPiece, clearTable, movePiece, snapToGrid, newPiece, pieceAt, piecesInShape, removePiece, rollDie, setPiece, newSandbox, PIECE_SIZE, THROW_MAX, THROW_MIN, throwDice, separateDice, movePieces, gridDice, DICE_SPACE, toggleTimer, parseTimerText, timerText, zoneAt, spotAt, zoneGripAt, resizeZone, ZONE_MIN, putInBag, drawFromBag, emptyBag, tableCardCount, prune, bagItems, itemKey, reorderBag, shuffleBag, allAlike, bagTakes, endSupply, raiseArt, artLevel, layerFlat, keepArtLevels, copyItems, pasteItems, clipCards, fitZone, trackSize, trackSpaceAt, pieceSizeOf, playground, keepCards, upgradeTable, fitSpots, settleStacks, zoneCellAt, labelAt, addScore, scoreColumns, scoreSize, scoreSpotAt, setScorePlayers, setScore, SCORE_PAD, SCORE_HEAD, SCORE_ROW, scoreWindow, resizeScore, faceCount, withFace, inDrawOrder, gridItems, pasteCopies, groupItems, ungroupItems, withGroups, groupMembers, groupBoxes, liesOver, lockGroups, staysPut, moveStacks, centerOnTable, TABLE_W, TABLE_H, standeeFrame, standeeLook, handfulOf, clusterSlot, setDownHandful } from './sandbox.ts';
 import type { TablePiece } from './sandbox.ts';
 
 test('dice are drawn (and found) the one further down and right in front; other pieces keep their places', () => {
@@ -731,4 +731,36 @@ test('custom things taken off the table are kept in the trash to put back; plain
   assert.equal(t.trashPieces![0].over, undefined);
   assert.deepEqual(takePiecesFromTrash(t, ['faces']).trashPieces!.map((p) => p.id), ['a', 'tok']);
   assert.equal(clearTable(t).trashPieces, undefined);
+});
+test('a handful is dice alone, or pieces and tokens together; never coins', () => {
+  assert.equal(handfulOf(newPiece('die', 'd', { x: 0, y: 0 })), 'dice');
+  assert.equal(handfulOf(newPiece('meeple', 'm', { x: 0, y: 0 })), 'pieces');
+  assert.equal(handfulOf(newPiece('token', 't', { x: 0, y: 0 })), 'pieces');
+  assert.equal(handfulOf(newPiece('coin', 'c', { x: 0, y: 0 })), null);
+  assert.equal(handfulOf(newPiece('counter', 'n', { x: 0, y: 0 })), null);
+  // Heaped round the first, each further one a little further out.
+  assert.deepEqual(clusterSlot(0), { x: 0, y: 0 });
+  for (let i = 1; i < 12; i++) assert.ok(Math.hypot(clusterSlot(i).x, clusterSlot(i).y) > Math.hypot(clusterSlot(i - 1).x, clusterSlot(i - 1).y));
+});
+
+test('a handful set down lies in a square grid round where it was let go, in the order it was scooped up', () => {
+  let t = table();
+  for (const [id, x] of [['a', 100], ['b', 900], ['c', 1500], ['d', 300]] as const) t = addPiece(t, newPiece('die', id, { x, y: 200 }));
+  const down = setDownHandful(t, ['a', 'b', 'c', 'd'], { x: 1000, y: 1000 });
+  const at = (id: string) => down.pieces!.find((p) => p.id === id)!;
+  // Two by two, about the middle.
+  assert.equal(at('a').y, at('b').y);
+  assert.equal(at('c').y, at('d').y);
+  assert.equal(at('a').x, at('c').x);
+  assert.ok(at('a').x < at('b').x && at('a').y < at('c').y);
+  assert.equal((at('a').x + at('b').x) / 2, 1000);
+  // Turned with the table (a quarter turn): still square on the screen, so across the screen is down the table.
+  const turned = setDownHandful(t, ['a', 'b'], { x: 1000, y: 1000 }, 90);
+  const ta = turned.pieces!.find((p) => p.id === 'a')!;
+  const tb = turned.pieces!.find((p) => p.id === 'b')!;
+  assert.equal(ta.x, tb.x);
+  assert.notEqual(ta.y, tb.y);
+  // Kept on the table, near an edge.
+  const edge = setDownHandful(t, ['a', 'b', 'c', 'd'], { x: 0, y: 0 });
+  assert.ok(edge.pieces!.every((p) => p.x >= 0 && p.y >= 0));
 });
