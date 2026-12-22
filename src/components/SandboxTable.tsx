@@ -2252,8 +2252,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         handful?: string[];
         /** How far the finger's gone since the handful last clattered (screen points), and when it did. */
         clatter?: { travel: number; at: number; last: Pt };
-        /** A second finger sliding the table as several are carried (which, where it came down, the camera then). */
-        pan?: { id: number; from: Pt; cam: Camera } | null;
+        /**
+         * Other fingers moving the table as several are carried (which, up to two, where they were and the camera
+         * then): one slides it, two zoom and turn it too. Begun again whenever one comes or goes, so nothing jumps.
+         */
+        pan?: { ids: number[]; from: Pt[]; cam: Camera } | null;
       },
       /** Waiting to see if a press on a stack is held (the whole stack comes) rather than dragged (its top card). */
       holdTimer: null as null | ReturnType<typeof setTimeout>,
@@ -2821,6 +2824,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       tipLearned('tables-lasso');
       return true;
     };
+    /** The table moved by these fingers (as many as are still down), from where they are and the camera now. */
+    const panFrom = (ids: number[]) => {
+      const held = ids.filter((pid) => touch.fingers.has(pid));
+      return held.length ? { ids: held, from: held.map((pid) => touch.fingers.get(pid)!.now), cam: readCamera() } : null;
+    };
     const down = (changed: Touch[], fresh = false) => {
       // The first finger of a new touch: anything left of the last one is let go first. (Its end doesn't always come:
       // a menu opened over the table while a finger was still down, say. Left, it took this finger for a second one.)
@@ -3097,11 +3105,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           touch.piece.twist = { id: c.id, from: fingerAngle(first.now, { x: c.x, y: c.y }), base: touch.piece.turn ?? art.angle ?? 0 };
           touch.piece.moved = true;
         }
-        // Several carried (a handful, or a picked-out group): a second finger anywhere else slides the table under
-        // them, so they can be taken further than the screen shows.
-        if (c && touch.piece.moved && touch.piece.group.length > 1 && !touch.piece.pan && !L.cameraLocked) {
+        // Several carried (a handful, or a picked-out group): another finger anywhere else slides the table under
+        // them, so they can be taken further than the screen shows; two more zoom and turn it, as on empty table.
+        const panIds = touch.piece.pan?.ids ?? [];
+        if (c && touch.piece.moved && touch.piece.group.length > 1 && panIds.length < 2 && !L.cameraLocked) {
           clearHold();
-          touch.piece.pan = { id: c.id, from: { x: c.x, y: c.y }, cam: readCamera() };
+          touch.piece.pan = panFrom([...panIds, c.id]);
         }
         return;
       }
@@ -3261,14 +3270,25 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           }
           haptics.lift();
         }
-        // Slid by a second finger: the table follows it (not turned or zoomed), what's carried staying under the first.
-        const pan = touch.piece.pan && touch.fingers.get(touch.piece.pan.id);
-        if (touch.piece.pan && pan) {
-          const cam = moveCamera(touch.piece.pan.cam, [touch.piece.pan.from], [pan.now], false);
-          const mid = latest.get().viewMid;
-          writeCamera(mid ? keepTableInView(cam, mid) : cam);
-        } else if (touch.piece.pan) {
-          touch.piece.pan = null;
+        // Moved by the other fingers: the table slides with one, and zooms and turns with two (settling onto
+        // quarter turns when close, unless its rotation's locked), what's carried staying under the first.
+        const pan = touch.piece.pan;
+        if (pan) {
+          const now = pan.ids.map((pid) => touch.fingers.get(pid)?.now);
+          if (now.every((p): p is { x: number; y: number } => !!p)) {
+            const turns = !latest.get().table?.lockRotation;
+            let cam = moveCamera(pan.cam, pan.from, now, turns && now.length === 2);
+            if (now.length === 2 && turns) {
+              cam = snapCamera(cam, { x: (now[0].x + now[1].x) / 2, y: (now[0].y + now[1].y) / 2 });
+              const square = cameraSquare(cam);
+              if (square && !touch.camSquare) haptics.tick();
+              touch.camSquare = square;
+            }
+            const mid = latest.get().viewMid;
+            writeCamera(mid ? keepTableInView(cam, mid) : cam);
+          } else {
+            touch.piece.pan = panFrom(pan.ids.filter((pid) => touch.fingers.has(pid)));
+          }
         }
         const w = toTable(readCamera(), f.now.x, f.now.y);
         // Twisted by a second finger: turned round with it, settling onto the table's 45° steps when close.
@@ -3421,9 +3441,13 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const up = (changed: Touch[]) => {
       const L = latest.get();
       const lifted = changed.map((t) => t.id);
-      // The finger sliding the table under what's carried, lifted: done with. (At once: the next finger down may
-      // come with the same id, and it'd slide on from where this one began, the view jumping back.)
-      if (touch.piece?.pan && lifted.includes(touch.piece.pan.id)) touch.piece.pan = null;
+      // A finger moving the table under what's carried, lifted: done with, and any other begun again from here. (At
+      // once: the next finger down may come with the same id, and it'd go on from where this one began, the view
+      // jumping back.)
+      const panning = touch.piece?.pan;
+      if (touch.piece && panning && panning.ids.some((pid) => lifted.includes(pid))) {
+        touch.piece.pan = panFrom(panning.ids.filter((pid) => !lifted.includes(pid)));
+      }
       if (touch.piece?.twist && lifted.includes(touch.piece.twist.id)) touch.piece.twist = null;
       if (touch.mode === 'lasso' && lifted.includes(touch.first)) {
         L.setLassoPath(null);
