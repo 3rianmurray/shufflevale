@@ -314,6 +314,7 @@ export function PileDepth({
   count,
   lean = DEFAULT_LEAN,
   height: present,
+  top,
   children,
 }: {
   deck: Deck;
@@ -321,10 +322,14 @@ export function PileDepth({
   count: number;
   lean?: Lean;
   height?: Animated.Value;
+  /** The picture showing on top, if it has one. */
+  top?: string | null;
   children: ReactNode;
 }) {
-  // Die-cut (see-through) cards stack like any other, so a deck of them shows its depth too.
   const rise = pileRise(width, count);
+  // Under a see-through picture (a die-cut shape, say) no edges are drawn: they're plain card rectangles, which
+  // would show round it.
+  const bare = isSeeThrough(top);
   // Enough edges to look solid however far the pile leans.
   const edges = Math.round((rise * MAX_LEAN) / EDGE_STEP);
   const height = width / cardRatio(deck);
@@ -363,13 +368,13 @@ export function PileDepth({
   }, [rise, edges, leanX, leanY, present]);
   return (
     <View style={{ width, height }}>
-      {offsets?.edge.map((transform, i) => (
+      {(bare ? undefined : offsets?.edge)?.map((transform, i) => (
         // Drawn bottom card first (at the pile's spot), so each edge sits over the one below it.
         <Animated.View
           key={i}
           style={[
             styles.edge,
-            { width, height, borderRadius: radius, transform, opacity: offsets.opacity ?? 1 },
+            { width, height, borderRadius: radius, transform, opacity: offsets?.opacity ?? 1 },
             // On the tabletop the bottom card casts the pile's shadow onto the cloth.
             tabletop && i === 0 && tabletopShadow.resting,
           ]}

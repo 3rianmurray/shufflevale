@@ -46,9 +46,10 @@ interface Props {
   /** Shown over it, filling the screen (the card full size); this stays open underneath. */
   overlay?: ReactNode;
   /**
-   * Instead of a copy of the card: the thing itself, where it lies (the camera glides in on it), lit up over the
-   * darkened table. The options sit at the bottom of the screen (an iPhone on its side: at the right), and
-   * onOptionsAt says where they start, so it can be centered in the room above them (or left of them).
+   * Instead of a copy of the card: the thing itself, where it lies (the camera glides in on it), the table round it
+   * not darkened (so this isn't drawn: only its being given counts). The options sit at the bottom of the screen
+   * (an iPhone on its side: at the right), and onOptionsAt says where they start, so it can be centered in the room
+   * above them (or left of them).
    */
   spotlight?: ReactNode;
   onOptionsAt?: (at: Point) => void;
@@ -269,6 +270,8 @@ export function CardFocus(props: Props) {
   );
 
   const compact = compactAt(panelH ?? 0);
+  // At the bottom, like every other menu: when something's lit up, or when there's no card to show (several picked out).
+  const bottomed = !!spotlight || !card;
   if (compact) {
     // Beside it (see compactSpot), or placed as asked.
     const { x, y } = compact;
@@ -305,34 +308,31 @@ export function CardFocus(props: Props) {
 
   return (
     <Modal visible={mounted} transparent animationType="none" supportedOrientations={ALL_ORIENTATIONS} onRequestClose={onClose}>
-      {/* The screen behind, darkened; tapping it closes this. */}
-      <Animated.View style={[StyleSheet.absoluteFill, spotlight ? styles.darker : styles.backdrop, { opacity: anim.shown }]}>
+      {/*
+        The screen behind (darkened behind a card shown on its own; left as it is with the thing framed above the
+        options, which is seen just where it lies); tapping it closes this.
+      */}
+      <Animated.View style={[StyleSheet.absoluteFill, !spotlight && card ? styles.backdrop : null, { opacity: anim.shown }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
       </Animated.View>
-      {/* The thing itself, lit up as the rest goes dark (a tap on it, as on the dark, closes this). */}
-      {spotlight ? (
-        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: anim.shown }]}>
-          {spotlight}
-        </Animated.View>
-      ) : null}
       <Animated.View
         pointerEvents="box-none"
         style={[
           styles.middle,
           sideways && styles.sideways,
-          !!spotlight && styles.bottom,
+          bottomed && styles.bottom,
           {
             paddingTop: insets.top + 12,
             paddingBottom: insets.bottom + 16,
             paddingLeft: insets.left,
-            paddingRight: sideways && spotlight ? insets.right + 16 : insets.right,
+            paddingRight: sideways && bottomed ? insets.right + 16 : insets.right,
           },
           {
             opacity: anim.shown,
             transform: [{ scale: anim.shown.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) }],
           },
         ]}>
-        {spotlight ? null : (
+        {bottomed ? null : (
           <View pointerEvents="box-none" style={styles.cardSide}>
             {title ? <Text style={styles.title}>{title}</Text> : null}
             <Animated.View {...cardTouches.panHandlers} style={{ transform: anim.pan.getTranslateTransform() }}>
@@ -348,7 +348,7 @@ export function CardFocus(props: Props) {
             { maxHeight: height - insets.top - insets.bottom - 28 },
           ]}
           onLayout={(e) => visible && onOptionsAt?.({ x: e.nativeEvent.layout.x, y: e.nativeEvent.layout.y })}>
-        {spotlight && title ? <Text style={styles.title}>{title}</Text> : null}
+        {bottomed && title ? <Text style={styles.title}>{title}</Text> : null}
         {/* In a solid panel, as the iPad's windows are, so nothing behind it gets in the way of its buttons. */}
         <View style={[styles.optionsPanel, sideways && styles.panelSideways]}>
           <ScrollView
@@ -395,8 +395,6 @@ function compactSpot(
 
 const styles = StyleSheet.create({
   backdrop: { backgroundColor: 'rgba(0,0,0,0.3)' },
-  // Behind the thing lit up: the rest of the table, well darkened.
-  darker: { backgroundColor: 'rgba(0,0,0,0.62)' },
   middle: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', gap: 18 },
   // With the thing lit up where it lies: the options at the foot of the screen, under it.
   bottom: { justifyContent: 'flex-end' },

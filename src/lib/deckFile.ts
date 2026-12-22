@@ -4,7 +4,7 @@
 // read a picture at a time. Older files are plain JSON with the pictures inside (as base64), and still open. Only
 // the packing and unpacking is here; reading and writing the files is in deckExport.ts (and zip.ts).
 import type { DeckGroup } from './groups';
-import type { BagItem, PieceKind, PieceShape, SandboxCard, SandboxStack, SandboxTable, TablePiece, ZoneLook } from './sandbox';
+import type { BagItem, PieceKind, PieceShape, SandboxCard, SandboxStack, SandboxTable, StandeeFigure, TablePiece, ZoneLook } from './sandbox';
 import type { TokenShape } from './tokenShapes';
 import type { CardShape, Deck, PlayMode } from './types';
 
@@ -601,8 +601,8 @@ const ZONE_LOOKS = new Set<ZoneLook>(['outline', 'filled', 'dashed']);
 /** The faintest a zone or card spot is drawn (as ZONE_OPACITY_MIN in sandbox.ts). */
 const ZONE_OPACITY_MIN = 0.1;
 const TOKEN_SHAPES = new Set<TokenShape>(['circle', 'square', 'hexagon', 'triangle', 'diamond', 'star']);
-/** The thickest a token can be (as TOKEN_THICKNESSES' thickest, in tokenShapes.ts). */
-const MAX_THICKNESS = 1.75;
+/** The thickest a token can be (as MAX_THICKNESS in tokenShapes.ts). */
+const MAX_THICKNESS = 3.5;
 const DIE_SIDES = [4, 6, 8, 10, 12, 20, 100];
 /** The most pieces a table is opened with, the most custom art (as ART_MAX), and a track's spaces (as TRACK_MAX). */
 const MAX_PIECES = 500;
@@ -645,6 +645,18 @@ function pieceFrom(
   if (typeof v.shape === 'string' && PIECE_SHAPES.has(v.shape as PieceShape)) p.shape = v.shape as PieceShape;
   if (typeof v.look === 'string' && ZONE_LOOKS.has(v.look as ZoneLook)) p.look = v.look as ZoneLook;
   if (kind === 'token' && typeof v.tokenShape === 'string' && TOKEN_SHAPES.has(v.tokenShape as TokenShape)) p.tokenShape = v.tokenShape as TokenShape;
+  if (kind === 'token' && v.standing === true) p.standing = true;
+  // A standee's figure: how it's set on its base (each number in its range, or left out).
+  if (kind === 'token' && v.figure && typeof v.figure === 'object') {
+    const g = v.figure as Record<string, unknown>;
+    const figure: StandeeFigure = {};
+    // (As STANDEE_MIN_H and STANDEE_MAX_H in sandbox.ts.)
+    if (finite(g.h) && g.h >= 0.5 && g.h <= 5) figure.h = g.h;
+    if (finite(g.x) && Math.abs(g.x) <= 1) figure.x = g.x;
+    if (finite(g.y) && Math.abs(g.y) <= 1) figure.y = g.y;
+    if (finite(g.ratio) && g.ratio > 0.01 && g.ratio < 100) figure.ratio = g.ratio;
+    if (Object.keys(figure).length) p.figure = figure;
+  }
   if (kind === 'token' && finite(v.thickness) && v.thickness >= 0 && v.thickness <= MAX_THICKNESS && v.thickness !== 1) p.thickness = v.thickness;
   const over = idFrom(v.over);
   if (over) p.over = over;
@@ -771,6 +783,7 @@ function tableFrom(v: unknown, known: Map<string, Set<string>>, pictureKey: (key
       ...flag('snapToGrid'),
       ...flag('lockCamera'),
       ...flag('lockRotation'),
+      ...(finite(v.standeeTilt) && v.standeeTilt !== 0 ? { standeeTilt: Math.max(-1, Math.min(1, v.standeeTilt)) } : {}),
       ...flag('showGrid'),
       ...flag('hideCounts'),
       ...flag('hideHands'),
@@ -810,7 +823,9 @@ export function remapTable(t: FileTable, map: DeckIdMap, ids: () => string, pict
   });
   const item = (i: BagItem): BagItem[] => (i.card ? card(i.card).map((c) => ({ card: c })) : [{ piece: piece(i.piece!) }]);
   const piece = (p: TablePiece): TablePiece => {
-    const { image, over, items, supply, faces, faceColors, ...rest } = p;
+    // (What a standee was cut out of stays on this phone.)
+    const { image, over, items, supply, faces, faceColors, uncut, ...rest } = p;
+    void uncut;
     const path = image && picture ? picture(image) : undefined;
     const faceArt = faces && picture ? faces.map((f) => (f ? (picture(f) ?? null) : null)) : undefined;
     const under = over ? stackIds.get(over) : undefined;

@@ -109,10 +109,21 @@ export interface TablePiece {
    * before there were shapes is square if `square`, round otherwise).
    */
   image?: string;
+  /**
+   * Custom art cut out of its picture: what it was before (its picture, its size, and how far its middle moved, in
+   * the art's own units before its scale and turn), so it can be restored.
+   */
+  cutFrom?: { image: string; w: number; h: number; lx: number; ly: number };
   square?: boolean;
   tokenShape?: TokenShape;
-  /** How thick a token is, as a share of the usual (0 for flat, see TOKEN_THICKNESSES); none for the usual. */
+  /** How thick a token is, as a share of the usual (0 for flat, up to MAX_THICKNESS in tokenShapes.ts); none for the usual. */
   thickness?: number;
+  /** A token whose picture stands up on it, as a cardboard figure on its base does, facing whoever's looking. */
+  standing?: boolean;
+  /** A standing token's figure: how it's set on its base (see standeeFrame). */
+  figure?: StandeeFigure;
+  /** A standee's picture as it was before it was cut out of its background, to put back (not kept in files). */
+  uncut?: string;
   /** A running timer: when it runs out (ms since 1970). A paused one: how many seconds it had left. */
   endsAt?: number;
   left?: number;
@@ -241,6 +252,8 @@ export interface SandboxTable {
   lockCamera?: boolean;
   /** The view keeps its turn: two fingers still slide and zoom it, but don't turn it. */
   lockRotation?: boolean;
+  /** How this table's standees are seen, -1 to 1 (none: 0): toward -1 their bases flatten, toward 1 their figures do (see standeeLook). */
+  standeeTilt?: number;
   /** The table's theme (a key of TABLE_THEMES in tableThemes.ts): its cloth, and a tray to go with it. None is the classic felt. */
   background?: string;
   /** The grid's lines are drawn (snapping is separate: see snapToGrid). */
@@ -255,6 +268,8 @@ export interface SandboxTable {
   lockedGroups?: string[];
   /** Cards taken off the table, kept to put back (newest last). */
   trash?: SandboxCard[];
+  /** Custom things (art, tokens, dice with their own faces) taken off the table, kept with the trash to be put back. Newest last. */
+  trashPieces?: TablePiece[];
   /** Counters and dice, in drawing order (later ones on top), above every card. */
   pieces?: TablePiece[];
   /** The camera as it was left, or none yet (it starts looking at the middle of the table). */
@@ -262,7 +277,7 @@ export interface SandboxTable {
   /** The part of the table a ready-made layout lies in: the camera starts on it (and goes back to it on reset). */
   focus?: Area;
   /** A save point: everything on it as it was then, to go back to. Kept on this phone only (not in files). */
-  savePoint?: Pick<SandboxTable, 'stacks' | 'hands' | 'pieces' | 'trash' | 'lockedGroups'>;
+  savePoint?: Pick<SandboxTable, 'stacks' | 'hands' | 'pieces' | 'trash' | 'trashPieces' | 'lockedGroups'>;
   /** The table it is (from a file): that table's own id where it was made, as a deck's `origin`. */
   origin?: string;
   createdAt: number;
@@ -908,6 +923,9 @@ export function zoneCellAt(t: SandboxTable, x: number, y: number, card: { w: num
   return { at: { ...byNear[0], angle: 0 }, onto: there(byNear[0]) };
 }
 
+/** How a card settles in a card spot: turned as the spot is (upright, for one that isn't). */
+export const spotAngle = (spot: TablePiece) => normalizeAngle(spot.angle ?? 0);
+
 /** Whether a stack lies in a card spot (its middle on the spot's). */
 const inSpot = (s: { x: number; y: number }, spot: TablePiece) => Math.hypot(s.x - spot.x, s.y - spot.y) < 1;
 
@@ -922,9 +940,9 @@ export function settleStacks(t: SandboxTable, ids: string[], size: CardSize): Sa
     if (!s || s.locked) continue;
     const spot = spotAt(out, s.x, s.y);
     const settled = spot
-      ? { at: { x: spot.x, y: spot.y, angle: 0 } }
+      ? { at: { x: spot.x, y: spot.y, angle: spotAngle(spot) } }
       : zoneCellAt({ ...out, stacks: out.stacks.filter((x) => x.id !== id) }, s.x, s.y, cardSizeOf(s.cards[s.cards.length - 1], size));
-    if (settled) out = updateStack(out, id, (x) => ({ ...x, x: settled.at.x, y: settled.at.y, angle: 0 }));
+    if (settled) out = updateStack(out, id, (x) => ({ ...x, x: settled.at.x, y: settled.at.y, angle: settled.at.angle }));
   }
   return out;
 }
@@ -940,8 +958,8 @@ export function fitSpots(t: SandboxTable, size: CardSize): SandboxTable {
     for (let i = t.stacks.length - 1; i >= 0 && !held; i--) if (inSpot(t.stacks[i], spot)) held = t.stacks[i];
     if (!held) continue;
     const card = cardSizeOf(held.cards[held.cards.length - 1], size);
-    // A card turned a quarter of the way round lies the other way across.
-    const sideways = Math.abs(Math.abs(normalizeAngle(held.angle)) - 90) < 45;
+    // A card turned a quarter of the way round (from the spot) lies the other way across.
+    const sideways = Math.abs(Math.abs(normalizeAngle(held.angle - (spot.angle ?? 0))) - 90) < 45;
     const k = spot.scale ?? 1;
     const w = Math.round(((sideways ? card.h : card.w) + 2 * SPOT_ROOM) / k);
     const h = Math.round(((sideways ? card.w : card.h) + 2 * SPOT_ROOM) / k);
@@ -1082,9 +1100,11 @@ export function inDrawOrder(pieces: TablePiece[]): TablePiece[] {
 /**
  * The topmost piece (not a zone: see zoneAt) under a table point, if any, and which part of it the point is on.
  * A small piece can be caught a little way off it too (`reach`: at least this far from its middle each way, in
- * table units), so it's easy to get a finger on; but only when nothing's right under the point.
+ * table units), so it's easy to get a finger on; but only when nothing's right under the point. A standee is caught
+ * by its figure too, which stands up as the table's seen (turned `turn` degrees, and tilted: see onStandee).
  */
-export function pieceAt(t: SandboxTable, x: number, y: number, reach = 0): { piece: TablePiece; part: PiecePart } | null {
+export function pieceAt(t: SandboxTable, x: number, y: number, reach = 0, turn = 0): { piece: TablePiece; part: PiecePart } | null {
+  const look = standeeLook(t.standeeTilt);
   // Custom art lies among the cards, under every other piece: looked for last.
   // (The rest in the order they're drawn: see inDrawOrder.)
   const all = inDrawOrder((t.pieces ?? []).filter((p) => !onCloth(p)));
@@ -1094,6 +1114,7 @@ export function pieceAt(t: SandboxTable, x: number, y: number, reach = 0): { pie
       const p = pieces[i];
       const { w, h } = pieceSizeOf(p);
       const { x: dx, y: dy } = inPiece(p, x, y);
+      if (onStandee(p, x, y, turn, look)) return { piece: p, part: 'body' as PiecePart };
       if (Math.abs(dx) > Math.max(w / 2, grow) || Math.abs(dy) > Math.max(h / 2, grow)) continue;
       const button = COUNTER_BUTTON * (p.scale ?? 1);
       const part: PiecePart = p.kind !== 'counter' ? 'body' : dx < -w / 2 + button ? 'minus' : dx > w / 2 - button ? 'plus' : 'body';
@@ -1103,6 +1124,76 @@ export function pieceAt(t: SandboxTable, x: number, y: number, reach = 0): { pie
   };
   // Right on one first; then (art aside: it's big) small ones near.
   return find(0) ?? (reach > 0 ? find(reach) : null);
+}
+
+// ---- Standees: a token's picture standing up on it ----
+
+/**
+ * How a standee's figure is set on its base, in shares of the base's width, as it's seen (the figure always faces
+ * whoever's looking): its height (none: as tall as fits STANDEE_BOX), where its feet are from the base's middle
+ * (none: STANDEE_FEET down the middle), and its picture's width over its height (none: unknown, STANDEE_RATIO).
+ */
+export interface StandeeFigure {
+  h?: number;
+  x?: number;
+  y?: number;
+  ratio?: number;
+}
+/** The room a figure's fitted into to start with (shares of its base), and where its feet are, down from the middle. */
+export const STANDEE_BOX = { w: 1.6, h: 2.1 };
+export const STANDEE_FEET = 0.12;
+/** A figure's picture's shape, when it isn't known. */
+const STANDEE_RATIO = STANDEE_BOX.w / STANDEE_BOX.h;
+/** The smallest and biggest a figure can be (its height, against its base). */
+export const STANDEE_MIN_H = 0.5;
+export const STANDEE_MAX_H = 5;
+
+/**
+ * Standees as their table's tilt (see SandboxTable.standeeTilt) shows them: how tall their bases are drawn (squashed
+ * up and down the screen) and their figures, together, as if seen from higher or lower: toward -1, from low down,
+ * the bases flatten as the figures stand taller; toward 1, from overhead, the bases round out as the figures shorten.
+ * Each is at its full height at its own end (and both at about three quarters, untilted).
+ */
+export function standeeLook(tilt = 0): { base: number; figure: number } {
+  const t = Math.max(-1, Math.min(1, Number.isFinite(tilt) ? tilt : 0));
+  // Seen from 20° above the table (at -1) to 70° (at 1): a base is drawn as tall as the sine of that, a figure the
+  // cosine, each against its tallest.
+  const low = (20 * Math.PI) / 180;
+  const high = (70 * Math.PI) / 180;
+  const v = low + ((t + 1) / 2) * (high - low);
+  const round = (n: number) => Math.round(n * 1000) / 1000;
+  return { base: round(Math.sin(v) / Math.sin(high)), figure: round(Math.cos(v) / Math.cos(low)) };
+}
+
+/**
+ * Where a standee's figure is, against its base (shares of the base's width, from its middle, as seen: x right, y
+ * down): its feet, and the box it's drawn in. `ratio` is its picture's own shape, if known (it's drawn as it is).
+ */
+export function standeeFrame(figure: StandeeFigure | undefined, ratio = figure?.ratio ?? STANDEE_RATIO) {
+  const r = ratio > 0 && Number.isFinite(ratio) ? ratio : STANDEE_RATIO;
+  const h = figure?.h ?? Math.min(STANDEE_BOX.h, STANDEE_BOX.w / r);
+  const w = h * r;
+  const feet = { x: figure?.x ?? 0, y: figure?.y ?? STANDEE_FEET };
+  return { feet, w, h, left: feet.x - w / 2, top: feet.y - h };
+}
+
+/**
+ * Whether a table point is on a standing token's figure, with the table seen turned `turn` degrees (the figure
+ * stands upright on screen, whichever way the table and the token are turned).
+ */
+export function onStandee(p: TablePiece, x: number, y: number, turn = 0, look = { base: 1, figure: 1 }): boolean {
+  if (p.kind !== 'token' || !p.standing || !p.image) return false;
+  const size = pieceSizeOf(p).w;
+  const r = (turn * Math.PI) / 180;
+  const dx = x - p.x;
+  const dy = y - p.y;
+  // As seen on screen, in shares of the base.
+  const sx = (dx * Math.cos(r) - dy * Math.sin(r)) / size;
+  const sy = (dx * Math.sin(r) + dy * Math.cos(r)) / size;
+  const f = standeeFrame(p.figure);
+  // (As it's seen: its feet where its squashed base puts them, its figure squashed from there.)
+  const feet = f.feet.y * look.base;
+  return sx >= f.left && sx <= f.left + f.w && sy >= feet - f.h * look.figure && sy <= feet;
 }
 
 /** A new piece at a table point: a counter at 0, or a d6 showing a 6 (or a die of `sides`, showing its highest). */
@@ -1610,12 +1701,30 @@ export function layerFlat(t: SandboxTable, id: string, to: 'back' | 'down' | 'up
 /** Takes a piece off the table. */
 export const removePiece = (t: SandboxTable, id: string): SandboxTable => ({ ...t, pieces: (t.pieces ?? []).filter((p) => p.id !== id) });
 
+/** Whether a piece carries the player's own pictures (custom art, a token's picture, a die's or coin's own faces): the kind the trash keeps. */
+export const isCustomPiece = (p: TablePiece): boolean => p.kind === 'art' || !!p.image || !!p.faces?.some(Boolean);
+
+/**
+ * Takes a piece off the table: a custom one (see isCustomPiece) goes into the trash, with the cards, to be put back;
+ * anything else just goes.
+ */
+export function trashPiece(t: SandboxTable, id: string): SandboxTable {
+  const piece = (t.pieces ?? []).find((p) => p.id === id);
+  const gone = removePiece(t, id);
+  if (!piece || !isCustomPiece(piece)) return gone;
+  const { group: _g, over: _o, ...kept } = piece;
+  return { ...gone, trashPieces: [...(t.trashPieces ?? []), kept] };
+}
+
+/** Takes pieces out of the trash (by id), e.g. to put them back on the table. */
+export const takePiecesFromTrash = (t: SandboxTable, ids: string[]): SandboxTable => ({ ...t, trashPieces: (t.trashPieces ?? []).filter((p) => !ids.includes(p.id)) });
+
 /**
  * The table as if brand new: no cards (on it, in hands or in the trash), no pieces, nothing locked. What it's called,
  * how it looks and its settings stay, and so does its save point.
  */
 export function clearTable(t: SandboxTable): SandboxTable {
-  const { pieces: _p, trash: _t, lockedGroups: _l, ...rest } = t;
+  const { pieces: _p, trash: _t, trashPieces: _tp, lockedGroups: _l, ...rest } = t;
   return { ...rest, stacks: [], hands: t.hands.map(() => []) };
 }
 
@@ -1760,6 +1869,55 @@ export function gridDice(t: SandboxTable, ids: string[]): SandboxTable {
   return separateDice({ ...t, pieces }, others);
 }
 
+/**
+ * Which handful a piece can be scooped up into while one's dragged (see clusterSlot): dice with dice; meeples,
+ * pawns, cubes, discs and tokens (standees too) with each other; nothing else (not coins).
+ */
+export function handfulOf(p: TablePiece): 'dice' | 'pieces' | null {
+  if (p.kind === 'die') return 'dice';
+  if (p.kind === 'meeple' || p.kind === 'token') return 'pieces';
+  return null;
+}
+
+/**
+ * Where the `i`th piece of a handful sits round the first (under the finger), as a share of a piece's size: a
+ * tight clump spiraling out (each a golden angle round from the last), so a handful of any size looks heaped.
+ */
+export function clusterSlot(i: number): { x: number; y: number } {
+  if (i <= 0) return { x: 0, y: 0 };
+  const r = 0.3 * Math.sqrt(i);
+  const a = i * 2.39996;
+  return { x: r * Math.cos(a), y: r * Math.sin(a) };
+}
+
+/**
+ * A handful set down in a square grid (rows of as many as make it near square), in the order they were scooped up,
+ * round `mid`, square to the screen however the table's turned (`turn`, degrees, as cameraAngle), all of it kept on
+ * the table and over what's there. Other dice in the way move aside.
+ */
+export function setDownHandful(t: SandboxTable, ids: string[], mid: { x: number; y: number }, turn = 0): SandboxTable {
+  const all = t.pieces ?? [];
+  const hand = ids.map((id) => all.find((p) => p.id === id)).filter((p): p is TablePiece => !!p && !staysPut(t, p));
+  if (!hand.length) return t;
+  const dice = hand.every((p) => p.kind === 'die');
+  const cell = Math.max(...hand.map((p) => Math.max(pieceSizeOf(p).w, pieceSizeOf(p).h))) + (dice ? DICE_SPACE * 2 : GRID_ITEMS_GAP / 2);
+  const cols = Math.ceil(Math.sqrt(hand.length));
+  const rows = Math.ceil(hand.length / cols);
+  const r = (turn * Math.PI) / 180;
+  const cos = Math.cos(r);
+  const sin = Math.sin(r);
+  // Across and down the screen, then into the table's own directions (the screen is the table turned by `turn`).
+  const spots = hand.map((_, i) => {
+    const sx = ((i % cols) - (cols - 1) / 2) * cell;
+    const sy = (Math.floor(i / cols) - (rows - 1) / 2) * cell;
+    return { x: mid.x + sx * cos + sy * sin, y: mid.y - sx * sin + sy * cos };
+  });
+  const back = keepGroupOnTable(spots);
+  const placed = new Map(hand.map((p, i) => [p.id, { ...p, x: Math.round(spots[i].x + back.x), y: Math.round(spots[i].y + back.y) }]));
+  const pieces = [...all.filter((p) => !placed.has(p.id)), ...placed.values()];
+  return dice ? separateDice({ ...t, pieces }, pieces.filter((p) => p.kind === 'die' && !placed.has(p.id)).map((p) => p.id)) : { ...t, pieces };
+}
+
 /** The room between things laid out in a grid (see gridItems), and between pasted copies (see pasteCopies). */
 export const GRID_ITEMS_GAP = 16;
 
@@ -1784,18 +1942,12 @@ export function gridSpots(sizes: { w: number; h: number }[], mid: { x: number; y
 }
 
 /**
- * Whatever's picked out (stacks and pieces) laid out in an even grid, sized to fit each (see gridSpots) so none
- * overlaps another, in the order they lay (top to bottom, left to right), round where they were on the whole; each
- * set straight. A group's laid out as one thing, as it is (see groupItems). Dice alone line up tight, as dice (see
- * gridDice). Locked ones (and zones) stay where they are.
+ * What's laid out as one thing each: every stack and piece on its own (its box as it lies, or, with `flat`, upright),
+ * or all of a group together (its box round all of it). Each with its box, middle, and the stacks and pieces in it.
  */
-export function gridItems(t: SandboxTable, stackIds: string[], pieceIds: string[], size: CardSize): SandboxTable {
-  const stacks = t.stacks.filter((s) => stackIds.includes(s.id) && !staysPut(t, s));
-  const pieces = (t.pieces ?? []).filter((p) => pieceIds.includes(p.id) && !staysPut(t, p) && !onCloth(p));
+function layoutUnits(t: SandboxTable, stacks: SandboxStack[], pieces: TablePiece[], size: CardSize, flat: boolean) {
   const live = liveGroups(t);
   const groupOf = (g: string | undefined) => (g && live.has(g) ? g : undefined);
-  if (!stacks.length && pieces.every((p) => p.kind === 'die' && !groupOf(p.group))) return gridDice(t, pieces.map((p) => p.id));
-  // Each thing's own (set straight), or each group's (all of it, as it lies).
   const units = new Map<string, { box: Box; stackIds: string[]; pieceIds: string[]; straighten: boolean }>();
   const add = (key: string, box: Box, stack: string | null, piece: string | null, straighten: boolean) => {
     const u = units.get(key);
@@ -1808,14 +1960,76 @@ export function gridItems(t: SandboxTable, stackIds: string[], pieceIds: string[
   for (const s of stacks) {
     const g = groupOf(s.group);
     const { w, h } = cardSizeOf(s.cards[s.cards.length - 1], size);
-    add(g ?? s.id, g ? stackBox(s, size) : { x: s.x - w / 2, y: s.y - h / 2, w, h }, s.id, null, !g);
+    add(g ?? s.id, g || !flat ? stackBox(s, size) : { x: s.x - w / 2, y: s.y - h / 2, w, h }, s.id, null, !g);
   }
   for (const p of pieces) {
     const g = groupOf(p.group);
     const { w, h } = pieceSizeOf(p);
-    add(g ?? p.id, g ? pieceBox(p) : { x: p.x - w / 2, y: p.y - h / 2, w, h }, null, p.id, !g);
+    add(g ?? p.id, g || !flat ? pieceBox(p) : { x: p.x - w / 2, y: p.y - h / 2, w, h }, null, p.id, !g);
   }
-  const items = [...units.values()].map((u) => ({ ...u, x: u.box.x + u.box.w / 2, y: u.box.y + u.box.h / 2, w: u.box.w, h: u.box.h }));
+  return [...units.values()].map((u) => ({ ...u, x: u.box.x + u.box.w / 2, y: u.box.y + u.box.h / 2, w: u.box.w, h: u.box.h }));
+}
+
+/** The ways what's picked out can be lined up (see alignItems). */
+export type Alignment = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'spreadAcross' | 'spreadDown';
+
+/**
+ * Whatever's picked out lined up with the others: by its left edges, its centers (across), its right edges, its top
+ * edges, its middles (down) or its bottom edges, all to the box round them all; or (three or more) spread so the
+ * room between each is the same, the outer two staying put. Each as it lies (a turned one by the box round it), none
+ * turned; a group goes as one. Locked ones stay where they are.
+ */
+export function alignItems(t: SandboxTable, stackIds: string[], pieceIds: string[], how: Alignment, size: CardSize): SandboxTable {
+  const stacks = t.stacks.filter((s) => stackIds.includes(s.id) && !staysPut(t, s));
+  const pieces = (t.pieces ?? []).filter((p) => pieceIds.includes(p.id) && !staysPut(t, p));
+  const items = layoutUnits(t, stacks, pieces, size, false);
+  if (items.length < 2 || ((how === 'spreadAcross' || how === 'spreadDown') && items.length < 3)) return t;
+  const across = how === 'spreadAcross';
+  const all = unionOfBoxes(items.map((i) => i.box));
+  const moves = new Map<string, { dx: number; dy: number }>();
+  const send = (u: (typeof items)[number], dx: number, dy: number) => {
+    for (const id of [...u.stackIds, ...u.pieceIds]) moves.set(id, { dx, dy });
+  };
+  if (how === 'spreadAcross' || how === 'spreadDown') {
+    // In order along the line, the room left over shared out between them.
+    const along = (i: (typeof items)[number]) => (across ? i.box.x : i.box.y);
+    const length = (i: (typeof items)[number]) => (across ? i.box.w : i.box.h);
+    const order = [...items].sort((a, b) => along(a) + length(a) / 2 - (along(b) + length(b) / 2));
+    const first = along(order[0]);
+    const last = along(order[order.length - 1]) + length(order[order.length - 1]);
+    const gap = (last - first - order.reduce((n, i) => n + length(i), 0)) / (order.length - 1);
+    let at = first;
+    for (const u of order) {
+      send(u, across ? at - u.box.x : 0, across ? 0 : at - u.box.y);
+      at += length(u) + gap;
+    }
+  } else {
+    for (const u of items) {
+      const dx = how === 'left' ? all.x - u.box.x : how === 'right' ? all.x + all.w - (u.box.x + u.box.w) : how === 'center' ? all.x + all.w / 2 - u.x : 0;
+      const dy = how === 'top' ? all.y - u.box.y : how === 'bottom' ? all.y + all.h - (u.box.y + u.box.h) : how === 'middle' ? all.y + all.h / 2 - u.y : 0;
+      send(u, dx, dy);
+    }
+  }
+  const moved = <T extends { id: string; x: number; y: number }>(item: T): T => {
+    const m = moves.get(item.id);
+    return m ? { ...item, x: Math.round(item.x + m.dx), y: Math.round(item.y + m.dy) } : item;
+  };
+  return { ...t, stacks: t.stacks.map(moved), pieces: (t.pieces ?? []).map(moved) };
+}
+
+/**
+ * Whatever's picked out (stacks and pieces) laid out in an even grid, sized to fit each (see gridSpots) so none
+ * overlaps another, in the order they lay (top to bottom, left to right), round where they were on the whole; each
+ * set straight. A group's laid out as one thing, as it is (see groupItems). Dice alone line up tight, as dice (see
+ * gridDice). Locked ones (and zones) stay where they are.
+ */
+export function gridItems(t: SandboxTable, stackIds: string[], pieceIds: string[], size: CardSize): SandboxTable {
+  const stacks = t.stacks.filter((s) => stackIds.includes(s.id) && !staysPut(t, s));
+  const pieces = (t.pieces ?? []).filter((p) => pieceIds.includes(p.id) && !staysPut(t, p) && !onCloth(p));
+  const live = liveGroups(t);
+  const groupOf = (g: string | undefined) => (g && live.has(g) ? g : undefined);
+  if (!stacks.length && pieces.every((p) => p.kind === 'die' && !groupOf(p.group))) return gridDice(t, pieces.map((p) => p.id));
+  const items = layoutUnits(t, stacks, pieces, size, true);
   if (items.length < 2) return t;
   const mid = { x: items.reduce((s, i) => s + i.x, 0) / items.length, y: items.reduce((s, i) => s + i.y, 0) / items.length };
   // Read in rows: those within half a typical height of each other count as one row.

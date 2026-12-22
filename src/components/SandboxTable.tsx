@@ -5,7 +5,7 @@ import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useState, useSyncE
 import { ActionSheetIOS, Alert, Animated as RNAnimated, Easing, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, View, useWindowDimensions } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { Easing as ReEasing, LinearTransition, useAnimatedStyle, useSharedValue, withDelay, withSequence, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { Easing as ReEasing, FadeInDown, FadeOutDown, LinearTransition, useAnimatedStyle, useDerivedValue, useSharedValue, withDelay, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,6 +21,11 @@ import {
   addCards,
   addDeck,
   cameraAngle,
+  standeeFrame,
+  standeeLook,
+  handfulOf,
+  clusterSlot,
+  setDownHandful,
   cameraSquare,
   cameraZoom,
   cardsOf,
@@ -48,6 +53,7 @@ import {
   PIECE_COLORS,
   movePieces,
   gridDice,
+  alignItems,
   gridItems,
   groupBoxes,
   groupItems,
@@ -108,6 +114,7 @@ import {
   TRACK_MAX,
   pieceSizeOf,
   resizeZone,
+  spotAngle,
   spotAt,
   zoneAt,
   zoneGripAt,
@@ -120,6 +127,8 @@ import {
   scaleOf,
   piecesInShape,
   removePiece,
+  takePiecesFromTrash,
+  trashPiece,
   clearTable,
   throwDice,
   setPiece,
@@ -179,11 +188,11 @@ import {
   withFace,
   inDrawOrder,
 } from '../lib/sandbox';
-import type { BagItem, Camera, CardSize, PieceKind, PiecePart, PieceShape, Riders, SandboxCard, SandboxStack, SandboxTable, Source, TablePiece } from '../lib/sandbox';
+import type { Alignment, BagItem, Camera, CardSize, PieceKind, PiecePart, PieceShape, Riders, SandboxCard, SandboxStack, SandboxTable, Source, TablePiece } from '../lib/sandbox';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { artPicture, faceArtColor, facePicture, hasTransparency, loadUpright, tokenPicture } from '../lib/images';
-import { thicknessOf, TOKEN_SHAPES, TOKEN_THICKNESSES, tokenOutline, tokenShapeOf } from '../lib/tokenShapes';
+import { MAX_THICKNESS, thicknessOf, TOKEN_SHAPES, tokenOutline, tokenShapeOf } from '../lib/tokenShapes';
 import type { TokenShape } from '../lib/tokenShapes';
 import { isPlayground, isProPiece, usePro } from '../lib/pro';
 import { updateSandbox, useSandbox } from '../lib/sandboxStore';
@@ -195,8 +204,12 @@ import { cardRadius, cardRatio, cardSizeMm, copiesOf, deckSize, PRESET_SIZES_MM 
 import type { Deck } from '../lib/types';
 import { colors } from '../theme';
 import { ActionSheet } from './ActionSheet';
+import { AlignIcon } from './AlignIcon';
+import { inTileRows } from '../lib/tileRows';
 import { buildRows } from '../lib/groups';
 import { CropModal } from './CropModal';
+import { StandeeModal } from './StandeeModal';
+import type { StandeeEdit, StandeeResult } from './StandeeModal';
 import { SpriteSheetModal } from './SpriteSheetModal';
 import { FaceSlots } from './FaceSlots';
 import type { SheetAction, SheetTile } from './ActionSheet';
@@ -207,7 +220,8 @@ import { TrashModal } from './TrashModal';
 import { DealPanel } from './DealPanel';
 import { Riffle } from './Riffle';
 import { StackSearchPanel } from './StackSearchPanel';
-import { Dice3DContext, ROLL_MS, TablePieceView, faceShape } from './TablePieceView';
+import { CameraTurnContext, Dice3DContext, ROLL_MS, StandeeLookContext, TablePieceView, faceShape } from './TablePieceView';
+import { ScreenPointContext, SelectionRing } from './selectionRing';
 import { NumberSlider } from './NumberSlider';
 import { ScaleControl } from './ScaleControl';
 import { RotationControl } from './RotationControl';
@@ -215,6 +229,7 @@ import { CountStepper } from './CountStepper';
 import { CardView } from './CardView';
 import { CardZoom } from './CardZoom';
 import type { TableControls } from './TableTopBar';
+import { SCROLL_HINT_H, ScrollHint } from './ScrollHint';
 import { WoodRail } from './Tabletop';
 import { TABLE_THEMES, THEME_KEYS, themeOf } from '../lib/tableThemes';
 import { imageUri, importImage, isSeeThrough, loadSettings, saveSettings } from '../lib/storage';
@@ -228,6 +243,11 @@ import { Text } from './Text';
 const UNDO_STEPS = 30;
 /** A second tap on the same card within this long is a double tap (flipping it); a single tap's menu waits this long. */
 const DOUBLE_TAP_MS = 260;
+/** A handful clatters (a tick) every so far the finger swings it (screen points), at most this often. */
+const CLATTER_EVERY = 70;
+const CLATTER_GAP_MS = 90;
+/** How long the photo picker (or camera, or Files) takes to go, so a full screen can come up after it. */
+const PICKER_GONE_MS = 450;
 /** A tap on empty table, then another held down within this long and this near: a lasso. */
 const LASSO_TAP_MS = 400;
 const LASSO_TAP_REACH = 40;
@@ -385,14 +405,19 @@ type Menu =
   | { kind: 'addDeck' }
   | { kind: 'color' }
   | { kind: 'selection' }
+  /** How to line up what's picked out (see alignItems). */
+  | { kind: 'align' }
   | { kind: 'piece'; id: string }
   | { kind: 'components' }
   | { kind: 'addDie' }
   /** A token's shape. */
   | { kind: 'tokenShape'; id: string }
-  | { kind: 'tokenThickness'; id: string }
+  /** For one token, or (with no id) every one picked out. */
+  | { kind: 'tokenThickness'; id?: string }
   /** How see-through a zone or card spot is. */
   | { kind: 'zoneOpacity'; id: string }
+  /** How every standee on the table is seen (see standeeLook). */
+  | { kind: 'standeeTilt' }
   /** For one counter or die, or (with no id) every one picked out. */
   | { kind: 'dieKind'; id?: string }
   /** For one counter or die, or (with no id) every one picked out; marker for a track's marker. */
@@ -432,6 +457,8 @@ interface PieceDrag {
   turn?: number;
   /** Custom art's riders, carried with it (see ridersOf). */
   riders?: Riders;
+  /** A handful scooped up as it's dragged (the lead first): heaped round the lead, trailing it, set down in a grid. */
+  handful?: string[];
 }
 
 /** Where a token's (or custom art's) picture comes from. */
@@ -441,7 +468,7 @@ type PictureSource = 'photos' | 'files' | 'camera';
  * a die's or coin's (from 0).
  */
 type PictureTarget =
-  | { kind: 'token' | 'art'; id?: string }
+  | { kind: 'token' | 'art' | 'standee'; id?: string }
   | { kind: 'face'; id: string; face: number }
   /** A sprite sheet of a die's (or coin's) faces, cut up into them in turn (see SpriteSheetModal). */
   | { kind: 'faceSheet'; id: string };
@@ -645,6 +672,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const [faceSheet, setFaceSheet] = useState<{ uri: string; id: string } | null>(null);
   /** A picture chosen for a token (a new one, or the one with `id`), being cropped to its shape (see TOKEN_SHAPES). */
   const [tokenCrop, setTokenCrop] = useState<{ uri: string; id?: string } | null>(null);
+  /** A standee being made (no id) or changed (see StandeeModal). */
+  const [standeeEdit, setStandeeEdit] = useState<(StandeeEdit & { id?: string }) | null>(null);
   /** Custom art's picture being straightened: the picture, and the art it's for (none: new art). */
   const [straightening, setStraightening] = useState<{ uri: string; id?: string; fresh: boolean } | null>(null);
   /** The shape a token's being cropped to (the last chosen, for the next new one). */
@@ -671,6 +700,24 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
 
   // Cards of decks since deleted (or cards since removed from them) quietly leave the table.
   const table = useMemo(() => (stored ? prune(stored, decks) : undefined), [stored, decks]);
+  /** Whether Undo's been pressed since the Align menu opened (Redo waits for it). */
+  const [alignUndone, setAlignUndone] = useState(false);
+  /** What just went to the trash, said for a few seconds with a way to look. */
+  const [trashNote, setTrashNote] = useState<{ key: number; text: string } | null>(null);
+  // How much the trash held when last looked at: more now means something was just taken off the table.
+  const [trashSeen, setTrashSeen] = useState<{ id: string; n: number } | null>(null);
+  const trashCount = table ? (table.trash?.length ?? 0) + (table.trashPieces?.length ?? 0) : 0;
+  if (table && (trashSeen?.id !== id || trashSeen.n !== trashCount)) {
+    // (Set while drawing, React's way for state that follows state.)
+    const grew = trashSeen?.id === id ? trashCount - trashSeen.n : 0;
+    setTrashSeen({ id, n: trashCount });
+    if (grew > 0) setTrashNote({ key: (trashNote?.key ?? 0) + 1, text: grew === 1 ? 'Moved to trash' : `Moved ${grew} to trash` });
+  }
+  useEffect(() => {
+    if (!trashNote) return;
+    const timer = setTimeout(() => setTrashNote(null), 4000);
+    return () => clearTimeout(timer);
+  }, [trashNote]);
 
   const decksById = useMemo(() => new Map(decks.map((d) => [d.id, d])), [decks]);
   const cardOf = (c: SandboxCard) => decksById.get(c.deckId)?.cards.find((k) => k.id === c.cardId);
@@ -709,6 +756,16 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       { scale: Math.hypot(camA.value, camB.value) },
     ],
   }));
+
+  // The camera's turn, for pictures standing up on tokens to keep facing the player (see Standee).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const cameraTurn = useMemo(() => ({ a: camA, b: camB }), []);
+  // How this table's standees are seen (see standeeLook): the same for each, so drawn from one.
+  const tiltNow = table?.standeeTilt;
+  const standeeLookNow = useMemo(() => standeeLook(tiltNow), [tiltNow]);
+
+  /** The table's units in one screen point: what keeps the gold outlines one width however zoomed (see selectionRing). */
+  const screenPoint = useDerivedValue(() => 1 / Math.max(0.01, Math.hypot(camA.value, camB.value)));
 
   // ---- The card being carried: where it's drawn on screen (its middle), its turn and its size. ----
   const heldX = useSharedValue(0);
@@ -779,7 +836,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   };
   const previewRotate = (deg: number) => {
     if (!scaleBase || menu?.kind !== 'rotate') return;
-    updateSandbox(rotateItems(scaleBase, menu.stacks, menu.pieces, deg));
+    updateSandbox({ ...rotateItems(scaleBase, menu.stacks, menu.pieces, deg), camera: readCamera() });
   };
   /** A die's face set as the number slider moves: one undo, as scaling is. */
   const openDieValue = (id: string) => {
@@ -801,9 +858,39 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     if (!scaleBase || menu?.kind !== 'zoneOpacity') return;
     updateSandbox(setPiece(scaleBase, menu.id, { opacity: percent >= 100 ? undefined : percent / 100 }));
   };
+  /**
+   * A token's thickness (or every one picked out's) set as its slider moves, in quarters of the usual: one undo, as
+   * scaling is. (The usual isn't kept: a token that's never been set is that.)
+   */
+  const openThickness = (id?: string) => {
+    if (!table) return;
+    setScaleBase(table);
+    setTimeout(() => setMenu({ kind: 'tokenThickness', id }), 250);
+  };
+  const previewThickness = (quarters: number) => {
+    if (!scaleBase || menu?.kind !== 'tokenThickness') return;
+    const ids = menu.id ? [menu.id] : pickedPieces;
+    const thickness = quarters / 4;
+    updateSandbox(
+      (scaleBase.pieces ?? [])
+        .filter((p) => p.kind === 'token' && ids.includes(p.id))
+        .reduce((t, p) => setPiece(t, p.id, { thickness: thickness === 1 ? undefined : thickness }), scaleBase),
+    );
+  };
+  /** The table's standee tilt set as its slider moves (in tenths, -10 to 10): one undo, as scaling is. */
+  const openStandeeTilt = () => {
+    if (!table) return;
+    setScaleBase(table);
+    setTimeout(() => setMenu({ kind: 'standeeTilt' }), 300);
+  };
+  const previewStandeeTilt = (tenths: number) => {
+    if (!scaleBase || menu?.kind !== 'standeeTilt') return;
+    updateSandbox({ ...scaleBase, standeeTilt: tenths ? tenths / 10 : undefined, camera: readCamera() });
+  };
   const previewScale = (k: number) => {
     if (!scaleBase || menu?.kind !== 'scale') return;
-    updateSandbox(scaleItems(scaleBase, menu.stacks, menu.pieces, k, size));
+    // (The camera as it is now: the view may have been moved while the controls were open.)
+    updateSandbox({ ...scaleItems(scaleBase, menu.stacks, menu.pieces, k, size), camera: readCamera() });
   };
   const finishScale = () => {
     if (!scaleBase) return;
@@ -840,6 +927,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const [toolsOpen, setToolsOpen] = useState(false);
   /** How tall the tools are, together (measured): the panel is no taller than they need. */
   const [toolsContentH, setToolsContentH] = useState(0);
+  /** Where the tools panel is scrolled to (only changes as it reaches an end or leaves it), for the hints that there's more. */
+  const [toolsScroll, setToolsScroll] = useState<'start' | 'middle' | 'end'>('start');
   const [toolsSpot, setToolsSpot] = useState<ToolsSpot>(() => loadSettings().toolsSpot ?? DEFAULT_TOOLS_SPOT);
   // The sounds setting is kept app-wide (lib/sounds), so the switch reads it each time it's drawn; this just redraws it.
   const [, setSoundsShown] = useState(0);
@@ -1319,6 +1408,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       return dropIntoBag(bag.id, pieces.map((piece) => ({ piece })), { ...table, pieces: (table.pieces ?? []).filter((p) => !drag.ids.includes(p.id)) });
     }
     const snapped = gridOn ? snapToGrid({ ...to, angle: 0 }, gridStep) : to;
+    // A handful: set down in a square grid where it was let go (one undo for the lot).
+    if (drag.handful && drag.handful.length > 1) {
+      commit(setDownHandful(table, drag.handful, snapped, cameraAngle(readCamera())));
+      return haptics.drop();
+    }
     // Kept on the table (all of them moved back in together, their layout kept).
     const by = { x: snapped.x - lead.x, y: snapped.y - lead.y };
     // Custom art's riders go round it as it's turned (see ridersOf).
@@ -1396,7 +1490,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const faced = target.kind === 'face' ? table?.pieces?.find((p) => p.id === target.id) : undefined;
     const standard = target.kind === 'face' && faced?.faces?.[target.face] ? () => setFaceArt(target.id, target.face, null) : null;
     const faceName = target.kind !== 'face' ? '' : faced?.kind === 'coin' ? (target.face ? 'Tails' : 'Heads') : `Face ${target.face + 1}`;
-    const title = faceName || (target.kind === 'faceSheet' ? 'Sprite sheet' : target.id ? 'Change the picture' : target.kind === 'art' ? 'Custom art' : 'Token picture');
+    const title =
+      faceName ||
+      (target.kind === 'faceSheet' ? 'Sprite sheet' : target.id ? 'Change the picture' : target.kind === 'art' ? 'Custom art' : target.kind === 'standee' ? 'Standee' : 'Token picture');
     if (Platform.OS === 'ios') {
       const options = ['Photos', 'Files', 'Take a photo', ...(standard ? ['Use the standard face'] : []), 'Cancel'];
       ActionSheetIOS.showActionSheetWithOptions({ title, options, cancelButtonIndex: options.length - 1 }, (i) => {
@@ -1465,6 +1561,14 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       if (target.kind === 'face') return setFaceCrop({ uri, id: target.id, face: target.face });
       // A sheet of faces: cut up into them (its grid found for a start).
       if (target.kind === 'faceSheet') return setFaceSheet({ uri, id: target.id });
+      // A standee's: set on its base, cut out to begin with (see StandeeModal).
+      if (target.kind === 'standee') {
+        const token = target.id ? now.table.pieces?.find((p) => p.id === target.id) : undefined;
+        const edit = { id: token?.id, uri, base: token ?? newPiece('token', 'standee', { x: 0, y: 0 }), figure: token?.figure, fresh: true };
+        // (Once the picker has quite gone: a full screen coming up while it's still going was lost, the first time.)
+        setTimeout(() => setStandeeEdit(edit), PICKER_GONE_MS);
+        return;
+      }
       // A token's: cropped to a shape, chosen as it's cropped (a token's own to start with, or the last chosen).
       if (forToken) {
         const token = target.id ? now.table.pieces?.find((p) => p.id === target.id) : undefined;
@@ -1493,7 +1597,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       // A changed picture stays as big as the one it replaces (its longest side), in the new one's shape.
       const old = fresh.table.pieces?.find((p) => p.id === id);
       const side = Math.max(old?.w ?? PIECE_SIZE.art.w, old?.h ?? PIECE_SIZE.art.h);
-      fresh.commit(setPiece(fresh.table, id, { image, ...artSize(art.width, art.height, side) }));
+      // (A new picture isn't one that was cut out: nothing to restore.)
+      fresh.commit(setPiece(fresh.table, id, { image, cutFrom: undefined, ...artSize(art.width, art.height, side) }));
     } else fresh.addPieceToTable('art', undefined, undefined, { image, ...artSize(art.width, art.height) });
     return image;
   };
@@ -1580,6 +1685,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       const r = ((now.angle ?? 0) * Math.PI) / 180;
       fresh.commit(
         setPiece(fresh.table, id, {
+          // What it was, to restore (its middle's move kept in the art's own units, before its scale and turn).
+          cutFrom: now.cutFrom ?? { image: art.image, w, h, lx: dx / k, ly: dy / k },
           image: importImage(TOKEN_PICTURES, picture.uri),
           w: Math.max(20, Math.round(w * lifted.w)),
           h: Math.max(20, Math.round(h * lifted.h)),
@@ -1591,6 +1698,53 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     } catch (e) {
       Alert.alert('Couldn’t cut it out', e instanceof Error ? e.message : String(e));
     }
+  };
+  /** A token with a picture, set up as a standee: its picture as it stands on it, to move, size and cut out. */
+  const openStandee = (id: string) => {
+    const token = latest.get().table?.pieces?.find((p) => p.id === id && p.kind === 'token');
+    if (!token?.image) return;
+    setStandeeEdit({ id, uri: imageUri(token.image), original: token.uncut ? imageUri(token.uncut) : undefined, base: token, figure: token.figure });
+  };
+  /** A standee as set up: a new token, or the token it was (stood up, if it wasn't). */
+  const finishStandee = async (edit: StandeeEdit & { id?: string }, done: StandeeResult) => {
+    const piece = edit.id ? latest.get().table?.pieces?.find((p) => p.id === edit.id) : undefined;
+    // Pictures it had already are kept as they are; any other's saved (no bigger than art's).
+    const keep = async (uri?: string) => {
+      if (!uri) return undefined;
+      if (piece?.image && uri === imageUri(piece.image)) return piece.image;
+      if (piece?.uncut && uri === imageUri(piece.uncut)) return piece.uncut;
+      return importImage(TOKEN_PICTURES, (await artPicture(uri)).uri);
+    };
+    const image = await keep(done.uri);
+    const uncut = await keep(done.original);
+    const fresh = latest.get();
+    if (!fresh.table || !image) return;
+    const look: Partial<TablePiece> = { image, uncut, standing: true, figure: done.figure };
+    if (piece) fresh.commit(setPiece(fresh.table, piece.id, look));
+    else fresh.addPieceToTable('token', undefined, undefined, look);
+    haptics.drop();
+  };
+  /** Custom art that was cut out, as it was before: its picture, its size, and its middle where it was (one undo cuts it out again). */
+  const restoreArt = (id: string) => {
+    const fresh = latest.get();
+    const now = fresh.table?.pieces?.find((p) => p.id === id && p.kind === 'art');
+    if (!fresh.table || !now?.cutFrom) return;
+    const { image, w, h, lx, ly } = now.cutFrom;
+    const k = now.scale ?? 1;
+    const r = ((now.angle ?? 0) * Math.PI) / 180;
+    const dx = lx * k;
+    const dy = ly * k;
+    fresh.commit(
+      setPiece(fresh.table, id, {
+        cutFrom: undefined,
+        image,
+        w,
+        h,
+        x: Math.round(now.x - (dx * Math.cos(r) - dy * Math.sin(r))),
+        y: Math.round(now.y - (dx * Math.sin(r) + dy * Math.cos(r))),
+      }),
+    );
+    haptics.success();
   };
   /** A zone (or score pad) being resized by its grip: its own size for now (see resizeZone and resizeScore). */
   const [zoneSize, setZoneSize] = useState<{ id: string; w: number; h: number } | null>(null);
@@ -1679,6 +1833,19 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const stackButton = { x: flipButton.x, y: flipButton.y - FLIP_SIZE - 12, size: FLIP_SIZE };
   /** The selection, as it stands (stacks since gone, or gathered, drop out of it). */
   const chosen = selected.filter((id) => table?.stacks.some((s) => s.id === id));
+  // ---- Scale and Rotate, on an iPhone: docked at the bottom, the table still live above it (slide and zoom it to see the result) ----
+  const docked = !IS_PAD && (menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'align');
+  // What was picked out as it opened: another thing picked out (or the selection let go) puts it away.
+  const dockKey = `${chosen.join(',')}|${pickedPieces.join(',')}`;
+  const [dockWas, setDockWas] = useState<string | null>(null);
+  if (docked !== (dockWas !== null)) {
+    // (Set while drawing, React's way for state that follows state.) Put away, by whatever means: it's done, as one undo.
+    setDockWas(docked ? dockKey : null);
+    if (!docked) finishScale();
+  }
+  useEffect(() => {
+    if (docked && dockWas !== null && dockWas !== dockKey) setMenu(null);
+  }, [docked, dockWas, dockKey, setMenu]);
   /** The group let go: each stack moved as far as the finger went (and snapped to the grid, if it's on). */
   const dropGroup = (by: { x: number; y: number }) => {
     setGroupMoving(false);
@@ -2015,6 +2182,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       setTarget: (id: string | null) => void;
       setFlyers: (f: Flyer[]) => void;
       setMenu: (m: Menu) => void;
+      /** Puts away the docked Scale or Rotate controls, if they're open. */
+      closeDock: () => void;
       searchFrom: string | null;
       endSearch: () => void;
       tapPiece: (id: string, part: PiecePart, at?: { x: number; y: number }) => void;
@@ -2044,7 +2213,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     };
     return { set: (next: typeof box) => Object.assign(box, next), get: () => box };
   });
-  latest.set({ table, size, handTop, inTray, trayLeft, trayW, hand, handIndex, handCardAt, handInsertAt, maxHandScroll, gridOn, gridStep, setGroupInHand, flyPile, groupToHand, groupHandScale, handScaleOf, selected: chosen, setSelected: selectStacks, setLassoPath, setGroupMoving, stackButton, moreButton, dropGroup, flipGroup, trashSelection, selectionButtonAt, shuffleSelection, searchPicked, drawPicked, gatherGroup, flipFromTap, cameraLocked: !!table?.lockCamera, toolsOpen, showTools, fitAll: () => table && fitView(table), setHandGap: changeGap, flipButton, commit, saveCamera, setHeld, setTarget, setFlyers, setMenu, searchFrom: searching, endSearch, setGroupShift, addPieceToTable, openAddAt: (at) => { setAddAt(at); setMenu({ kind: 'components' }); }, dropIntoBag, setZoneSize, dropZoneSize, setScoreScroll, dropScoreScroll, tapPiece, setPieceDrag, dropPieces, onGridButton, gridPicked, pickedDice, pickedRollables, pickedPieces, setPickedPieces, onRollButton, onDragRollButton, rollDice, openPro, zoomTo: (t) => zoomToTarget(t), viewMid: view ? { x: view.w / 2, y: (insets.top + TOP_BAR_H + handTop - HAND_TAB_H) / 2 } : null });
+  latest.set({ table, size, handTop, inTray, trayLeft, trayW, hand, handIndex, handCardAt, handInsertAt, maxHandScroll, gridOn, gridStep, setGroupInHand, flyPile, groupToHand, groupHandScale, handScaleOf, selected: chosen, setSelected: selectStacks, setLassoPath, setGroupMoving, stackButton, moreButton, dropGroup, flipGroup, trashSelection, selectionButtonAt, shuffleSelection, searchPicked, drawPicked, gatherGroup, flipFromTap, cameraLocked: !!table?.lockCamera, toolsOpen, showTools, fitAll: () => table && fitView(table), setHandGap: changeGap, flipButton, commit, saveCamera, setHeld, setTarget, setFlyers, setMenu, closeDock: () => docked && setMenu(null), searchFrom: searching, endSearch, setGroupShift, addPieceToTable, openAddAt: (at) => { setAddAt(at); setMenu({ kind: 'components' }); }, dropIntoBag, setZoneSize, dropZoneSize, setScoreScroll, dropScoreScroll, tapPiece, setPieceDrag, dropPieces, onGridButton, gridPicked, pickedDice, pickedRollables, pickedPieces, setPickedPieces, onRollButton, onDragRollButton, rollDice, openPro, zoomTo: (t) => zoomToTarget(t), viewMid: view ? { x: view.w / 2, y: (insets.top + TOP_BAR_H + handTop - HAND_TAB_H) / 2 } : null });
 
   // The gesture in progress (never drawn from, so kept outside React state).
   const [gestureState] = useState(() => {
@@ -2074,6 +2243,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         turn?: number;
         /** Custom art dragged on its own: what it carries (see ridersOf), found as the drag starts. */
         riders?: Riders;
+        /** A handful scooped up as it's dragged (see handfulOf), in the order they came, it first. */
+        handful?: string[];
+        /** How far the finger's gone since the handful last clattered (screen points), and when it did. */
+        clatter?: { travel: number; at: number; last: Pt };
       },
       /** Waiting to see if a press on a stack is held (the whole stack comes) rather than dragged (its top card). */
       holdTimer: null as null | ReturnType<typeof setTimeout>,
@@ -2306,8 +2479,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       const hit = stackAt(L.table, w.x, w.y, L.size);
       const c = hit && [...hit.stack.cards].reverse().find((k) => !carried.has(k.iid));
       if (hit && c) add = { src: { kind: 'card', stackId: hit.stack.id, iid: c.iid }, card: c };
-      // A tap on empty table (no card there, nor a piece): what's carried turns over.
-      if (!hit && !pieceAt(L.table, w.x, w.y)) return turnOver();
+      // A tap on empty table (no card there, nor a piece), or on custom art locked in place (a board): what's
+      // carried turns over.
+      const under = hit ? null : pieceAt(L.table, w.x, w.y)?.piece;
+      if (!hit && (!under || (under.kind === 'art' && staysPut(L.table, under)))) return turnOver();
     }
     if (!add) return;
     // Only cards facing the same way as what's carried: a pile never mixes the two. Nor is a card that never
@@ -2371,14 +2546,15 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     // With snapping on, its middle on the nearest grid crossing.
     const free = { x: w.x, y: w.y, angle: p.tableAngle };
     let at = L.gridOn && !onto ? snapToGrid(free, L.gridStep) : free;
-    // Dropped in a card spot: onto what's in it already (facing the same way), or settled in its middle, upright.
+    // Dropped in a card spot: onto what's in it already (facing the same way), or settled in its middle, turned as
+    // the spot is (upright, mostly).
     const spot = onto ? null : spotAt(L.table, w.x, w.y);
     if (spot) {
       const there = takeAll(L.table, sources).stacks.find(
         (s) => s.id !== (whole?.kind === 'stack' ? whole.stackId : '') && Math.hypot(s.x - spot.x, s.y - spot.y) < 1 && !s.cards.some((c) => c.solo),
       );
       if (there && !cards.some((c) => c.solo)) onto = there;
-      else at = { x: spot.x, y: spot.y, angle: 0 };
+      else at = { x: spot.x, y: spot.y, angle: spotAngle(spot) };
     } else if (!onto) {
       // Dropped in a zone that lines up cards: in its free place nearest the finger, upright (every place taken,
       // onto the stack in the nearest, if it faces the same way).
@@ -2725,9 +2901,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         const through = (p: TablePiece) => p.kind === 'text' && !!p.locked && !inLiveGroup(L.table!, p);
         const seen = L.table;
         const solid = seen ? { ...seen, pieces: seen.pieces?.filter((p) => !through(p)) } : null;
-        const exactly = solid ? pieceAt(solid, w.x, w.y) : null;
+        // (A standee's caught by its figure too, which stands up as the table's seen.)
+        const turn = cameraAngle(readCamera());
+        const exactly = solid ? pieceAt(solid, w.x, w.y, 0, turn) : null;
         const onPiece =
-          exactly ?? (solid && !stackAt(solid, w.x, w.y, L.size) ? pieceAt(solid, w.x, w.y, FINGER_REACH / cameraZoom(readCamera())) : null);
+          exactly ?? (solid && !stackAt(solid, w.x, w.y, L.size) ? pieceAt(solid, w.x, w.y, FINGER_REACH / cameraZoom(readCamera()), turn) : null);
         const top = seen ? pieceAt(seen, w.x, w.y)?.piece : undefined;
         const lockedText = top && through(top) ? top : null;
         // Custom art lies among the cards: a card over it is what's touched; so is a zone or card spot over it (one
@@ -2862,6 +3040,30 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         const art = L.table?.pieces?.find((p) => p.id === touch.piece!.id && turnsFreely(p) && !staysPut(L.table!, p));
         const first = touch.fingers.get(touch.first);
         const c = changed.find((t) => t.id !== touch.first);
+        // Another of its kind tapped as one's carried (dice with dice; pieces and tokens with each other): scooped up
+        // into a handful under the finger. (Not one carried already, or locked down; nor into a picked-out group, a
+        // piece from a bag, or custom art with what's on it.)
+        if (c && first && L.table && !touch.piece.out && !touch.piece.riders && (touch.piece.handful || touch.piece.group.length === 1)) {
+          const t = L.table;
+          const lead = t.pieces?.find((p) => p.id === touch.piece!.id);
+          const w = toTable(readCamera(), c.x, c.y);
+          const hit = pieceAt(t, w.x, w.y, 0, cameraAngle(readCamera()))?.piece;
+          const kind = lead && !staysPut(t, lead) ? handfulOf(lead) : null;
+          if (kind && hit && handfulOf(hit) === kind && !staysPut(t, hit) && !touch.piece.group.includes(hit.id)) {
+            clearHold();
+            const handful = [...(touch.piece.handful ?? [touch.piece.id]), hit.id];
+            touch.piece.handful = handful;
+            touch.piece.group = handful;
+            touch.piece.twist = null;
+            // (Picked up from where it was let be: it's carried now, as a drag carries it.)
+            touch.piece.moved = true;
+            touch.piece.clatter ??= { travel: 0, at: 0, last: first.now };
+            const at = toTable(readCamera(), first.now.x, first.now.y);
+            L.setPieceDrag({ lead: touch.piece.id, ids: handful, dx: at.x - touch.piece.from.x, dy: at.y - touch.piece.from.y, handful });
+            haptics.lift();
+            return;
+          }
+        }
         // On the roll button, as dice are dragged: they're put down where they've got to, and rolled from there.
         if (first && c && touch.piece.moved && L.onDragRollButton(c.x, c.y)) {
           clearHold();
@@ -2875,6 +3077,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             dy: w.y - pressed.from.y,
             ...(pressed.turn !== undefined ? { turn: pressed.turn } : {}),
             ...(pressed.riders ? { riders: pressed.riders } : {}),
+            ...(pressed.handful ? { handful: pressed.handful } : {}),
           });
           touch.piece = null;
           touch.mode = 'button';
@@ -3056,7 +3259,19 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           // Its finger's lifted: the turn stays, and another finger can twist it on from there.
           touch.piece.twist = null;
         }
-        const { id, group, from, out, turn, riders } = touch.piece;
+        const { id, group, from, out, turn, riders, handful, clatter } = touch.piece;
+        // A handful clatters as it's swung about: a tick now and then as the finger goes, quicker the quicker it goes
+        // (never too often to feel apart).
+        if (handful && clatter) {
+          const now = Date.now();
+          clatter.travel += Math.hypot(f.now.x - clatter.last.x, f.now.y - clatter.last.y);
+          clatter.last = f.now;
+          if (clatter.travel > CLATTER_EVERY && now - clatter.at > CLATTER_GAP_MS) {
+            clatter.travel = 0;
+            clatter.at = now;
+            if (Math.random() < 0.7) haptics.tick();
+          }
+        }
         latest.get().setPieceDrag({
           lead: id,
           ids: group,
@@ -3065,6 +3280,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           ...(out ? { out } : {}),
           ...(turn !== undefined ? { turn } : {}),
           ...(riders ? { riders } : {}),
+          ...(handful ? { handful } : {}),
         });
         return;
       }
@@ -3301,6 +3517,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             ...(pressed.out ? { out: pressed.out } : {}),
             ...(pressed.turn !== undefined ? { turn: pressed.turn } : {}),
             ...(pressed.riders ? { riders: pressed.riders } : {}),
+            ...(pressed.handful ? { handful: pressed.handful } : {}),
           });
           // Dice dragged a few times: they can be rolled from where they're dragged to.
           if (L.table?.pieces?.some((p) => pressed.group.includes(p.id) && p.kind === 'die')) offerTipAfterUses('tables-drag-roll', undefined, 900);
@@ -3361,6 +3578,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       if (touch.onEmpty && lifted.includes(touch.first)) {
         const f = touch.fingers.get(touch.first);
         if (f && Math.hypot(f.now.x - f.start.x, f.now.y - f.start.y) < TAP_SLOP && Date.now() - touch.firstDownAt < TAP_MS) {
+          // (A tap, not a slide or pinch: the docked Scale or Rotate controls go away.)
+          L.closeDock();
           if (L.selected.length || L.pickedPieces.length) {
             if (touch.clearTimer) clearTimeout(touch.clearTimer);
             touch.clearTimer = setTimeout(() => {
@@ -3880,16 +4099,62 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const box: { before: Camera | null; to: Camera | null } = { before: null, to: null };
     return { get: () => box, set: (next: Partial<typeof box>) => Object.assign(box, next) };
   });
-  const spotPiece = menu?.kind === 'piece' ? table?.pieces?.find((p) => p.id === menu.id) : undefined;
+  // (A die's number: the same spot as its options, so the view stays and the die stays lit.)
+  const spotPiece = menu?.kind === 'piece' || menu?.kind === 'dieValue' ? table?.pieces?.find((p) => p.id === menu.id) : undefined;
   /** What's lit up: where it lies, how big, and its turn on the table. */
-  const spot = (() => {
+  const spot: {
+    key: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    angle: number;
+    panOnly?: boolean;
+    /** A standee: how far it reaches up, down and each way from its middle as seen (upright on screen, whatever the turn). */
+    standee?: { up: number; down: number; half: number };
+  } | null = (() => {
     if (menuStack) {
       const { w, h } = cardSizeOf(menuStack.cards[menuStack.cards.length - 1], size);
       return { key: `s:${menuStack.id}`, x: menuStack.x, y: menuStack.y, w, h, angle: menuStack.angle };
     }
     if (spotPiece) {
       const { w, h } = pieceSizeOf(spotPiece);
-      return { key: `p:${spotPiece.id}`, x: spotPiece.x, y: spotPiece.y, w, h, angle: turnsFreely(spotPiece) ? (spotPiece.angle ?? 0) : 0 };
+      // A standee's figure stands up out of its base: all of it framed, as it's seen (see Standee, StandeeBase).
+      const standee =
+        spotPiece.kind === 'token' && spotPiece.standing && spotPiece.image
+          ? (() => {
+              const f = standeeFrame(spotPiece.figure);
+              const feet = f.feet.y * standeeLookNow.base;
+              return {
+                up: Math.max(0.5 * standeeLookNow.base, f.h * standeeLookNow.figure - feet) * w,
+                down: (0.5 * standeeLookNow.base + 0.1) * w,
+                half: Math.max(0.5, -f.left, f.left + f.w) * w,
+              };
+            })()
+          : undefined;
+      return { key: `p:${spotPiece.id}`, x: spotPiece.x, y: spotPiece.y, w, h, angle: turnsFreely(spotPiece) ? (spotPiece.angle ?? 0) : 0, standee };
+    }
+    // Scale or Rotate docked on an iPhone: everything being changed, framed in the room above the panel (no darkening).
+    // Several picked out, with their options: the same, but only panned into the open area (zoomed out only if they don't fit).
+    if (menu && ((docked && (menu.kind === 'scale' || menu.kind === 'rotate' || menu.kind === 'align')) || menu.kind === 'selection') && table) {
+      // (Align and the selection's options: the ones picked out.)
+      const ids = menu.kind === 'scale' || menu.kind === 'rotate' ? menu : { stacks: chosen, pieces: pickedPieces };
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      const grow = (x: number, y: number, w: number, h: number) => {
+        const r = Math.hypot(w, h) / 2;
+        x0 = Math.min(x0, x - r); y0 = Math.min(y0, y - r); x1 = Math.max(x1, x + r); y1 = Math.max(y1, y + r);
+      };
+      for (const s of table.stacks) {
+        if (!ids.stacks.includes(s.id)) continue;
+        const c = cardSizeOf(s.cards[s.cards.length - 1], size);
+        grow(s.x, s.y, c.w, c.h);
+      }
+      for (const p of table.pieces ?? []) {
+        if (!ids.pieces.includes(p.id)) continue;
+        const c = pieceSizeOf(p);
+        grow(p.x, p.y, c.w, c.h);
+      }
+      if (x1 > x0) return { key: `d:${menu.kind}:${ids.stacks.join(',')}|${ids.pieces.join(',')}`, x: (x0 + x1) / 2, y: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0, angle: 0, panOnly: menu.kind === 'selection' };
     }
     return null;
   })();
@@ -3926,30 +4191,40 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     // (On iPad the camera's left be: the options float beside it instead.)
     if (IS_PAD) return;
     if (!spot) {
-      // Closed: back to where the camera was, unless something chosen has moved it since.
-      const { before, to } = glide.get();
-      glide.set({ before: null, to: null });
-      const now = readCamera();
-      if (before && to && Math.abs(now.tx - to.tx) < 2 && Math.abs(now.ty - to.ty) < 2 && Math.abs(now.a - to.a) < 0.01) glideCamera(before);
-      return;
+      // Closed: back to where the camera was, unless something chosen has moved it since. A moment's wait first: a
+      // choice that opens another menu (Scale, Number) closes this one, and the view shouldn't zoom out and back in.
+      const timer = setTimeout(() => {
+        const { before, to } = glide.get();
+        glide.set({ before: null, to: null });
+        const now = readCamera();
+        if (before && to && Math.abs(now.tx - to.tx) < 2 && Math.abs(now.ty - to.ty) < 2 && Math.abs(now.a - to.a) < 0.01) glideCamera(before);
+      }, 450);
+      return () => clearTimeout(timer);
     }
     if (optionsAt === null) return;
     const cam = glide.get().before ?? readCamera();
     const turn = Math.atan2(cam.b, cam.a);
     // Its outline as seen on screen (turned with the table), fitted to the room above the options.
     const seen = turn + (spot.angle * Math.PI) / 180;
-    const bw = Math.abs(spot.w * Math.cos(seen)) + Math.abs(spot.h * Math.sin(seen));
-    const bh = Math.abs(spot.w * Math.sin(seen)) + Math.abs(spot.h * Math.cos(seen));
+    // (A standee stands upright on screen: its own box, its middle part way up its figure.)
+    const stand = spot.standee;
+    const bw = stand ? stand.half * 2 : Math.abs(spot.w * Math.cos(seen)) + Math.abs(spot.h * Math.sin(seen));
+    const bh = stand ? stand.up + stand.down : Math.abs(spot.w * Math.sin(seen)) + Math.abs(spot.h * Math.cos(seen));
+    // Its middle as seen, on the table: down the screen from the piece's by `drop`, turned back to the table.
+    const drop = stand ? (stand.down - stand.up) / 2 : 0;
+    const mid = { x: spot.x + drop * Math.sin(turn), y: spot.y + drop * Math.cos(turn) };
     const roomTop = insets.top + 16;
     const roomLeft = insets.left + 32;
     const room = sideways
       ? { w: Math.max(80, optionsAt.x - roomLeft - 16), h: screenH - roomTop - insets.bottom - 16 }
       : { w: screenW - 64, h: Math.max(80, optionsAt.y - roomTop - 16) };
-    const z = Math.min(SPOT_MAX_ZOOM, Math.max(MIN_ZOOM, SPOT_FILL * Math.min(room.w / Math.max(1, bw), room.h / Math.max(1, bh))));
+    const fits = Math.min(SPOT_MAX_ZOOM, Math.max(MIN_ZOOM, SPOT_FILL * Math.min(room.w / Math.max(1, bw), room.h / Math.max(1, bh))));
+    // (Panned only: kept as zoomed, unless they wouldn't fit.)
+    const z = spot.panOnly ? Math.min(fits, Math.hypot(cam.a, cam.b)) : fits;
     const at = sideways ? { x: roomLeft + room.w / 2, y: roomTop + room.h / 2 } : { x: screenW / 2, y: roomTop + room.h / 2 };
     const a = z * Math.cos(turn);
     const b = z * Math.sin(turn);
-    const to = { a, b, tx: at.x - (a * spot.x - b * spot.y), ty: at.y - (b * spot.x + a * spot.y) };
+    const to = { a, b, tx: at.x - (a * mid.x - b * mid.y), ty: at.y - (b * mid.x + a * mid.y) };
     glide.set({ before: cam, to });
     glideCamera(to);
     // As it opens (and if its options change size, or it changes).
@@ -4002,7 +4277,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     else if (menu.kind === 'scale' || menu.kind === 'rotate') {
       stackIds = menu.stacks;
       pieceIds = menu.pieces;
-    } else if (menu.kind === 'selection') {
+    } else if (menu.kind === 'selection' || menu.kind === 'align') {
       stackIds = chosen;
       pieceIds = pickedPieces;
     }
@@ -4030,7 +4305,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   // The deck groups opened in the add-a-deck menu: all closed again each time it opens.
   const [openDeckGroups, setOpenDeckGroups] = useState<string[]>([]);
   if (menu?.kind !== 'addDeck' && openDeckGroups.length) setOpenDeckGroups([]);
-  const spotlight =spot && !IS_PAD ? (
+  const spotlight = spot && !IS_PAD && (menuStack || spotPiece) ? (
     <Animated.View style={[styles.world, spotStyle]} pointerEvents="none">
       {menuStack ? (
         <StackView
@@ -4186,8 +4461,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             opensModal: !!table.savePoint,
             onPress: () => {
               const save = () => {
-                const { stacks, hands, pieces, trash, lockedGroups } = table;
-                updateSandbox({ ...table, savePoint: { stacks, hands, pieces, trash, lockedGroups } });
+                const { stacks, hands, pieces, trash, trashPieces, lockedGroups } = table;
+                updateSandbox({ ...table, savePoint: { stacks, hands, pieces, trash, trashPieces, lockedGroups } });
                 haptics.success();
               };
               if (!table.savePoint) return save();
@@ -4276,7 +4551,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       const allLocked = chosen.every((id) => table.stacks.find((s) => s.id === id)?.locked) && pieces.every((p) => p.locked);
       const shufflable = chosen.filter((id) => (table.stacks.find((s) => s.id === id)?.cards.length ?? 0) > 1);
       const takeAllOff = () => {
-        commit(pieces.reduce((t, p) => removePiece(t, p.id), n ? removeStacks(table, chosen) : table));
+        commit(pieces.reduce((t, p) => trashPiece(t, p.id), n ? removeStacks(table, chosen) : table));
         selectStacks([]);
         haptics.drop();
       };
@@ -4299,6 +4574,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         // (One in a group goes as its group does, locked or not.)
         { label: 'Scale', icon: icon('arrow.up.left.and.arrow.down.right', 'open_in_full'), onPress: () => openScale(chosen, pieces.filter((p) => !p.locked || inLiveGroup(table, p)).map((p) => p.id)) },
         ...(pieces.length ? [{ label: 'Color', icon: icon('paintpalette', 'palette'), onPress: () => setTimeout(() => setMenu({ kind: 'pieceColor' }), 250) }] : []),
+        // Tokens: every one as thick; standees: the table's tilt for them all (as one token's or standee's own menu).
+        ...(pieces.some((p) => p.kind === 'token')
+          ? [{ label: 'Thickness', icon: icon('square.stack.3d.up', 'layers'), onPress: () => openThickness() }]
+          : []),
+        ...(pieces.some((p) => p.kind === 'token' && p.standing && p.image) ? [{ label: 'Tilt', icon: icon('perspective', 'view_in_ar'), onPress: openStandeeTilt }] : []),
         { label: 'Copy', icon: COPY_ICON, onPress: () => copyThese(chosen, pieces.map((p) => p.id)) },
       ];
       const rows: FocusRow[] = [
@@ -4319,6 +4599,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               },
             ]
           : []),
+        // Lined up with one another, by an edge or a middle (see alignItems).
+        ...(total > 1 ? [{ kind: 'action' as const, label: 'Align', more: true, onPress: () => setTimeout(() => { setAlignUndone(false); setMenu({ kind: 'align' }); }, 250) }] : []),
         // Made one group (picked out and moved as one, in one box), unless it's one already; or let go of its groups.
         // (Everything stays picked out either way.)
         ...(total > 1 && !(boxes.length === 1 && boxed.size === total)
@@ -4410,7 +4692,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               : setPiece(table, id, { locked: on || undefined }),
           ),
       };
-      const takeOffRow: FocusRow = { kind: 'action', label: 'Take off the table', destructive: true, onPress: () => commit(removePiece(table, id)) };
+      const takeOffRow: FocusRow = { kind: 'action', label: 'Take off the table', destructive: true, onPress: () => commit(trashPiece(table, id)) };
       // Custom art, a zone or a card spot among the cards (and each other), as a stack's Layer: under or over those
       // it overlaps.
       const layerRow: FocusRow = {
@@ -4501,22 +4783,46 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           return focus(piece.label || 'Marker', [tile('Words', 'character.cursor.ibeam', 'edit', named('Marker', piece.label ?? '')), colorTile, scaleTile], [takeOffRow]);
         case 'meeple':
           return focus(pieceName(piece), [tile('Shape', 'square.on.circle', 'category', next({ kind: 'pieceShape', id })), colorTile, scaleTile], [takeOffRow]);
-        case 'token':
+        case 'token': {
+          // A standee's picture stands on it: set up (moved, sized, cut out) in one place, as it's stood up.
+          const standee = !!piece.standing && !!piece.image;
+          const setUp = () => setTimeout(() => openStandee(id), 350);
           return focus(
-            'Token',
+            standee ? 'Standee' : 'Token',
             [
+              // Its figure; and how all the table's standees are seen (see standeeLook).
+              ...(standee ? [tile('Figure', 'figure.stand', 'accessibility_new', setUp), tile('Tilt', 'perspective', 'view_in_ar', openStandeeTilt)] : []),
               // The system's menu, once this has gone (see choosePicture).
-              tile('Picture', 'photo', 'image', () => setTimeout(() => choosePicture({ kind: 'token', id }), 450)),
+              tile('Picture', 'photo', 'image', () => setTimeout(() => choosePicture({ kind: standee ? 'standee' : 'token', id }), 450)),
               tile('Shape', 'square.on.circle', 'category', next({ kind: 'tokenShape', id })),
-              tile('Thickness', 'square.stack.3d.up', 'layers', next({ kind: 'tokenThickness', id })),
+              tile('Thickness', 'square.stack.3d.up', 'layers', () => openThickness(id)),
               colorTile,
               scaleTile,
             ],
             [
-              ...(piece.image ? [{ kind: 'action' as const, label: 'Take the picture off', onPress: () => commit(setPiece(table, id, { image: undefined })) }] : []),
+              ...(piece.image
+                ? [
+                    {
+                      kind: 'toggle' as const,
+                      label: 'Stand up',
+                      value: standee,
+                      onChange: (on: boolean) => {
+                        if (!on) return commit(setPiece(table, id, { standing: undefined }));
+                        setMenu(null);
+                        setUp();
+                      },
+                    },
+                    {
+                      kind: 'action' as const,
+                      label: 'Take the picture off',
+                      onPress: () => commit(setPiece(table, id, { image: undefined, uncut: undefined, standing: undefined })),
+                    },
+                  ]
+                : []),
               takeOffRow,
             ],
           );
+        }
         case 'timer':
           return focus(
             `Timer · ${timerText(piece.value)}`,
@@ -4717,7 +5023,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               ...(piece.image ? [tile('Straighten', 'perspective', 'crop_rotate', () => setTimeout(() => straightenArt(id), 450))] : []),
               // Its subject out of its background (where this iPhone can). Offered for see-through pictures too:
               // straightening one leaves its edges clear, its background still to cut away.
-              ...(canCutOut() && piece.image ? [tile('Cut out', 'scissors', 'content_cut', () => void cutOutArt(id))] : []),
+              // Once cut out, the same place restores it (it can't be cut out twice).
+              ...(piece.cutFrom
+                ? [tile('Restore', 'arrow.uturn.backward', 'undo', () => restoreArt(id))]
+                : canCutOut() && piece.image
+                  ? [tile('Cut out', 'scissors', 'content_cut', () => void cutOutArt(id))]
+                  : []),
             ],
             [
               layerRow,
@@ -4745,17 +5056,14 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       };
     }
     if (menu.kind === 'tokenThickness') {
-      const token = table.pieces?.find((p) => p.id === menu.id && p.kind === 'token');
-      if (!token) return null;
-      const now = thicknessOf(token);
+      // One token, or every one picked out: a slider in quarters of the usual (4), from flat up.
+      const tokens = (table.pieces ?? []).filter((p) => p.kind === 'token' && (menu.id ? p.id === menu.id : pickedPieces.includes(p.id)));
+      if (!tokens.length) return null;
       return {
         title: 'Thickness',
         tiles: [],
-        actions: TOKEN_THICKNESSES.map(({ thickness, name }) => ({
-          label: `${name}${thickness === now ? '  ✓' : ''}`,
-          // (The usual one isn't kept: a token that's never been set is that.)
-          onPress: () => commit(setPiece(table, token.id, { thickness: thickness === 1 ? undefined : thickness })),
-        })),
+        banner: <NumberSlider min={0} max={MAX_THICKNESS * 4} value={Math.round(thicknessOf(tokens[0]) * 4)} onChange={previewThickness} />,
+        actions: [],
       };
     }
     if (menu.kind === 'pieceShape') {
@@ -4770,6 +5078,53 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           label: `${name}${shapes.size === 1 && shapes.has(shape) ? '  ✓' : ''}`,
           onPress: () => commit(targets.reduce((t, p) => setPiece(t, p.id, { shape }), table)),
         })),
+      };
+    }
+    if (menu.kind === 'align') {
+      const total = chosen.length + pickedPieces.length;
+      if (total < 2) return null;
+      // Each is the usual align icon, drawn (see AlignIcon), with a short name under it.
+      const line = (how: Alignment, label: string): SheetTile => ({
+        label,
+        // (The symbol is only a stand-in: the icon is drawn.)
+        icon: { ios: 'rectangle', android: 'crop_square', web: 'crop_square' } as SheetTile['icon'],
+        drawn: how,
+        // The menu stays open to line up some more; Done (or a tap outside) puts it away.
+        keepsOpen: true,
+        onPress: () => {
+          commit(alignItems(table, chosen, pickedPieces, how, size));
+          haptics.drop();
+        },
+      });
+      return {
+        title: 'Align',
+        tiles: [line('left', 'Left'), line('center', 'Center'), line('right', 'Right'), line('top', 'Top'), line('middle', 'Middle'), line('bottom', 'Bottom')],
+        // Spacing out needs three or more things.
+        ...(total > 2 ? { moreTiles: [line('spreadAcross', 'Across'), line('spreadDown', 'Down')] } : {}),
+        // Undo and redo, here too (the bar's own are out of reach while this is open): two round buttons, centered
+        // under the title. Redo waits until something's been undone here.
+        banner: (
+          <View style={styles.alignHistory}>
+            {(
+              [
+                ['Undo', 'arrow.uturn.backward', 'undo', !history.length, () => { setAlignUndone(true); undo(); }],
+                ['Redo', 'arrow.uturn.forward', 'redo', !alignUndone || !future.length, redo],
+              ] as const
+            ).map(([label, ios, android, off, run]) => (
+              <Pressable
+                key={label}
+                onPress={run}
+                disabled={off}
+                accessibilityRole="button"
+                accessibilityLabel={label}
+                accessibilityState={{ disabled: off }}
+                style={({ pressed }) => [styles.alignHistoryButton, off && { opacity: 0.35 }, pressed && { opacity: 0.6 }]}>
+                <SymbolView name={{ ios, android, web: android }} size={20} tintColor={colors.text} style={styles.alignHistoryIcon} />
+              </Pressable>
+            ))}
+          </View>
+        ),
+        actions: [],
       };
     }
     if (menu.kind === 'dieKind') {
@@ -4867,6 +5222,15 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         title: 'Opacity',
         tiles: [],
         banner: <NumberSlider min={ZONE_OPACITY_MIN * 100} max={100} value={Math.round((zone.opacity ?? 1) * 100)} onChange={previewZoneOpacity} />,
+        actions: [],
+      };
+    }
+    if (menu.kind === 'standeeTilt') {
+      // Every standee on the table: one way, bases flatten; the other, figures do.
+      return {
+        title: 'Standee tilt',
+        tiles: [],
+        banner: <NumberSlider min={-10} max={10} value={Math.round((table.standeeTilt ?? 0) * 10)} onChange={previewStandeeTilt} />,
         actions: [],
       };
     }
@@ -5081,14 +5445,24 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         ),
         // A token of the player's own: a picture, cropped to a shape (chosen as it's cropped).
         // (Part of Pro: tagged, and opening Pro, until it's unlocked.)
-        wideTile: {
-          label: 'Custom token',
-          icon: { ios: 'square.on.circle', android: 'category', web: 'category' } as SheetTile['icon'],
-          drawn: 'shapes' as const,
-          opensModal: pro,
-          pro: !pro,
-          onPress: () => (pro ? choosePicture({ kind: 'token' }) : setTimeout(openPro, 250)),
-        },
+        // Or a standee: a picture standing on a token, set up as it's made (see StandeeModal).
+        wideTile: [
+          {
+            label: 'Custom token',
+            icon: { ios: 'square.on.circle', android: 'category', web: 'category' } as SheetTile['icon'],
+            drawn: 'shapes' as const,
+            pro: !pro,
+            // (The system's menu once this has quite gone, as a token's Picture waits: waiting on this sheet's own
+            // dismissal instead, it was lost the first time.)
+            onPress: () => setTimeout(() => (pro ? choosePicture({ kind: 'token' }) : openPro()), pro ? 450 : 250),
+          },
+          {
+            label: 'Standee',
+            icon: { ios: 'figure.stand', android: 'accessibility_new', web: 'accessibility_new' } as SheetTile['icon'],
+            pro: !pro,
+            onPress: () => setTimeout(() => (pro ? choosePicture({ kind: 'standee' }) : openPro()), pro ? 450 : 250),
+          },
+        ],
         actions: [],
       };
     }
@@ -5236,9 +5610,23 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const by = { x: pieceDrag!.dx, y: pieceDrag!.dy };
     return { stacks: new Set(riders.stackIds), pieces: new Set(riders.pieceIds), turn, at: (p: { x: number; y: number }) => carryPoint(p, lead, by, turn) };
   })();
+  // A handful: heaped round its lead, as big as it is (see clusterSlot), turned with the screen.
+  const handLead = pieceDrag?.handful ? table.pieces?.find((p) => p.id === pieceDrag.lead) : undefined;
+  const handAt = (p: TablePiece) => {
+    const i = pieceDrag?.handful?.indexOf(p.id) ?? -1;
+    if (!handLead || !pieceDrag || i < 1) return undefined;
+    const unit = Math.max(pieceSizeOf(handLead).w, pieceSizeOf(p).w);
+    const s = clusterSlot(i);
+    const r = (cameraAngle(readCamera()) * Math.PI) / 180;
+    // (Across and down the screen, into the table's own directions.)
+    return {
+      x: handLead.x + pieceDrag.dx + (s.x * Math.cos(r) + s.y * Math.sin(r)) * unit,
+      y: handLead.y + pieceDrag.dy + (-s.x * Math.sin(r) + s.y * Math.cos(r)) * unit,
+    };
+  };
   const movedTo = (p: TablePiece) =>
     pieceDrag?.ids.includes(p.id)
-      ? { x: p.x + pieceDrag.dx, y: p.y + pieceDrag.dy }
+      ? (handAt(p) ?? { x: p.x + pieceDrag.dx, y: p.y + pieceDrag.dy })
       : riding?.pieces.has(p.id)
         ? riding.at(p)
         : groupMoving && groupShift && pickedPieces.includes(p.id) && !staysPut(table, p)
@@ -5267,6 +5655,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         key={p.id}
         piece={shown}
         at={movedTo(p)}
+        trail={pieceDrag?.handful?.includes(p.id) ? pieceDrag.handful.indexOf(p.id) : undefined}
         turn={turn}
         rollKey={rolls[p.id]?.key}
         rollFrom={rolls[p.id]}
@@ -5312,6 +5701,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   return (
     // Dice on a table in 3D (see Dice3DContext).
     <Dice3DContext.Provider value>
+    <CameraTurnContext.Provider value={cameraTurn}>
+    <StandeeLookContext.Provider value={standeeLookNow}>
     <View
       style={[styles.root, { backgroundColor: theme.outside }]}
       // Every finger, wherever on the screen (menus' windows too: they're inside this): where menus open, on iPad.
@@ -5326,7 +5717,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         <View style={StyleSheet.absoluteFill} onLayout={layOut}>
           {/* The table, seen through the camera. */}
           <Animated.View style={[styles.world, worldStyle]} pointerEvents="none">
-            <View style={[styles.tableEdge, { backgroundColor: theme.rim }]} />
+            <ScreenPointContext.Provider value={screenPoint}>
+            <View style={[styles.tableEdge,{ backgroundColor: theme.rim }]} />
             {/* The theme's cloth, under a lighter weave (or, classic, the felt itself). */}
             {theme.cloth ? <View style={[styles.cloth, { backgroundColor: theme.cloth }]} /> : null}
             <Image source={require('../../assets/textures/felt.png')} resizeMode="repeat" style={[styles.felt, theme.cloth && styles.feltOverCloth]} />
@@ -5380,8 +5772,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               <View
                 key={group}
                 pointerEvents="none"
-                style={[styles.groupBox, { left: box.x - GROUP_BOX_ROOM, top: box.y - GROUP_BOX_ROOM, width: box.w + GROUP_BOX_ROOM * 2, height: box.h + GROUP_BOX_ROOM * 2 }]}
-              />
+                // (The outline grows outward from a box just inside it: GROUP_BOX_ROOM round, at its width of 3.)
+                style={[styles.groupBox, { left: box.x - GROUP_BOX_ROOM + 3, top: box.y - GROUP_BOX_ROOM + 3, width: box.w + (GROUP_BOX_ROOM - 3) * 2, height: box.h + (GROUP_BOX_ROOM - 3) * 2 }]}>
+                <SelectionRing radius={9} dashed />
+              </View>
             ))}
             {/* A piece just taken out of a bag, under the finger (it's on the table once it's put down). */}
             {pieceDrag?.out ? (
@@ -5466,6 +5860,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                 })}
               </View>
             ) : null}
+            </ScreenPointContext.Provider>
           </Animated.View>
 
           {/*
@@ -5613,6 +6008,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               onContentSizeChange={(_, h) => setToolsContentH(Math.ceil(h))}
               // With all its tools in view, it doesn't scroll (or bounce) at all; only when they don't fit.
               alwaysBounceVertical={false}
+              scrollEventThrottle={32}
+              onScroll={(e) => {
+                const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+                const at = contentOffset.y <= 4 ? 'start' : contentOffset.y + layoutMeasurement.height >= contentSize.height - 4 ? 'end' : 'middle';
+                setToolsScroll((was) => (was === at ? was : at));
+              }}
               showsVerticalScrollIndicator={false}>
               <Text style={styles.toolsTitle}>Tools</Text>
               {(
@@ -5727,7 +6128,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                   ...(clip ? ([['doc.on.clipboard', 'content_paste', 'Paste', () => pasteClip(true)]] as const) : []),
                   ['wand.and.stars', 'auto_fix_high', 'Clean Up', cleanUp],
                   ['rectangle.stack', 'layers', 'Gather by Deck', gatherUp],
-                  ['trash', 'delete', `Trash${table.trash?.length ? ` (${table.trash.length})` : ''}`, () => setTrashOpen(true)],
+                  ['trash', 'delete', `Trash${(table.trash?.length ?? 0) + (table.trashPieces?.length ?? 0) ? ` (${(table.trash?.length ?? 0) + (table.trashPieces?.length ?? 0)})` : ''}`, () => setTrashOpen(true)],
                 ] as const
               ).map(([ios, android, label, run]) => (
                 <Pressable
@@ -5743,6 +6144,26 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                 </Pressable>
               ))}
             </ScrollView>
+            {/* More tools past the top or bottom: a faint fade and chevron there (no scroll bar), gone once it's all in view. */}
+            {(() => {
+              const panelH = sideways ? sideToolsH : toolsH;
+              if (toolsDragging || toolsContentH <= panelH + 6) return null;
+              // Right to the panel's edges (no gap for the tools to show through), rounded as its corners are.
+              const R = TOOLS_PANEL_RADIUS;
+              const at = { left: sideways || toolsSpot.side === 'left' ? 0 : TOOLS_TAB_W, width: sideways ? TOOLS_W_SIDEWAYS : TOOLS_W };
+              const rounded = (top: boolean) =>
+                sideways
+                  ? top ? { borderTopLeftRadius: R, borderTopRightRadius: R } : { borderBottomLeftRadius: R, borderBottomRightRadius: R }
+                  : toolsSpot.side === 'left'
+                    ? top ? { borderTopRightRadius: R } : { borderBottomRightRadius: R }
+                    : top ? { borderTopLeftRadius: R } : { borderBottomLeftRadius: R };
+              return (
+                <>
+                  {toolsScroll !== 'start' ? <ScrollHint edge="top" style={{ ...at, top: 0, ...rounded(true) }} /> : null}
+                  {toolsScroll !== 'end' ? <ScrollHint edge="bottom" style={{ ...at, top: panelH - SCROLL_HINT_H, ...rounded(false) }} /> : null}
+                </>
+              );
+            })()}
             {/* The tab: tap to open or close; drag (closed) up or down the edge, or across to the other edge. */}
             <View
               {...toolsDrag.responder.panHandlers}
@@ -6037,15 +6458,100 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           ) : undefined
         }
       />
+      {/*
+        Scale or Rotate on an iPhone: a slim panel at the bottom (at the side, turned on its side) with no backdrop, so the
+        table above stays live: slide and zoom it to see the result. Done, a tap on the table, or picking out something
+        else puts it away.
+      */}
+      {docked && sheet ? (
+        <Animated.View
+          entering={FadeInDown.duration(180)}
+          exiting={FadeOutDown.duration(140)}
+          pointerEvents="box-none"
+          style={sideways ? [styles.dockWrap, { right: insets.right + 8, bottom: insets.bottom + 8, width: 320 }] : [styles.dockWrap, { left: 12, right: 12, bottom: insets.bottom + 8 }]}>
+          <View
+            style={styles.dock}
+            onLayout={(e) => {
+              // Where the panel starts (its top, or its left edge turned on its side): the room above it is where the item is framed.
+              const { height, width } = e.nativeEvent.layout;
+              setOptionsAt(sideways ? { x: screenW - insets.right - 8 - width, y: 0 } : { x: 0, y: screenH - insets.bottom - 8 - height });
+            }}>
+            <View style={styles.dockHead}>
+              <Text style={styles.dockTitle}>{sheet.title}</Text>
+              <Pressable onPress={() => setMenu(null)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Done">
+                <Text style={styles.dockDone}>Done</Text>
+              </Pressable>
+            </View>
+            {'banner' in sheet ? sheet.banner : null}
+            {/* Align: its buttons, in even rows. */}
+            {sheet.tiles?.length
+              ? inTileRows([...sheet.tiles, ...('moreTiles' in sheet && sheet.moreTiles ? sheet.moreTiles : [])]).map((row, r) => (
+                  <View key={r} style={styles.dockTileRow}>
+                    {row.map((t) => (
+                      <Pressable
+                        key={t.label}
+                        onPress={t.onPress}
+                        accessibilityRole="button"
+                        accessibilityLabel={t.label}
+                        style={({ pressed }) => [styles.dockTile, pressed && { opacity: 0.6 }]}>
+                        {t.drawn && t.drawn !== 'shapes' ? <AlignIcon how={t.drawn} size={22} color={colors.text} /> : null}
+                        <Text style={styles.dockTileText} numberOfLines={1}>{t.label}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                ))
+              : null}
+          </View>
+        </Animated.View>
+      ) : null}
+      {trashNote && !trashOpen ? (
+        <Animated.View
+          key={trashNote.key}
+          entering={FadeInDown.duration(200)}
+          exiting={FadeOutDown.duration(160)}
+          pointerEvents="box-none"
+          style={[styles.trashNoteWrap, { top: barBottom + 8 }]}>
+          <View style={styles.trashNote}>
+            <Text style={styles.trashNoteText}>{trashNote.text}</Text>
+            <Pressable
+              onPress={() => {
+                setTrashNote(null);
+                setTrashOpen(true);
+              }}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="View the trash">
+              <Text style={styles.trashNoteView}>View</Text>
+            </Pressable>
+          </View>
+        </Animated.View>
+      ) : null}
       <TrashModal
         visible={trashOpen}
         cards={table.trash ?? []}
+        pieces={table.trashPieces ?? []}
         decks={decksById}
-        onPutBack={(iids) => {
+        onPutBack={(iids, pieceIds) => {
           const back = (table.trash ?? []).filter((c) => iids.includes(c.iid)).map((c) => ({ ...c, faceUp: true }));
-          arrive(putOnTable(takeFromTrash(table, iids), back, { ...viewMiddle(), angle: 0 }, newId()));
+          // Custom things back first, a little apart from each other, in the middle of the view; then the cards, as one stack.
+          const mid = viewMiddle();
+          const things = (table.trashPieces ?? []).filter((p) => pieceIds.includes(p.id));
+          const ids = things.map((p) => p.id);
+          const withPieces = things.reduce(
+            (t, p, i) => addPiece(t, { ...p, x: Math.round(mid.x + i * 24), y: Math.round(mid.y + i * 24) }),
+            takeFromTrash(takePiecesFromTrash(table, ids), iids),
+          );
+          const placed = ids.length ? raiseArt(separateDice(withPieces, ids), ids) : withPieces;
+          if (back.length) {
+            arrive(putOnTable(placed, back, { ...mid, angle: 0 }, newId()));
+          } else {
+            commit(placed);
+            setPickedPieces(ids);
+            haptics.drop();
+          }
         }}
-        onEmpty={() => commit({ ...table, trash: [] })}
+        onDelete={(iids, pieceIds) => commit(takePiecesFromTrash(takeFromTrash(table, iids), pieceIds))}
+        onEmpty={() => commit({ ...table, trash: [], trashPieces: [] })}
         onClose={() => setTrashOpen(false)}
       />
       <AddCardsModal visible={addingCards} decks={decks} onAdd={addCardsToTable} onClose={() => setAddingCards(false)} />
@@ -6150,9 +6656,21 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         }}
         onCancel={() => setTokenCrop(null)}
       />
+      {/* A standee: its picture set on its base, sized and cut out. (Cutting out is Pro's, but on the Playground.) */}
+      <StandeeModal
+        edit={standeeEdit}
+        look={standeeLookNow}
+        canCut={canCutOut() && (pro || playgroundHere)}
+        onDone={(done) => {
+          const edit = standeeEdit;
+          setStandeeEdit(null);
+          if (edit) finishStandee(edit, done).catch((e: unknown) => Alert.alert('Couldn’t use that picture', e instanceof Error ? e.message : String(e)));
+        }}
+        onCancel={() => setStandeeEdit(null)}
+      />
       {/* The table's menu, and choosing a deck to add. */}
       <ActionSheet
-        visible={!!sheet && (menu?.kind === 'table' || menu?.kind === 'addDeck' || menu?.kind === 'color' || menu?.kind === 'dieKind' || menu?.kind === 'pieceColor' || menu?.kind === 'components' || menu?.kind === 'addDie' || menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'pieceShape' || menu?.kind === 'addShape' || menu?.kind === 'tokenShape' || menu?.kind === 'tokenThickness' || menu?.kind === 'zoneOpacity' ||menu?.kind === 'scorePlayers' || menu?.kind === 'scoreList' || menu?.kind === 'scoreEntry' || menu?.kind === 'number')}
+        visible={!!sheet && !docked && (menu?.kind === 'table' || menu?.kind === 'addDeck' || menu?.kind === 'color' || menu?.kind === 'dieKind' || menu?.kind === 'pieceColor' || menu?.kind === 'components' || menu?.kind === 'addDie' || menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'pieceShape' || menu?.kind === 'align' || menu?.kind === 'addShape' || menu?.kind === 'tokenShape' || menu?.kind === 'tokenThickness' || menu?.kind === 'zoneOpacity' || menu?.kind === 'standeeTilt' || menu?.kind === 'scorePlayers' || menu?.kind === 'scoreList' || menu?.kind === 'scoreEntry' || menu?.kind === 'number')}
         title={sheet?.title}
         banner={sheet && 'banner' in sheet ? sheet.banner : undefined}
         wideTile={sheet && 'wideTile' in sheet ? sheet.wideTile : undefined}
@@ -6160,8 +6678,21 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         moreTiles={sheet && 'moreTiles' in sheet ? sheet.moreTiles : undefined}
         moreLocked={sheet && 'moreLocked' in sheet ? sheet.moreLocked : undefined}
         actions={sheet?.actions ?? []}
+        // Over a table nothing's darkened: what a menu changes (a slider's, say) stays in plain sight.
+        clear
         // Scaling is kept as it's made: put away, it's done (and one undo).
-        closeLabel={menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' ? 'Done' : undefined}
+        closeLabel={
+          menu?.kind === 'scale' ||
+          menu?.kind === 'rotate' ||
+          menu?.kind === 'dieValue' ||
+          menu?.kind === 'faces' ||
+          menu?.kind === 'align' ||
+          menu?.kind === 'tokenThickness' ||
+          menu?.kind === 'standeeTilt' ||
+          menu?.kind === 'zoneOpacity'
+            ? 'Done'
+            : undefined
+        }
         // The table's settings (and its theme, chosen from them) dropped from the top, by its name, on iPad and iPhone.
         // Every other menu: on iPad a window where the finger was, on iPhone a sheet from the bottom.
         place={
@@ -6178,6 +6709,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         }}
       />
     </View>
+    </StandeeLookContext.Provider>
+    </CameraTurnContext.Provider>
     </Dice3DContext.Provider>
   );
 }
@@ -6543,7 +7076,7 @@ const StackView = memo(function StackView({
           <Text style={styles.badgeText}>{shown.length}</Text>
         </View>
       ) : null}
-      {target || selected ? <View style={[styles.target, { borderRadius: radius + 5 }]} /> : null}
+      {target || selected ? <SelectionRing radius={radius} gap={2} /> : null}
       {/* Locked in place: a small padlock on its corner, but only while it's picked out (not on every locked card). */}
       {stack.locked && selected ? (
         <View style={styles.lockBadge}>
@@ -6574,9 +7107,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#3b2414',
   },
   stack: { position: 'absolute' },
-  target: { position: 'absolute', left: -5, top: -5, right: -5, bottom: -5, borderWidth: 3, borderColor: colors.accent },
   // A group picked out: one box round all of it, as a single thing's outline is drawn (but dashed: it's several).
-  groupBox: { position: 'absolute', borderWidth: 3, borderColor: colors.accent, borderStyle: 'dashed', borderRadius: 12 },
+  groupBox: { position: 'absolute' },
   badge: {
     position: 'absolute',
     top: -8,
@@ -6607,6 +7139,45 @@ const styles = StyleSheet.create({
   // The grid's lines, shown for now (for trying the grid out).
   gridLine: { position: 'absolute', backgroundColor: 'rgba(255,255,255,0.13)' },
   // The tools drawer: a panel off the left (or right) edge, with a tab on its inner edge to pull it out by.
+  // Scale and Rotate docked on an iPhone: a slim panel over the bottom of the table.
+  dockWrap: { position: 'absolute', alignItems: 'center', zIndex: 40 },
+  dock: {
+    width: '100%',
+    maxWidth: 520,
+    borderRadius: 18,
+    backgroundColor: 'rgba(16,22,30,0.96)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.22)',
+    boxShadow: '0px 6px 16px rgba(0, 0, 0, 0.4)',
+    paddingTop: 12,
+    paddingBottom: 6,
+  },
+  dockHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18 },
+  dockTitle: { color: colors.text, fontSize: 16, fontWeight: '700' },
+  dockTileRow: { flexDirection: 'row', justifyContent: 'center', paddingHorizontal: 12, paddingTop: 6 },
+  dockTile: { flex: 1, maxWidth: 96, alignItems: 'center', gap: 4, paddingVertical: 8, borderRadius: 12 },
+  dockTileText: { color: colors.text, fontSize: 12 },
+  dockDone: { color: colors.accent, fontSize: 16, fontWeight: '700' },
+  // The Align menu's Undo and Redo: round buttons side by side, centered.
+  alignHistory: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 16, paddingBottom: 10 },
+  alignHistoryButton: { width: 52, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceRaised },
+  alignHistoryIcon: { width: 22, height: 22 },
+  // "Moved to trash", with View, under the top bar.
+  trashNoteWrap: { position: 'absolute', left: 12, right: 12, alignItems: 'center', zIndex: 30 },
+  trashNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    backgroundColor: 'rgba(16,22,30,0.96)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(224,179,84,0.45)',
+    boxShadow: '0px 4px 10px rgba(0, 0, 0, 0.35)',
+  },
+  trashNoteText: { color: colors.text, fontSize: 15 },
+  trashNoteView: { color: colors.accent, fontSize: 15, fontWeight: '700' },
   tools: { position: 'absolute', width: TOOLS_W + TOOLS_TAB_W },
   toolsPanel: {
     position: 'absolute',

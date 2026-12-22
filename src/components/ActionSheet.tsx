@@ -6,10 +6,12 @@ import { Animated, Easing, KeyboardAvoidingView, Modal, PanResponder, Platform, 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { previousTourStep, tourStepIndex, useTourStep } from '../lib/tour';
+import type { Alignment } from '../lib/sandbox';
 import { inTileRows } from '../lib/tileRows';
 import { placeWindow } from '../lib/windowSpot';
 import type { Point, Rect } from '../lib/windowSpot';
 import { colors } from '../theme';
+import { AlignIcon } from './AlignIcon';
 import { ShapesIcon } from './ShapesIcon';
 import { Text } from './Text';
 import { TourTip } from './TourOverlay';
@@ -38,7 +40,7 @@ export interface SheetTile extends SheetAction {
   /** SF Symbol on iOS, Material Symbol on Android and web. */
   icon: SymbolViewProps['name'];
   /** An icon drawn by the app instead, where there's no symbol like it (see ShapesIcon). */
-  drawn?: 'shapes';
+  drawn?: 'shapes' | Alignment;
   /** Shown dimmed and can't be pressed, e.g. a card's current place. */
   disabled?: boolean;
 }
@@ -78,6 +80,8 @@ interface Props {
   place?: { kind: 'window'; at?: Point; from?: Rect; avoid?: Rect } | { kind: 'drop'; corner?: 'right' } | { kind: 'center' };
   /** A window says where it is (its corner and size) as it opens and wherever it's let go, for a follow-up to open there. */
   onPlace?: (rect: Rect) => void;
+  /** Nothing behind it darkened (over a table: what it changes stays in plain sight); a tap there still closes it. */
+  clear?: boolean;
   /** Goes at once when closed, with no slide (e.g. for another screen to come up straight after: see `afterClose`). */
   closeInstantly?: boolean;
   /** Once it has fully gone (on iOS, after its modal has been dismissed): another screen can come up now. */
@@ -273,6 +277,8 @@ export function ActionSheet(props: Props) {
         style={({ pressed }) => [styles.tile, isGuided(t) && styles.guided, pressed && styles.pressed, locked && styles.tileLocked, (t.disabled || isOff(t)) && styles.tileDisabled]}>
         {t.drawn === 'shapes' ? (
           <ShapesIcon size={22} color={t.destructive ? colors.danger : colors.text} />
+        ) : t.drawn ? (
+          <AlignIcon how={t.drawn} size={22} color={t.destructive ? colors.danger : colors.text} />
         ) : (
           <SymbolView name={t.icon} size={22} tintColor={t.destructive ? colors.danger : colors.text} />
         )}
@@ -319,7 +325,8 @@ export function ActionSheet(props: Props) {
               {row.map((t) => tileButton(t, 1, !!moreLocked))}
             </View>
           ))}
-          {wideTiles.length ? <View style={styles.tileRow}>{wideTiles.map((t) => tileButton(t, 2))}</View> : null}
+          {/* Each as wide as two tiles, but all of them side by side within the width. */}
+          {wideTiles.length ? <View style={styles.tileRow}>{wideTiles.map((t) => tileButton(t, Math.min(2, 100 / cellShare / wideTiles.length)))}</View> : null}
         </View>
       ) : null}
       {actions.map((a, i) =>
@@ -439,7 +446,7 @@ export function ActionSheet(props: Props) {
     const top = centered ? Math.max(insets.top + 8, (screenHeight - sheetHeight) / 2) : insets.top + 8;
     return modal(
       <>
-        <Animated.View style={[StyleSheet.absoluteFill, styles.backdropLight, { opacity: progress }]}>
+        <Animated.View style={[StyleSheet.absoluteFill, !props.clear && styles.backdropLight, { opacity: progress }]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
         </Animated.View>
         <Animated.View
@@ -463,7 +470,7 @@ export function ActionSheet(props: Props) {
   return modal(
     // Lifts the sheet above the keyboard when the header contains a text field.
     <KeyboardAvoidingView style={[styles.screen, pad && styles.padScreen]} behavior="padding">
-      <Animated.View style={[StyleSheet.absoluteFill, pad ? styles.backdropLight : styles.backdrop, { opacity: progress }]}>
+      <Animated.View style={[StyleSheet.absoluteFill, props.clear ? null : pad ? styles.backdropLight : styles.backdrop, { opacity: progress }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
       </Animated.View>
       <Animated.View
