@@ -139,6 +139,10 @@ export interface TablePiece {
    */
   labelAlign?: LabelAlign;
   labelBelow?: boolean;
+  /** Text's lettering: not bold (it's bold unless this is set), slanted, underlined. */
+  regular?: boolean;
+  italic?: boolean;
+  underline?: boolean;
   /** A zone's or card spot's name isn't shown (it keeps it, for when it's shown again). */
   hideLabel?: boolean;
   /** How see-through a zone or card spot is drawn (0.1 to 1; none for 1). */
@@ -526,7 +530,10 @@ export function cardSizeOf(c: SandboxCard, size: CardSize): { w: number; h: numb
 export function pieceSizeOf(p: TablePiece): { w: number; h: number } {
   const base =
     p.kind === 'text'
-      ? textSize(p.label ?? '', p.w)
+      ? // (In a box, as tall as its words were laid out as they were typed, if they were: see TablePiece.h.)
+        p.w && p.h
+        ? { w: Math.max(TEXT_BOX_MIN, p.w), h: p.h }
+        : textSize(p.label ?? '', p.w)
       : onCloth(p)
         ? { w: p.w ?? PIECE_SIZE[p.kind].w, h: p.h ?? PIECE_SIZE[p.kind].h }
         : p.kind === 'track'
