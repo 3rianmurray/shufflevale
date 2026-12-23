@@ -6260,9 +6260,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   }, [id, online?.code, online?.status, online?.seats, online?.here, history.length, future.length, carrying, replay, onControls, table, latestUndo, latestRedo, searching, setMenu, sideways, toolsOpen, latestToggleTools, insets.left, bare]);
   // The buttons hidden: undo and redo come up faintly beside the eye while things are moved or changed, and fade
   // away a moment after they stop.
-  // The eye's room from the right edge: snug in the corner, half the safe area's (a sideways iPhone's is mostly for
-  // the notch, at the middle of that side, not up in its top corner).
-  const eyeRight = Math.max(12, insets.right / 2);
+  // The eye's room from the right edge: snug in the corner, whatever the safe area (a sideways iPhone's is for the
+  // notch, at the middle of that side, which doesn't reach up to its top corner; the eye's clear of its rounding).
+  const eyeRight = 12;
   const undoKey = `${history.length}/${future.length}`;
   const [undoSeen] = useState(() => ({ key: undoKey }));
   const [undoPeek, setUndoPeek] = useState(false);
