@@ -37,7 +37,9 @@ import {
   scoreText,
   STANDEE_FEET,
   standeeFrame,
+  TEXT_LINE,
   TEXT_SIZE,
+  textLines,
   timerText,
 } from '../lib/sandbox';
 import { imageUri, isSeeThrough } from '../lib/storage';
@@ -1424,13 +1426,23 @@ const TOSS_OVERSAMPLE = 4.5;
 
 /** Words on the table: in its color, flat on the cloth (no shadow). */
 function TextLabel({ piece, color, selected, k }: { piece: TablePiece; color: string; selected: boolean; k: number }) {
+  const align = labelAlignOf(piece);
+  // Each line as worked out (see textLines), so it's drawn just as its room on the table was measured. (Each free
+  // to run past the box's side away from its alignment, whose width is only worked out, rather than be cut short.)
+  const spill = -60 * k;
+  const past = align === 'left' ? { marginRight: spill } : align === 'right' ? { marginLeft: spill } : { marginHorizontal: spill };
   return (
-    <View style={[styles.textBox, { borderRadius: 8 * k }]}>
+    <View style={[styles.textBox, { borderRadius: 8 * k, paddingHorizontal: 6 * k }]}>
       {selected ? <SelectionRing radius={8 * k} dashed /> : null}
-      {/* (Free to run past the box, whose width is only worked out, rather than be cut short.) */}
-      <Text allowFontScaling={false} numberOfLines={1} style={[styles.text, { color, marginHorizontal: -60 * k, fontSize: TEXT_SIZE * k }]}>
-        {piece.label || ' '}
-      </Text>
+      {textLines(piece.label ?? '', piece.w).map((line, i) => (
+        <Text
+          key={i}
+          allowFontScaling={false}
+          numberOfLines={1}
+          style={[styles.text, past, { color, textAlign: align, fontSize: TEXT_SIZE * k, lineHeight: TEXT_LINE * k }]}>
+          {line || ' '}
+        </Text>
+      ))}
     </View>
   );
 }

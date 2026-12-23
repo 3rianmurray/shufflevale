@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  textLines,
+  textSize,
   GRID_STACK_REACH,
   moveLayer,
   gatherDecks,
@@ -676,6 +678,22 @@ test('a group let go off the table is moved back on together', () => {
   // On the grid: whole squares, so it stays lined up.
   assert.deepEqual(keepGroupOnTable([{ x: -50, y: 100 }], 120), { x: 120, y: 0 });
   assert.deepEqual(keepGroupOnTable([{ x: TABLE_W + 10, y: 100 }], 120), { x: -120, y: 0 });
+});
+
+test('text without a box breaks lines only where they were typed', () => {
+  assert.deepEqual(textLines('Rockets ammo is three'), ['Rockets ammo is three']);
+  assert.deepEqual(textLines('Line one\nLine two'), ['Line one', 'Line two']);
+  // Two lines: twice as tall, less the room round them.
+  assert.equal(textSize('a\nb').h - textSize('a').h, 28);
+});
+
+test('text in a box wraps between words, and breaks a word too long for a line', () => {
+  const lines = textLines('Rockets with plenty of ammo for everyone', 160);
+  assert.ok(lines.length > 1);
+  assert.equal(lines.join(' '), 'Rockets with plenty of ammo for everyone');
+  assert.ok(textLines('Supercalifragilistic', 100).length > 1);
+  // As wide as its box, however short its words.
+  assert.equal(textSize('Hi', 300).w, 300);
 });
 
 test('the rotation slider turns several things round their middle, as one', () => {
