@@ -535,7 +535,7 @@ export function cardSizeOf(c: SandboxCard, size: CardSize): { w: number; h: numb
 export function pieceSizeOf(p: TablePiece): { w: number; h: number } {
   const base =
     p.kind === 'text'
-      ? textSize(p.label ?? '')
+      ? textSize(p.label ?? '', p.w)
       : onCloth(p)
         ? { w: p.w ?? PIECE_SIZE[p.kind].w, h: p.h ?? PIECE_SIZE[p.kind].h }
         : p.kind === 'track'
@@ -824,7 +824,14 @@ export const ZONE_MIN = 40;
 /** A text label's lettering size (table units), and roughly how wide a letter is against it (for zones' names). */
 export const TEXT_SIZE = 24;
 const TEXT_LETTER = 0.56;
-const TEXT_MAX_W = 700;
+/** The widest text without a box gets (it never wraps: a longer line runs past its edge). */
+const TEXT_MAX_W = 2400;
+/** Each line of text's height, and the room above and below them all (one line is PIECE_SIZE.text.h tall). */
+export const TEXT_LINE = 28;
+const TEXT_PAD_Y = (32 - TEXT_LINE) / 2;
+/** The room at either side of text's words, and the narrowest a box of text can be made. */
+const TEXT_PAD_X = 6;
+export const TEXT_BOX_MIN = 60;
 /** How wide a character is against the lettering's size, near enough, in the bold the labels are written in. */
 function letterWidth(c: string): number {
   if (' ilIj.,:;\'!|'.includes(c)) return 0.29;
@@ -839,11 +846,53 @@ function letterWidth(c: string): number {
   if (code === 0x200d || code === 0xfe0f) return 0;
   return code >= 0x2e80 ? 1.15 : 0.7;
 }
-/** How much room a text label takes: its words on one line, with a little room round them. */
-export const textSize = (label: string) => ({
-  w: Math.min(TEXT_MAX_W, Math.max(40, Math.round([...label].reduce((sum, c) => sum + letterWidth(c), 0) * TEXT_SIZE + 12))),
-  h: PIECE_SIZE.text.h,
-});
+/** How wide words are written, in table units, near enough. */
+const wordsWidth = (s: string) => [...s].reduce((sum, c) => sum + letterWidth(c), 0) * TEXT_SIZE;
+
+/**
+ * Text's lines: as typed (a new line wherever one was), and in a box `box` wide, each also wrapped onto the next
+ * line where it would run past the box's edge (between words; a word too long for a line of its own, between its
+ * letters). Without a box, nothing wraps.
+ */
+export function textLines(label: string, box?: number): string[] {
+  const typed = label.split('\n');
+  if (!box) return typed;
+  const room = Math.max(1, box - 2 * TEXT_PAD_X);
+  return typed.flatMap((line) => {
+    const out: string[] = [];
+    let now = '';
+    for (const word of line.split(/(?<= )/)) {
+      if (!now || wordsWidth((now + word).trimEnd()) <= room) {
+        now += word;
+        continue;
+      }
+      out.push(now.trimEnd());
+      now = word;
+    }
+    // A word wider than the box on its own: broken up, as much as fits on each line.
+    const broken = (s: string): string[] => {
+      if (wordsWidth(s.trimEnd()) <= room || [...s].length <= 1) return [s];
+      let cut = '';
+      for (const c of s) {
+        if (cut && wordsWidth(cut + c) > room) break;
+        cut += c;
+      }
+      return [cut, ...broken(s.slice(cut.length))];
+    };
+    return [...out, now].flatMap(broken).map((l) => l.trimEnd());
+  });
+}
+
+/**
+ * How much room text takes: its lines (see textLines) one under another, with a little room round them; as wide as
+ * its longest line, or in a box, the box's width.
+ */
+export function textSize(label: string, box?: number) {
+  const lines = textLines(label, box);
+  const h = TEXT_PAD_Y * 2 + lines.length * TEXT_LINE;
+  if (box) return { w: Math.max(TEXT_BOX_MIN, box), h };
+  return { w: Math.min(TEXT_MAX_W, Math.max(40, Math.round(Math.max(...lines.map(wordsWidth)) + 2 * TEXT_PAD_X))), h };
+}
 
 /** How far into a counter, from each end, its − and + reach (the middle, its number, is neither). */
 export const COUNTER_BUTTON = 50;
@@ -982,7 +1031,7 @@ export const LABEL_SIZE = 18;
 const LABEL_H = 28;
 
 /** Where a zone's or card spot's name sits along its edge: its own, or the left (a zone's) or middle (a spot's). */
-export const labelAlignOf = (p: Pick<TablePiece, 'kind' | 'labelAlign'>): LabelAlign => p.labelAlign ?? (p.kind === 'spot' ? 'center' : 'left');
+export const labelAlignOf = (p: Pick<TablePiece, 'kind' | 'labelAlign'>): LabelAlign => p.labelAlign ?? (p.kind === 'spot' || p.kind === 'text' ? 'center' : 'left');
 
 /**
  * The zone or card spot whose name is at a table point (just outside it, over or under it), if any: a place to hold

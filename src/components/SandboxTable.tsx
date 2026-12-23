@@ -2,7 +2,7 @@ import { Canvas, Path, Skia } from '@shopify/react-native-skia';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { ActionSheetIOS, Alert, Animated as RNAnimated, Easing, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, View, useWindowDimensions } from 'react-native';
+import { ActionSheetIOS, Alert, Animated as RNAnimated, Easing, Image, Keyboard, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, View, useWindowDimensions } from 'react-native';
 import type { LayoutChangeEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { Easing as ReEasing, FadeInDown, FadeOutDown, LinearTransition, useAnimatedStyle, useDerivedValue, useSharedValue, withDelay, withSequence, withSpring, withTiming } from 'react-native-reanimated';
@@ -170,6 +170,10 @@ import {
   onCloth,
   labelAt,
   labelAlignOf,
+  TEXT_BOX_MIN,
+  TEXT_LINE,
+  TEXT_SIZE,
+  textSize,
   zoneCellAt,
   settleStacks,
   fitSpots,
@@ -333,6 +337,14 @@ const HAND_H = 160;
 const TOP_BAR_H = 56;
 /** The eye that brings the buttons back, once they're hidden: its size. */
 const SHOW_BUTTONS = 36;
+/**
+ * Typing text on the table: the room left past its words without a box (so the next letters don't wrap first); and
+ * its letters' size on screen, as the camera brings it in (if smaller or bigger than these, it's zoomed to the middle one).
+ */
+const TYPING_SLACK = 30;
+const TYPING_MIN_PX = 14;
+const TYPING_PX = 22;
+const TYPING_MAX_PX = 44;
 /** With the buttons hidden, how long undo and redo stay once things stop changing, and how fast they come and go. */
 const UNDO_PEEK_MS = 2500;
 const UNDO_PEEK_IN_MS = 150;
@@ -1525,7 +1537,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       return;
     }
     if (piece.kind === 'text') {
-      askText('Text', piece.label ?? '', (label) => commit(setPiece(table, id, { label })));
+      // Its words typed right there, on the table.
+      startTyping(id);
       return;
     }
     if (piece.kind === 'bag') {
@@ -4566,6 +4579,131 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     camX.set(withTiming(to.tx, t));
     camY.set(withTiming(to.ty, t));
   };
+
+  // ---- Typing text right on the table ----
+  /**
+   * Text being typed, where it lies: its words so far, its box's width (none: no box, nothing wraps), whether it's
+   * just been added (left empty, it goes), and the camera as it was (it's moved to show the text over the keyboard,
+   * and goes back after).
+   */
+  const [typing, setTyping] = useState<{ id: string; draft: string; w?: number; fresh: boolean; from: Camera } | null>(null);
+  /** The typing as it is now, for what reads it outside a render (the box's grip, the keyboard going away). */
+  const [typingNow] = useState(() => ({ t: null as typeof typing }));
+  typingNow.t = typing;
+  /** Where it's typed, for the camera to carry the typing along with the table: its middle, turn, scale and room. */
+  const typingAt = useSharedValue({ x: 0, y: 0, angle: 0, k: 1, w: 0, h: 0 });
+  /** The typing's height as the keyboard lays it out (its lines can wrap differently from how they're worked out). */
+  const [typedH, setTypedH] = useState(0);
+  const typingStyle = useAnimatedStyle(() => {
+    const t = typingAt.value;
+    const a = camA.value;
+    const b = camB.value;
+    return {
+      width: t.w,
+      height: t.h,
+      transform: [
+        { translateX: a * t.x - b * t.y + camX.value },
+        { translateY: b * t.x + a * t.y + camY.value },
+        { rotate: `${Math.atan2(b, a) + (t.angle * Math.PI) / 180}rad` },
+        { scale: Math.hypot(a, b) * t.k },
+        { translateX: -t.w / 2 },
+        { translateY: -t.h / 2 },
+      ],
+    };
+  });
+  /** Starts typing a text piece's words on the table (`fresh`: just added, its words to be typed from nothing). */
+  const startTyping = (id: string, fresh = false) => {
+    const piece = latest.get().table?.pieces?.find((p) => p.id === id);
+    if (!piece && !fresh) return;
+    setMenu(null);
+    setTypedH(0);
+    setTyping({ id, draft: fresh ? '' : (piece?.label ?? ''), w: piece?.w, fresh, from: readCamera() });
+  };
+  /** Done typing: the words kept (none: the text goes), and the camera back where it was. */
+  const finishTyping = () => {
+    // (Once: a tap off it puts the keyboard away, which finishes it too.)
+    const t = typingNow.t;
+    if (!t) return;
+    typingNow.t = null;
+    setTyping(null);
+    Keyboard.dismiss();
+    glideCamera(t.from);
+    const now = latest.get().table;
+    if (!now?.pieces?.some((p) => p.id === t.id)) return;
+    const words = t.draft.replace(/\s+$/, '').slice(0, 500);
+    if (!words.trim()) {
+      commit(removePiece(now, t.id));
+      return;
+    }
+    const was = now.pieces.find((p) => p.id === t.id)!;
+    if (words !== was.label || t.w !== was.w) commit(setPiece(now, t.id, { label: words, w: t.w }));
+  };
+  const typingPiece = typing ? table?.pieces?.find((p) => p.id === typing.id) : undefined;
+  // Its room as it's typed: as it will be on the table (with a little more for the next letters, without a box, so
+  // the keyboard's own layout doesn't wrap them first).
+  const typingRoom = typing ? textSize(typing.draft || ' ', typing.w) : null;
+  const typingW = typing && typingRoom ? (typing.w ? typingRoom.w : typingRoom.w + TYPING_SLACK) : 0;
+  const typingH = typingRoom ? Math.max(typingRoom.h, typedH) : 0;
+  useEffect(() => {
+    if (!typingPiece) return;
+    typingAt.set({ x: typingPiece.x, y: typingPiece.y, angle: typingPiece.angle ?? 0, k: typingPiece.scale ?? 1, w: typingW, h: typingH });
+  }, [typingPiece, typingW, typingH, typingAt]);
+  // As the keyboard comes up: the camera glides to show the text clear of it, between it and the top of the screen,
+  // at a size that's easy to read (and type) if it's very small or very big on screen. Down again: done typing.
+  const typingId = typing?.id;
+  useEffect(() => {
+    if (!typingId) return;
+    const show = Keyboard.addListener('keyboardWillShow', (e) => {
+      const p = latest.get().table?.pieces?.find((q) => q.id === typingId);
+      if (!p) return;
+      const cam = readCamera();
+      const zoom = cameraZoom(cam);
+      const onScreen = TEXT_SIZE * (p.scale ?? 1) * zoom;
+      const z = onScreen < TYPING_MIN_PX || onScreen > TYPING_MAX_PX ? TYPING_PX / (TEXT_SIZE * (p.scale ?? 1)) : zoom;
+      const a = (cam.a * z) / zoom;
+      const b = (cam.b * z) / zoom;
+      const to = { x: area.w / 2, y: (insets.top + 8 + (area.h - e.endCoordinates.height)) / 2 };
+      // Only if it's not already in the clear, at an easy size.
+      const at = toScreen(cam, p.x, p.y);
+      const clear = z === zoom && at.y > insets.top + 40 && at.y < area.h - e.endCoordinates.height - 40 && at.x > 40 && at.x < area.w - 40;
+      if (clear) return;
+      glideCamera({ a, b, tx: to.x - (a * p.x - b * p.y), ty: to.y - (b * p.x + a * p.y) });
+    });
+    const hide = Keyboard.addListener('keyboardWillHide', () => latestFinishTyping.get()());
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typingId]);
+  const [latestFinishTyping] = useState(() => {
+    let f = () => {};
+    return { set: (next: () => void) => (f = next), get: () => f };
+  });
+  latestFinishTyping.set(finishTyping);
+  /** The box's grip being dragged: its width when the drag started (or the words' width, with no box yet). */
+  const [gripFrom] = useState(() => ({ w: 0 }));
+  const [typingGrip] = useState(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onPanResponderGrant: () => {
+      const t = typingNow.t;
+      gripFrom.w = t ? (t.w ?? textSize(t.draft || ' ').w) : 0;
+      haptics.lift();
+    },
+    onPanResponderMove: (_, g) => {
+      const t = typingNow.t;
+      const p = t && latest.get().table?.pieces?.find((q) => q.id === t.id);
+      if (!t || !p) return;
+      // The drag across the text, in its own units (turned and sized as it's seen); its edge follows the finger,
+      // the box growing on both sides (its middle stays put).
+      const cam = readCamera();
+      const turn = Math.atan2(cam.b, cam.a) + ((p.angle ?? 0) * Math.PI) / 180;
+      const along = (g.dx * Math.cos(turn) + g.dy * Math.sin(turn)) / (cameraZoom(cam) * (p.scale ?? 1));
+      const w = Math.max(TEXT_BOX_MIN, Math.round(gripFrom.w + 2 * along));
+      setTyping((was) => (was ? { ...was, w } : was));
+    },
+    onPanResponderRelease: () => haptics.drop(),
+  }));
   /** Where the last double tap zoomed in to, till it zooms out (see doubleTapZoom). */
   const [zoomedTo] = useState(() => {
     const box = { camera: null as Camera | null };
@@ -5243,8 +5381,33 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           return focus('Coin', [tile('Flip', 'arrow.triangle.2.circlepath', 'sync', () => rollDice([id])), scaleTile, ...(faceCount(piece) ? [faceTile] : [])], [takeOffRow]);
         case 'spinner':
           return focus('Spinner', [tile('Spin', 'arrow.clockwise.circle', 'autorenew', () => rollDice([id])), colorTile, scaleTile], [lockRow, takeOffRow]);
-        case 'text':
-          return focus(piece.label || 'Text', [tile('Words', 'character.cursor.ibeam', 'edit', named('Text', piece.label ?? '')), colorTile, scaleTile], [lockRow, takeOffRow]);
+        case 'text': {
+          const align = labelAlignOf(piece);
+          return focus(
+            piece.label?.split('\n')[0] || 'Text',
+            // Its words, typed right on the table.
+            [tile('Words', 'character.cursor.ibeam', 'edit', () => setTimeout(() => startTyping(id), 350)), colorTile, scaleTile],
+            [
+              {
+                kind: 'pair',
+                label: 'Align',
+                options: (['left', 'center', 'right'] as const).map((a) => ({
+                  label: `${a === 'left' ? 'Left' : a === 'center' ? 'Center' : 'Right'}${align === a ? ' ✓' : ''}`,
+                  onPress: () => commit(setPiece(table, id, { labelAlign: a === 'center' ? undefined : a })),
+                })),
+              },
+              // A box: its words wrap inside it (its width set by its grip, as they're typed). Without one, nothing wraps.
+              {
+                kind: 'toggle',
+                label: 'Box',
+                value: !!piece.w,
+                onChange: (on) => commit(setPiece(table, id, { w: on ? Math.max(TEXT_BOX_MIN, pieceSizeOf({ ...piece, scale: 1 }).w) : undefined })),
+              },
+              lockRow,
+              takeOffRow,
+            ],
+          );
+        }
         case 'marker':
           return focus(piece.label || 'Marker', [tile('Words', 'character.cursor.ibeam', 'edit', named('Marker', piece.label ?? '')), colorTile, scaleTile], [takeOffRow]);
         case 'meeple':
@@ -5761,7 +5924,15 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           { label: 'Pieces', icon: icon('figure.stand', 'person'), onPress: next({ kind: 'addShape' }) },
           { label: '1st player', icon: icon('star.circle', 'stars'), onPress: () => addPieceToTable('marker') },
           { label: 'Bag', icon: icon('bag', 'shopping_bag'), onPress: () => addPieceToTable('bag') },
-          { label: 'Text', icon: icon('textformat', 'title'), onPress: () => addPieceToTable('text') },
+          {
+            label: 'Text',
+            icon: icon('textformat', 'title'),
+            // Put down, and its words typed straight away, right there (left empty, it goes again).
+            onPress: () => {
+              const id = addPieceToTable('text');
+              if (id) setTimeout(() => startTyping(id, true), 350);
+            },
+          },
           { label: 'Zone', icon: icon('rectangle.dashed', 'crop_free'), onPress: () => addPieceToTable('zone') },
           ...(pro ? [customArt] : []),
         ] as SheetTile[],
@@ -6249,7 +6420,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       redo: () => latestRedo.get()(),
       canRedo: future.length > 0,
       openMenu: () => setMenu({ kind: 'table' }),
-      hidden: !!searching || bare,
+      hidden: !!searching || bare || !!typing,
       // On an iPhone turned on its side, the tools open from beside the table's name.
       // Its button over the middle of where the panel comes to rest.
       online: online && { code: online.code, players: playersInOrder(online, table).map((s) => ({ name: playerName(table, s), color: seatColor(s), away: !!online.here && s !== online.seat && !online.here.includes(s), turn: whoseTurn(online, table) === s })), live: online.status === 'online', replay: online.status === 'connecting' ? undefined : () => void replayOnline(id) },
@@ -6257,7 +6428,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     });
     // (Not whenever anything about it online changes.)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, online?.code, online?.status, online?.seats, online?.here, history.length, future.length, carrying, replay, onControls, table, latestUndo, latestRedo, searching, setMenu, sideways, toolsOpen, latestToggleTools, insets.left, bare]);
+  }, [id, online?.code, online?.status, online?.seats, online?.here, history.length, future.length, carrying, replay, onControls, table, latestUndo, latestRedo, searching, setMenu, sideways, toolsOpen, latestToggleTools, insets.left, bare, typing]);
   // The buttons hidden: undo and redo come up faintly beside the eye while things are moved or changed, and fade
   // away a moment after they stop.
   // The eye's room from the right edge and the top: snug in the corner. On a sideways iPhone, whatever its safe area
@@ -6426,8 +6597,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       <TablePieceView
         key={p.id}
         piece={shown}
-        // (Dragged by another player: out of sight here, but still the same view.)
-        at={away.has(`p:${p.id}`) ? FAR_AWAY : (movedTo(p) ?? slid)}
+        // (Dragged by another player, or its words being typed over it: out of sight here, but still the same view.)
+        at={away.has(`p:${p.id}`) || typing?.id === p.id ? FAR_AWAY : (movedTo(p) ?? slid)}
         trail={pieceDrag?.handful?.includes(p.id) ? pieceDrag.handful.indexOf(p.id) : undefined}
         turn={turn}
         rollKey={(mine?.key ?? 0) + (other?.key ?? 0)}
@@ -7312,6 +7483,39 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             <SymbolView name={{ ios: 'eye', android: 'visibility', web: 'visibility' }} size={18} tintColor="rgba(255,255,255,0.75)" />
           </Pressable>
         </Animated.View>
+      ) : null}
+      {/*
+        Text being typed, right where it lies on the table (carried along as the camera brings it clear of the
+        keyboard), drawn as it will be: a tap anywhere else is done. Its grip, at its right edge, sets the width of a
+        box for its words to wrap in.
+      */}
+      {typing && typingPiece ? (
+        <>
+          <Pressable style={StyleSheet.absoluteFill} onPress={finishTyping} accessibilityRole="button" accessibilityLabel="Done typing" />
+          <Animated.View style={[styles.typing, { borderColor: typing.w ? colors.accent : 'rgba(255,255,255,0.35)' }, typingStyle]}>
+            <TextInput
+              value={typing.draft}
+              onChangeText={(draft) => setTyping((was) => (was ? { ...was, draft } : was))}
+              onContentSizeChange={(e) => setTypedH(Math.ceil(e.nativeEvent.contentSize.height))}
+              multiline
+              autoFocus
+              scrollEnabled={false}
+              allowFontScaling={false}
+              maxLength={500}
+              placeholder="Text"
+              placeholderTextColor="rgba(255,255,255,0.4)"
+              keyboardAppearance="dark"
+              accessibilityLabel="Text"
+              style={[
+                styles.typingInput,
+                { color: typingPiece.color ?? defaultPieceColor(typingPiece), textAlign: labelAlignOf(typingPiece), width: typingW },
+              ]}
+            />
+            <View {...typingGrip.panHandlers} hitSlop={12} style={styles.typingGrip} accessibilityLabel="Box width">
+              <View style={styles.typingGripBar} />
+            </View>
+          </Animated.View>
+        </>
       ) : null}
       {/* Beside it, undo and redo, for a moment after things move or change (as the top bar's, but faint). */}
       {bare && undoPeek && !searchMounted ? (
@@ -8292,6 +8496,34 @@ const styles = StyleSheet.create({
   /** Undo and redo beside the eye: a row, right to left from it. */
   undoPeek: { position: 'absolute', flexDirection: 'row', gap: 10 },
   undoPeekButton: { position: 'relative' },
+  /** Text being typed on the table: laid out in table units, carried there by the camera (see typingStyle). */
+  typing: { position: 'absolute', left: 0, top: 0, transformOrigin: [0, 0, 0], borderWidth: 2, borderStyle: 'dashed', borderRadius: 8 },
+  typingInput: {
+    position: 'absolute',
+    left: -2,
+    top: -2,
+    padding: 0,
+    paddingHorizontal: 6,
+    paddingTop: (32 - TEXT_LINE) / 2,
+    paddingBottom: (32 - TEXT_LINE) / 2,
+    fontSize: TEXT_SIZE,
+    lineHeight: TEXT_LINE,
+    fontWeight: '700',
+  },
+  /** The box's grip: a short bar on a round tab at the middle of its right edge. */
+  typingGrip: {
+    position: 'absolute',
+    right: -18,
+    top: '50%',
+    marginTop: -14,
+    width: 22,
+    height: 28,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.accent,
+  },
+  typingGripBar: { width: 3, height: 14, borderRadius: 1.5, backgroundColor: colors.accentText },
   /** Where the eye is (it fades in and out within it). */
   eyeSpot: { position: 'absolute', width: SHOW_BUTTONS, height: SHOW_BUTTONS },
   /** The selection's buttons while the tools lie over them: dimmed, and doing nothing till they're put away. */
