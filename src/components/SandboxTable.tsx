@@ -5832,7 +5832,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       return {
         title: menu.marker ? 'Marker color' : 'Color',
         tiles: [],
-        // Swatches to tap; and back to its own color (a die's color for its kind, a counter's dark glass).
+        // Swatches to tap.
         banner: (
           <View style={styles.swatches}>
             {Object.entries(PIECE_COLORS).map(([name, hex]) => (
@@ -5847,9 +5847,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             ))}
           </View>
         ),
-        actions: targets.some((p) => (menu.marker ? p.markerColor : p.color))
-          ? [{ label: menu.marker ? 'Back to gold' : targets.length === 1 ? 'Its own color' : 'Their own colors', onPress: () => pick(undefined) }]
-          : [],
+        actions: [],
       };
     }
     if (menu.kind === 'scale') {
