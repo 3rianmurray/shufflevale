@@ -146,6 +146,10 @@ export interface TablePiece {
   regular?: boolean;
   italic?: boolean;
   underline?: boolean;
+  /** Text's background: its color (none: the cloth shows through), how see-through it is (0.1 to 1), and the room round its words (table units). */
+  fill?: string;
+  fillOpacity?: number;
+  pad?: number;
   /** A zone's or card spot's name isn't shown (it keeps it, for when it's shown again). */
   hideLabel?: boolean;
   /** How see-through a zone or card spot is drawn (0.1 to 1; none for 1). */
@@ -535,14 +539,27 @@ export function cardSizeOf(c: SandboxCard, size: CardSize): { w: number; h: numb
   return k === 1 ? base : { w: base.w * k, h: base.h * k };
 }
 
+/** The most room round text's words (its padding), in table units. */
+export const TEXT_PAD_MAX = 40;
+
+/** Text's room round its words, kept to what's allowed. */
+export const textPad = (p: Pick<TablePiece, 'pad'>) => Math.min(TEXT_PAD_MAX, Math.max(0, p.pad ?? 0));
+
+/**
+ * Text's own size (before its scale): its words' (in a box, as tall as they were laid out as they were typed, if
+ * they were: see TablePiece.h), with its padding all round.
+ */
+function textRoom(p: TablePiece): { w: number; h: number } {
+  const words = p.w && p.h ? { w: Math.max(TEXT_BOX_MIN, p.w), h: p.h } : textSize(p.label ?? '', p.w);
+  const pad = textPad(p);
+  return { w: words.w + 2 * pad, h: words.h + 2 * pad };
+}
+
 /** A piece's size on the table, at its scale. */
 export function pieceSizeOf(p: TablePiece): { w: number; h: number } {
   const base =
     p.kind === 'text'
-      ? // (In a box, as tall as its words were laid out as they were typed, if they were: see TablePiece.h.)
-        p.w && p.h
-        ? { w: Math.max(TEXT_BOX_MIN, p.w), h: p.h }
-        : textSize(p.label ?? '', p.w)
+      ? textRoom(p)
       : onCloth(p)
         ? { w: p.w ?? PIECE_SIZE[p.kind].w, h: p.h ?? PIECE_SIZE[p.kind].h }
         : p.kind === 'track'

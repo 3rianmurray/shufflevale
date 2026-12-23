@@ -15,7 +15,22 @@ const fromSpot = (s: number, min: number, max: number) => Math.round(min + Math.
  * A whole number to choose, as a slider from `min` to `max` with the number shown big above it: nothing to type
  * (a die's face, say). What it's for changes as it moves; a tick for each number it passes.
  */
-export function NumberSlider({ min, max, value, onChange }: { min: number; max: number; value: number; onChange: (n: number) => void }) {
+export function NumberSlider({
+  min,
+  max,
+  value,
+  onChange,
+  label,
+  unit = '',
+}: {
+  min: number;
+  max: number;
+  value: number;
+  onChange: (n: number) => void;
+  /** Small, with this name and its number in a line over it (and no ticks), for a few in one menu. */
+  label?: string;
+  unit?: string;
+}) {
   const [track, setTrack] = useState({ left: 0, width: 1 });
   // Kept outside React state: the slider's drag is made once, and reads where the track is (and the track itself,
   // to measure it again) and what's showing.
@@ -53,10 +68,17 @@ export function NumberSlider({ min, max, value, onChange }: { min: number; max: 
     });
   });
   const spot = toSpot(value, min, max);
-  const marks = Array.from({ length: max - min + 1 }, (_, i) => min + i);
+  const marks = label ? [] : Array.from({ length: max - min + 1 }, (_, i) => min + i);
   return (
-    <View style={styles.box}>
-      <Text style={styles.number}>{value}</Text>
+    <View style={[styles.box, label ? styles.compact : null]}>
+      {label ? (
+        <View style={styles.ends}>
+          <Text style={styles.label}>{label}</Text>
+          <Text style={styles.label}>{`${value}${unit}`}</Text>
+        </View>
+      ) : (
+        <Text style={styles.number}>{value}</Text>
+      )}
       <View
         ref={(v) => {
           live.set({ view: v });
@@ -67,7 +89,7 @@ export function NumberSlider({ min, max, value, onChange }: { min: number; max: 
         {...drag.panHandlers}
         accessible
         accessibilityRole="adjustable"
-        accessibilityLabel="Number"
+        accessibilityLabel={label ?? 'Number'}
         accessibilityValue={{ min, max, now: value }}
         accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
         onAccessibilityAction={(e) => onChange(Math.min(max, Math.max(min, value + (e.nativeEvent.actionName === 'increment' ? 1 : -1))))}>
@@ -78,10 +100,12 @@ export function NumberSlider({ min, max, value, onChange }: { min: number; max: 
         ))}
         <View style={[styles.thumb, { left: `${spot * 100}%` }]} />
       </View>
-      <View style={styles.ends}>
-        <Text style={styles.end}>{min}</Text>
-        <Text style={styles.end}>{max}</Text>
-      </View>
+      {label ? null : (
+        <View style={styles.ends}>
+          <Text style={styles.end}>{min}</Text>
+          <Text style={styles.end}>{max}</Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -103,5 +127,7 @@ const styles = StyleSheet.create({
     boxShadow: '0px 2px 6px rgba(0, 0, 0, 0.4)',
   },
   ends: { flexDirection: 'row', justifyContent: 'space-between' },
+  compact: { paddingVertical: 2, gap: 0 },
+  label: { color: colors.text, fontSize: 15, fontWeight: '500' },
   end: { color: colors.textMuted, fontSize: 13 },
 });
