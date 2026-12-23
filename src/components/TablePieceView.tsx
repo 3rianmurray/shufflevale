@@ -40,6 +40,7 @@ import {
   TEXT_LINE,
   TEXT_SIZE,
   textLines,
+  textPad,
   timerText,
 } from '../lib/sandbox';
 import { imageUri, isSeeThrough } from '../lib/storage';
@@ -1432,8 +1433,11 @@ function TextLabel({ piece, color, selected, k }: { piece: TablePiece; color: st
   // (each free to run past the side away from its alignment, whose width is only worked out, rather than be cut short).
   const spill = -60 * k;
   const past = align === 'left' ? { marginRight: spill } : align === 'right' ? { marginLeft: spill } : { marginHorizontal: spill };
+  const pad = textPad(piece);
   return (
-    <View style={[styles.textBox, { borderRadius: 8 * k, paddingHorizontal: 6 * k }]}>
+    <View style={[styles.textBox, { borderRadius: 8 * k, paddingHorizontal: (6 + pad) * k, paddingVertical: pad * k }]}>
+      {/* Its background, if it has one, as see-through as it's set. */}
+      {piece.fill ? <View style={[StyleSheet.absoluteFill, { borderRadius: 8 * k, backgroundColor: piece.fill, opacity: piece.fillOpacity ?? 1 }]} /> : null}
       {selected ? <SelectionRing radius={8 * k} dashed /> : null}
       {piece.w ? (
         // In a box: its words wrapped by the phone, inside it, just as they were as they were typed.
