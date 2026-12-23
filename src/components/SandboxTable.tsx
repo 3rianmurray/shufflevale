@@ -767,10 +767,13 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   // The camera as last set from here. (A shared value set from here only changes on the UI thread a moment later,
   // and read back before then it's still the old one: a drag restarted from that jumped the view back.) Cleared as
   // the camera glides somewhere, when it's read back from the shared values (as they go) instead.
-  const [camSet] = useState(() => ({ cam: null as Camera | null }));
-  const readCamera = (): Camera => camSet.cam ?? { a: camA.get(), b: camB.get(), tx: camX.get(), ty: camY.get() };
+  const [camSet] = useState(() => {
+    const box = { cam: null as Camera | null };
+    return { set: (cam: Camera | null) => Object.assign(box, { cam }), get: () => box.cam };
+  });
+  const readCamera = (): Camera => camSet.get() ?? { a: camA.get(), b: camB.get(), tx: camX.get(), ty: camY.get() };
   const writeCamera = (c: Camera) => {
-    camSet.cam = c;
+    camSet.set(c);
     camA.set(c.a);
     camB.set(c.b);
     camX.set(c.tx);
@@ -3948,7 +3951,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const cam = readCamera();
     const to = { x: area.w / 2, y: (insets.top + TOP_BAR_H + handTop) / 2 };
     const glide = { duration: ARRIVE_MS, easing: ReEasing.inOut(ReEasing.cubic) };
-    camSet.cam = null;
+    camSet.set(null);
     camX.set(withTiming(to.x - (cam.a * at.x - cam.b * at.y), glide));
     camY.set(withTiming(to.y - (cam.b * at.x + cam.a * at.y), glide));
     setTimeout(() => latest.get().saveCamera(), ARRIVE_MS + 50);
@@ -4252,7 +4255,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const spotKey = spot?.key ?? null;
   const glideCamera = (to: Camera) => {
     const t = { duration: SPOT_MS, easing: ReEasing.out(ReEasing.cubic) };
-    camSet.cam = null;
+    camSet.set(null);
     camA.set(withTiming(to.a, t));
     camB.set(withTiming(to.b, t));
     camX.set(withTiming(to.tx, t));
@@ -4267,8 +4270,15 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
    */
   const [typing, setTyping] = useState<{ id: string; draft: string; w?: number; fresh: boolean; from: Camera } | null>(null);
   /** The typing as it is now, for what reads it outside a render (the box's grip, the keyboard going away). */
-  const [typingNow] = useState(() => ({ t: null as typeof typing }));
-  typingNow.t = typing;
+  const [typingNow] = useState(() => {
+    const box = { t: null as typeof typing };
+    return { set: (t: typeof typing) => Object.assign(box, { t }), get: () => box.t };
+  });
+  typingNow.set(typing);
+  const [latestFinishTyping] = useState(() => {
+    let f = () => {};
+    return { set: (next: () => void) => (f = next), get: () => f };
+  });
   /** Where it's typed, for the camera to carry the typing along with the table: its middle, turn, scale and room. */
   const typingAt = useSharedValue({ x: 0, y: 0, angle: 0, k: 1, w: 0, h: 0 });
   /** The typing's height as the keyboard lays it out (its lines can wrap differently from how they're worked out). */
@@ -4301,9 +4311,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   /** Done typing: the words kept (none: the text goes), and the camera back where it was. */
   const finishTyping = () => {
     // (Once: a tap off it puts the keyboard away, which finishes it too.)
-    const t = typingNow.t;
+    const t = typingNow.get();
     if (!t) return;
-    typingNow.t = null;
+    typingNow.set(null);
     setTyping(null);
     Keyboard.dismiss();
     glideCamera(t.from);
@@ -4360,22 +4370,18 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [typingId]);
-  const [latestFinishTyping] = useState(() => {
-    let f = () => {};
-    return { set: (next: () => void) => (f = next), get: () => f };
-  });
   latestFinishTyping.set(finishTyping);
   /** The box's grip being dragged: its width when the drag started (or the words' width, with no box yet). */
   const [gripFrom] = useState(() => ({ w: 0 }));
   const [typingGrip] = useState(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onPanResponderGrant: () => {
-      const t = typingNow.t;
+      const t = typingNow.get();
       gripFrom.w = t ? (t.w ?? textSize(t.draft || ' ').w) : 0;
       haptics.lift();
     },
     onPanResponderMove: (_, g) => {
-      const t = typingNow.t;
+      const t = typingNow.get();
       const p = t && latest.get().table?.pieces?.find((q) => q.id === t.id);
       if (!t || !p) return;
       // The drag across the text, in its own units (turned and sized as it's seen); its edge follows the finger,
@@ -5916,28 +5922,32 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const eyeRight = insets.right > 0 ? 26 : 12;
   const eyeTop = insets.top + (insets.right > 0 ? 14 : 8);
   const undoKey = `${history.length}/${future.length}`;
-  const [undoSeen] = useState(() => ({ key: undoKey }));
+  const [undoSeen] = useState(() => {
+    const box = { key: undoKey };
+    return { set: (key: string) => Object.assign(box, { key }), get: () => box.key };
+  });
   const [undoPeek, setUndoPeek] = useState(false);
   const undoFade = useSharedValue(0);
   const undoFadeStyle = useAnimatedStyle(() => ({ opacity: undoFade.value }));
   // The eye: half as strong as it's drawn while just the table shows, and all of it while undo and redo are up.
   const eyeFadeStyle = useAnimatedStyle(() => ({ opacity: 0.5 + 0.5 * undoFade.value }));
   useEffect(() => {
-    const changed = undoKey !== undoSeen.key;
-    undoSeen.key = undoKey;
+    const changed = undoKey !== undoSeen.get();
+    undoSeen.set(undoKey);
     if (!bare) {
-      setUndoPeek(false);
       undoFade.set(0);
       return;
     }
     if (!carrying && !changed) return;
-    setUndoPeek(true);
+    // (Shown just after this render, not in it.)
+    const show = setTimeout(() => setUndoPeek(true), 0);
     undoFade.set(withTiming(1, { duration: UNDO_PEEK_IN_MS }));
     // Held up while anything's carried; once it's put down, it waits, then fades.
-    if (carrying) return;
+    if (carrying) return () => clearTimeout(show);
     const fade = setTimeout(() => undoFade.set(withTiming(0, { duration: UNDO_PEEK_OUT_MS })), UNDO_PEEK_MS);
     const gone = setTimeout(() => setUndoPeek(false), UNDO_PEEK_MS + UNDO_PEEK_OUT_MS);
     return () => {
+      clearTimeout(show);
       clearTimeout(fade);
       clearTimeout(gone);
     };
@@ -6801,6 +6811,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           <Pressable
             onPress={() => {
               setBare(false);
+              setUndoPeek(false);
               haptics.tick();
             }}
             hitSlop={10}
