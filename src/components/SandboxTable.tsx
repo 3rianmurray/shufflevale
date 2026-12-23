@@ -6270,6 +6270,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const [undoPeek, setUndoPeek] = useState(false);
   const undoFade = useSharedValue(0);
   const undoFadeStyle = useAnimatedStyle(() => ({ opacity: undoFade.value }));
+  // The eye: half as strong as it's drawn while just the table shows, and all of it while undo and redo are up.
+  const eyeFadeStyle = useAnimatedStyle(() => ({ opacity: 0.5 + 0.5 * undoFade.value }));
   useEffect(() => {
     const changed = undoKey !== undoSeen.key;
     undoSeen.key = undoKey;
@@ -7297,17 +7299,19 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       ) : null}
       {/* The buttons hidden: a faint eye in the top right, level with where the top bar's buttons are, to bring them back. */}
       {bare && !searchMounted ? (
-        <Pressable
-          onPress={() => {
-            setBare(false);
-            haptics.tick();
-          }}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Show buttons"
-          style={({ pressed }) => [styles.showButtons, { top: eyeTop, right: eyeRight }, pressed && { opacity: 0.5 }]}>
-          <SymbolView name={{ ios: 'eye', android: 'visibility', web: 'visibility' }} size={18} tintColor="rgba(255,255,255,0.75)" />
-        </Pressable>
+        <Animated.View style={[styles.eyeSpot, { top: eyeTop, right: eyeRight }, eyeFadeStyle]} pointerEvents="box-none">
+          <Pressable
+            onPress={() => {
+              setBare(false);
+              haptics.tick();
+            }}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Show buttons"
+            style={({ pressed }) => [styles.showButtons, styles.undoPeekButton, pressed && { opacity: 0.5 }]}>
+            <SymbolView name={{ ios: 'eye', android: 'visibility', web: 'visibility' }} size={18} tintColor="rgba(255,255,255,0.75)" />
+          </Pressable>
+        </Animated.View>
       ) : null}
       {/* Beside it, undo and redo, for a moment after things move or change (as the top bar's, but faint). */}
       {bare && undoPeek && !searchMounted ? (
@@ -8288,6 +8292,8 @@ const styles = StyleSheet.create({
   /** Undo and redo beside the eye: a row, right to left from it. */
   undoPeek: { position: 'absolute', flexDirection: 'row', gap: 10 },
   undoPeekButton: { position: 'relative' },
+  /** Where the eye is (it fades in and out within it). */
+  eyeSpot: { position: 'absolute', width: SHOW_BUTTONS, height: SHOW_BUTTONS },
   /** The selection's buttons while the tools lie over them: dimmed, and doing nothing till they're put away. */
   waiting: { opacity: 0.5 },
   moreButtonLook: { backgroundColor: 'rgba(8,18,26,0.85)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.3)' },
