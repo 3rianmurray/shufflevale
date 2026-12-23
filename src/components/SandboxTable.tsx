@@ -309,6 +309,12 @@ const EXTRA_TAP_MS = 350;
 const HAND_H = 160;
 /** How far down the screen the top bar's buttons reach, below the safe area (see TableTopBar). */
 const TOP_BAR_H = 56;
+/** The eye that brings the buttons back, once they're hidden: its size. */
+const SHOW_BUTTONS = 36;
+/** With the buttons hidden, how long undo and redo stay once things stop changing, and how fast they come and go. */
+const UNDO_PEEK_MS = 2500;
+const UNDO_PEEK_IN_MS = 150;
+const UNDO_PEEK_OUT_MS = 500;
 /** Room left round the cards when the view is fitted to them. */
 const FIT_MARGIN = 16;
 /** The hand's row, as table mode's: space above the groove, round the cards in it, between them, and at its ends. */
@@ -930,6 +936,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   // The tools drawer, on the left or right edge: pulled out to show the tools, tucked away again to hide them. Its
   // tab can be dragged up and down the edge, or across to the other one (the player's choice, kept for every table).
   const [toolsOpen, setToolsOpen] = useState(false);
+  /**
+   * The buttons hidden (from the tools), to see just the table: no top bar, tools or hand tray, only
+   * a faint eye in the top right that brings them back. On this phone only, until it's tapped or the table's left.
+   */
+  const [bare, setBare] = useState(false);
   /** How tall the tools are, together (measured): the panel is no taller than they need. */
   const [toolsContentH, setToolsContentH] = useState(0);
   /** Where the tools panel is scrolled to (only changes as it reaches an end or leaves it), for the hints that there's more. */
@@ -1002,7 +1013,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const trayH = handH + insets.bottom;
   // The hands hidden (from the tools): no tray at all, and the table down to the bottom of the screen (just
   // clear of the home bar, where the hand's tabs would stand). Nothing goes into a hand, then.
-  const trayGone = !!table?.hideHands;
+  const trayGone = !!table?.hideHands || bare;
   const trayOpenTop = trayGone ? area.h - insets.bottom + HAND_TAB_H : area.h - trayH;
   const handTop = trayGone ? trayOpenTop : folded ? area.h - FOLDED_SHOWS : trayOpenTop;
   /** The row as laid out: the hand without any cards being carried, and a gap where carried ones would go in. */
@@ -2626,12 +2637,13 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       // from the top instead (a sideways iPhone): the panel while it's down, and nowhere while it's put away.
       toolsLeft: sideways ? insets.left : right ? w - reach : 0,
       toolsRight: sideways ? insets.left + TOOLS_W_SIDEWAYS : right ? w : reach,
-      toolsTop: toolsOpen ? (sideways ? barBottom : toolsTop) : sideways ? -1 : tabY,
-      toolsBottom: toolsOpen ? (sideways ? barBottom + sideToolsH : toolsTop + toolsH) : sideways ? -1 : tabY + TOOLS_TAB_H,
+      // (Nowhere while the buttons are hidden.)
+      toolsTop: bare ? -1 : toolsOpen ? (sideways ? barBottom : toolsTop) : sideways ? -1 : tabY,
+      toolsBottom: bare ? -1 : toolsOpen ? (sideways ? barBottom + sideToolsH : toolsTop + toolsH) : sideways ? -1 : tabY + TOOLS_TAB_H,
       // The search, over everything while it's open (and not on its way out): its touches are its own.
       panel: !!searching && !searchLeaving,
     });
-  }, [handTop, folded, trayGone, trayLeft, trayW, sideways, barBottom, toolsOpen, toolsTop, toolsH, sideToolsH, insets.left, tabY, toolsSpot, area.w, screenW, tabBand, searching, searchLeaving]);
+  }, [handTop, folded, trayGone, trayLeft, trayW, sideways, barBottom, toolsOpen, toolsTop, toolsH, sideToolsH, insets.left, tabY, toolsSpot, area.w, screenW, tabBand, searching, searchLeaving, bare]);
   /** A touch that landed in the open tray, watched (but not yet claimed) to see if it lifts a card out. */
   const trayTouch = useSharedValue({ id: -1, x: 0, y: 0, t: 0, watching: false, panel: false });
   /** Cards taken out of the search: the next move, the finger nearest this point (on screen) carries them on the table. */
@@ -5627,12 +5639,46 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       redo: () => latestRedo.get()(),
       canRedo: future.length > 0,
       openMenu: () => setMenu({ kind: 'table' }),
-      hidden: !!searching,
+      hidden: !!searching || bare,
       // On an iPhone turned on its side, the tools open from beside the table's name.
       // Its button over the middle of where the panel comes to rest.
       tools: sideways ? { open: toolsOpen, toggle: () => latestToggleTools.get()(), centerX: insets.left + TOOLS_W_SIDEWAYS / 2 } : undefined,
     });
-  }, [history.length, future.length, carrying, onControls, table, latestUndo, latestRedo, searching, setMenu, sideways, toolsOpen, latestToggleTools, insets.left]);
+  }, [history.length, future.length, carrying, onControls, table, latestUndo, latestRedo, searching, setMenu, sideways, toolsOpen, latestToggleTools, insets.left, bare]);
+  // The buttons hidden: undo and redo come up faintly beside the eye while things are moved or changed, and fade
+  // away a moment after they stop.
+  // The eye's room from the right edge and the top: snug in the corner. On a sideways iPhone, whatever its safe area
+  // (that's for the notch, which doesn't reach up to the top corner), but in and down a little, clear of the
+  // screen's rounded corner.
+  const eyeRight = insets.right > 0 ? 26 : 12;
+  const eyeTop = insets.top + (insets.right > 0 ? 14 : 8);
+  const undoKey = `${history.length}/${future.length}`;
+  const [undoSeen] = useState(() => ({ key: undoKey }));
+  const [undoPeek, setUndoPeek] = useState(false);
+  const undoFade = useSharedValue(0);
+  const undoFadeStyle = useAnimatedStyle(() => ({ opacity: undoFade.value }));
+  // The eye: half as strong as it's drawn while just the table shows, and all of it while undo and redo are up.
+  const eyeFadeStyle = useAnimatedStyle(() => ({ opacity: 0.5 + 0.5 * undoFade.value }));
+  useEffect(() => {
+    const changed = undoKey !== undoSeen.key;
+    undoSeen.key = undoKey;
+    if (!bare) {
+      setUndoPeek(false);
+      undoFade.set(0);
+      return;
+    }
+    if (!carrying && !changed) return;
+    setUndoPeek(true);
+    undoFade.set(withTiming(1, { duration: UNDO_PEEK_IN_MS }));
+    // Held up while anything's carried; once it's put down, it waits, then fades.
+    if (carrying) return;
+    const fade = setTimeout(() => undoFade.set(withTiming(0, { duration: UNDO_PEEK_OUT_MS })), UNDO_PEEK_MS);
+    const gone = setTimeout(() => setUndoPeek(false), UNDO_PEEK_MS + UNDO_PEEK_OUT_MS);
+    return () => {
+      clearTimeout(fade);
+      clearTimeout(gone);
+    };
+  }, [bare, carrying, undoKey, undoSeen, undoFade]);
 
   if (!table) {
     return (
@@ -6040,9 +6086,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                 ? { left: insets.left, top: barBottom, height: sideToolsH, width: TOOLS_W_SIDEWAYS, zIndex: 10 }
                 : [toolsSpot.side === 'left' ? { left: 0 } : { right: 0 }, { top: toolsTop, height: toolsH, zIndex: 10 }],
               toolsStyle,
-              !!searching && styles.hidden,
+              (!!searching || bare) && styles.hidden,
             ]}
-            pointerEvents={searching ? 'none' : 'box-none'}>
+            pointerEvents={searching || bare ? 'none' : 'box-none'}>
             {/* More of the panel past the screen's edge, so its spring's bounce never shows a gap beside it. */}
             {toolsDragging || sideways ? null : (
               <View
@@ -6110,6 +6156,22 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                   trackColor={{ true: colors.accent, false: undefined }}
                   accessibilityLabel="Sounds"
                   accessibilityHint="Card, dice, timer and counter sounds. The phone's silent switch also mutes them."
+                />
+              </View>
+              {/* Just the table: every button hidden (on this phone), the eye in the top right bringing them back. */}
+              <View style={styles.toolRow}>
+                <SymbolView name={{ ios: 'eye.slash', android: 'visibility_off', web: 'visibility_off' }} size={18} tintColor={colors.text} />
+                <Text style={styles.toolText}>Hide buttons</Text>
+                <Switch
+                  value={bare}
+                  onValueChange={(on) => {
+                    if (on && toolsOpen) showTools(false);
+                    setBare(on);
+                    haptics.tick();
+                  }}
+                  trackColor={{ true: colors.accent, false: undefined }}
+                  accessibilityLabel="Hide buttons"
+                  accessibilityHint="Shows just the table. The eye in the top right brings the buttons back."
                 />
               </View>
               {/* The grid's size: its spacing, for snapping and its lines (shown for a moment as it's chosen). */}
@@ -6468,6 +6530,50 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           ) : null}
         </View>
       </GestureDetector>
+
+      {/* The buttons hidden: a faint eye in the top right, level with where the top bar's buttons are, to bring them back. */}
+      {bare && !searchMounted ? (
+        <Animated.View style={[styles.eyeSpot, { top: eyeTop, right: eyeRight }, eyeFadeStyle]} pointerEvents="box-none">
+          <Pressable
+            onPress={() => {
+              setBare(false);
+              haptics.tick();
+            }}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Show buttons"
+            style={({ pressed }) => [styles.showButtons, styles.undoPeekButton, pressed && { opacity: 0.5 }]}>
+            <SymbolView name={{ ios: 'eye', android: 'visibility', web: 'visibility' }} size={18} tintColor="rgba(255,255,255,0.75)" />
+          </Pressable>
+        </Animated.View>
+      ) : null}
+      {/* Beside it, undo and redo, for a moment after things move or change (as the top bar's, but faint). */}
+      {bare && undoPeek && !searchMounted ? (
+        <Animated.View style={[styles.undoPeek, { top: eyeTop, right: eyeRight + SHOW_BUTTONS + 10 }, undoFadeStyle]} pointerEvents="box-none">
+          {(
+            [
+              // (Not while anything's carried, as the top bar's.)
+              ['arrow.uturn.backward', 'undo', 'Undo', history.length > 0 && !carrying, () => latestUndo.get()()],
+              ['arrow.uturn.forward', 'redo', 'Redo', future.length > 0 && !carrying, () => latestRedo.get()()],
+            ] as const
+          ).map(([ios, android, label, can, act]) => (
+            <Pressable
+              key={label}
+              onPress={() => {
+                if (!can) return;
+                act();
+                haptics.tick();
+              }}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel={label}
+              accessibilityState={{ disabled: !can }}
+              style={({ pressed }) => [styles.showButtons, styles.undoPeekButton, !can && { opacity: 0.4 }, pressed && { opacity: 0.5 }]}>
+              <SymbolView name={{ ios, android, web: android }} size={17} tintColor="rgba(255,255,255,0.75)" />
+            </Pressable>
+          ))}
+        </Animated.View>
+      ) : null}
 
       {/* A card or stack's menu: the card brought up close, its options under it. */}
       <CardFocus
@@ -7299,6 +7405,21 @@ const styles = StyleSheet.create({
   },
   held: { position: 'absolute' },
   hidden: { opacity: 0 },
+  /** The eye that brings the buttons back: faint and see-through, so it hardly covers the table. */
+  showButtons: {
+    position: 'absolute',
+    width: SHOW_BUTTONS,
+    height: SHOW_BUTTONS,
+    borderRadius: SHOW_BUTTONS / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.28)',
+  },
+  /** Undo and redo beside the eye: a row, right to left from it. */
+  undoPeek: { position: 'absolute', flexDirection: 'row', gap: 10 },
+  undoPeekButton: { position: 'relative' },
+  /** Where the eye is (it fades in and out within it). */
+  eyeSpot: { position: 'absolute', width: SHOW_BUTTONS, height: SHOW_BUTTONS },
   /** The selection's buttons while the tools lie over them: dimmed, and doing nothing till they're put away. */
   waiting: { opacity: 0.5 },
   moreButtonLook: { backgroundColor: 'rgba(8,18,26,0.85)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.3)' },
