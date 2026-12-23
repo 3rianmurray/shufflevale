@@ -743,6 +743,13 @@ function pieceFrom(
   if (v.first === 0 || v.first === 1) p.first = v.first;
   const own = color(v.color);
   if (own) p.color = own;
+  // Text's background, and the room round its words (as TEXT_PAD_MAX in sandbox.ts).
+  if (kind === 'text') {
+    const fill = color(v.fill);
+    if (fill) p.fill = fill;
+    if (finite(v.fillOpacity) && v.fillOpacity < 1) p.fillOpacity = Math.max(0.1, v.fillOpacity);
+    if (finite(v.pad) && v.pad > 0) p.pad = Math.min(40, v.pad);
+  }
   const marker = color(v.markerColor);
   if (marker) p.markerColor = marker;
   Object.assign(p, scaleFrom(v.scale));

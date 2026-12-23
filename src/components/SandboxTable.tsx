@@ -172,7 +172,9 @@ import {
   labelAlignOf,
   TEXT_BOX_MIN,
   TEXT_LINE,
+  TEXT_PAD_MAX,
   TEXT_SIZE,
+  textPad,
   textSize,
   zoneCellAt,
   settleStacks,
@@ -436,6 +438,7 @@ type Menu =
   | { kind: 'tokenThickness'; id?: string }
   /** How see-through a zone or card spot is. */
   | { kind: 'zoneOpacity'; id: string }
+  | { kind: 'textBack'; id: string }
   /** How every standee on the table is seen (see standeeLook). */
   | { kind: 'standeeTilt' }
   /** For one counter or die, or (with no id) every one picked out. */
@@ -882,6 +885,16 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const previewZoneOpacity = (percent: number) => {
     if (!scaleBase || menu?.kind !== 'zoneOpacity') return;
     updateSandbox(setPiece(scaleBase, menu.id, { opacity: percent >= 100 ? undefined : percent / 100 }));
+  };
+  /** Text's background and padding, set as they're chosen (each change shown as it's made): one undo, as scaling is. */
+  const openTextBack = (id: string) => {
+    if (!table) return;
+    setScaleBase(table);
+    setTimeout(() => setMenu({ kind: 'textBack', id }), 300);
+  };
+  const previewTextBack = (change: Partial<TablePiece>) => {
+    if (!table || !scaleBase || menu?.kind !== 'textBack') return;
+    updateSandbox(setPiece(table, menu.id, change));
   };
   /**
    * A token's thickness (or every one picked out's) set as its slider moves, in quarters of the usual: one undo, as
@@ -4313,10 +4326,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const typingW = typing && typingRoom ? (typing.w ? typingRoom.w : typingRoom.w + TYPING_SLACK) : 0;
   // (In a box, as the phone lays its words out, once it has; it may wrap them differently from the estimate.)
   const typingH = typingRoom ? (typing?.w && typedH > 0 ? typedH : Math.max(typingRoom.h, typedH)) : 0;
+  /** The room round its words, all round (see textPad). */
+  const typingPad = typingPiece ? textPad(typingPiece) : 0;
   useEffect(() => {
     if (!typingPiece) return;
-    typingAt.set({ x: typingPiece.x, y: typingPiece.y, angle: typingPiece.angle ?? 0, k: typingPiece.scale ?? 1, w: typingW, h: typingH });
-  }, [typingPiece, typingW, typingH, typingAt]);
+    typingAt.set({ x: typingPiece.x, y: typingPiece.y, angle: typingPiece.angle ?? 0, k: typingPiece.scale ?? 1, w: typingW + 2 * typingPad, h: typingH + 2 * typingPad });
+  }, [typingPiece, typingW, typingH, typingPad, typingAt]);
   // As the keyboard comes up: the camera glides to show the text clear of it, between it and the top of the screen,
   // at a size that's easy to read (and type) if it's very small or very big on screen. Down again: done typing.
   const typingId = typing?.id;
@@ -5023,8 +5038,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                 kind: 'toggle',
                 label: 'Box',
                 value: !!piece.w,
-                onChange: (on) => commit(setPiece(table, id, { w: on ? Math.max(TEXT_BOX_MIN, pieceSizeOf({ ...piece, scale: 1 }).w) : undefined, h: undefined })),
+                onChange: (on) => commit(setPiece(table, id, { w: on ? Math.max(TEXT_BOX_MIN, textSize(piece.label ?? '').w) : undefined, h: undefined })),
               },
+              // Its background (color, how see-through) and the room round its words, together in a menu of their own.
+              { kind: 'action', label: 'Background', more: true, onPress: () => openTextBack(id) },
               lockRow,
               takeOffRow,
             ],
@@ -5471,6 +5488,57 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         title: 'Opacity',
         tiles: [],
         banner: <NumberSlider min={ZONE_OPACITY_MIN * 100} max={100} value={Math.round((zone.opacity ?? 1) * 100)} onChange={previewZoneOpacity} />,
+        actions: [],
+      };
+    }
+    if (menu.kind === 'textBack') {
+      const text = table.pieces?.find((p) => p.id === menu.id);
+      if (!text) return null;
+      return {
+        title: 'Background',
+        tiles: [],
+        banner: (
+          <View style={styles.textBack}>
+            {/* No background (the cloth shows through), or a color. */}
+            <View style={styles.swatches}>
+              <Pressable
+                onPress={() => {
+                  previewTextBack({ fill: undefined, fillOpacity: undefined });
+                  haptics.tick();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="No background"
+                accessibilityState={{ selected: !text.fill }}
+                style={[styles.swatch, styles.noSwatch, !text.fill && styles.swatchOn]}>
+                <SymbolView name={{ ios: 'circle.slash', android: 'block', web: 'block' }} size={22} tintColor={colors.textMuted} />
+              </Pressable>
+              {Object.entries(PIECE_COLORS).map(([name, hex]) => (
+                <Pressable
+                  key={name}
+                  onPress={() => {
+                    previewTextBack({ fill: hex });
+                    haptics.tick();
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={name}
+                  accessibilityState={{ selected: text.fill === hex }}
+                  style={[styles.swatch, { backgroundColor: hex }, text.fill === hex && styles.swatchOn]}
+                />
+              ))}
+            </View>
+            {text.fill ? (
+              <NumberSlider
+                label="Opacity"
+                unit="%"
+                min={10}
+                max={100}
+                value={Math.round((text.fillOpacity ?? 1) * 100)}
+                onChange={(n) => previewTextBack({ fillOpacity: n >= 100 ? undefined : n / 100 })}
+              />
+            ) : null}
+            <NumberSlider label="Padding" min={0} max={TEXT_PAD_MAX} value={textPad(text)} onChange={(n) => previewTextBack({ pad: n || undefined })} />
+          </View>
+        ),
         actions: [],
       };
     }
@@ -6752,6 +6820,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         <>
           <Pressable style={StyleSheet.absoluteFill} onPress={finishTyping} accessibilityRole="button" accessibilityLabel="Done typing" />
           <Animated.View style={[styles.typing, { borderColor: typing.w ? colors.accent : 'rgba(255,255,255,0.35)' }, typingStyle]}>
+            {typingPiece.fill ? (
+              <View style={[StyleSheet.absoluteFill, { borderRadius: 6, backgroundColor: typingPiece.fill, opacity: typingPiece.fillOpacity ?? 1 }]} />
+            ) : null}
             <TextInput
               value={typing.draft}
               onChangeText={(draft) => setTyping((was) => (was ? { ...was, draft } : was))}
@@ -6768,7 +6839,13 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               style={[
                 styles.typingInput,
                 textLettering(typingPiece),
-                { color: typingPiece.color ?? defaultPieceColor(typingPiece), textAlign: labelAlignOf(typingPiece), width: typingW },
+                {
+                  color: typingPiece.color ?? defaultPieceColor(typingPiece),
+                  textAlign: labelAlignOf(typingPiece),
+                  width: typingW,
+                  left: typingPad - 2,
+                  top: typingPad - 2,
+                },
               ]}
             />
             <View {...typingGrip.panHandlers} hitSlop={12} style={styles.typingGrip} accessibilityLabel="Box width">
@@ -7061,7 +7138,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       />
       {/* The table's menu, and choosing a deck to add. */}
       <ActionSheet
-        visible={!!sheet && !docked && (menu?.kind === 'table' || menu?.kind === 'addDeck' || menu?.kind === 'color' || menu?.kind === 'dieKind' || menu?.kind === 'pieceColor' || menu?.kind === 'components' || menu?.kind === 'addDie' || menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'pieceShape' || menu?.kind === 'align' || menu?.kind === 'addShape' || menu?.kind === 'tokenShape' || menu?.kind === 'tokenThickness' || menu?.kind === 'zoneOpacity' || menu?.kind === 'standeeTilt' || menu?.kind === 'scorePlayers' || menu?.kind === 'scoreList' || menu?.kind === 'scoreEntry' || menu?.kind === 'number')}
+        visible={!!sheet && !docked && (menu?.kind === 'table' || menu?.kind === 'addDeck' || menu?.kind === 'color' || menu?.kind === 'dieKind' || menu?.kind === 'pieceColor' || menu?.kind === 'components' || menu?.kind === 'addDie' || menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'pieceShape' || menu?.kind === 'align' || menu?.kind === 'addShape' || menu?.kind === 'tokenShape' || menu?.kind === 'tokenThickness' || menu?.kind === 'zoneOpacity' || menu?.kind === 'textBack' || menu?.kind === 'standeeTilt' || menu?.kind === 'scorePlayers' || menu?.kind === 'scoreList' || menu?.kind === 'scoreEntry' || menu?.kind === 'number')}
         title={sheet?.title}
         banner={sheet && 'banner' in sheet ? sheet.banner : undefined}
         wideTile={sheet && 'wideTile' in sheet ? sheet.wideTile : undefined}
@@ -7080,7 +7157,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           menu?.kind === 'align' ||
           menu?.kind === 'tokenThickness' ||
           menu?.kind === 'standeeTilt' ||
-          menu?.kind === 'zoneOpacity'
+          menu?.kind === 'zoneOpacity' ||
+          menu?.kind === 'textBack'
             ? 'Done'
             : undefined
         }
@@ -7527,6 +7605,10 @@ const styles = StyleSheet.create({
   dicePickText: { color: colors.text, fontSize: 14, fontWeight: '700' },
   swatch: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)' },
   swatchOn: { borderWidth: 3, borderColor: colors.accent },
+  /** No background, among the colors: an empty circle with a slash. */
+  noSwatch: { alignItems: 'center', justifyContent: 'center' },
+  /** Text's background menu: its colors, then its sliders. */
+  textBack: { gap: 6, paddingBottom: 4 },
   // The grid's lines, shown for now (for trying the grid out).
   gridLine: { position: 'absolute', backgroundColor: 'rgba(255,255,255,0.13)' },
   // The tools drawer: a panel off the left (or right) edge, with a tab on its inner edge to pull it out by.
