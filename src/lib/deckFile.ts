@@ -723,7 +723,7 @@ function pieceFrom(
       if (faceColors.some(Boolean)) p.faceColors = faceColors;
     }
   }
-  for (const flag of ['square', 'grid', 'labelBelow', 'hideLabel', 'hideNumbers', 'locked', 'vertical', 'reversed', 'rollInPlace'] as const) if (v[flag] === true) p[flag] = true;
+  for (const flag of ['square', 'grid', 'labelBelow', 'hideLabel', 'hideNumbers', 'locked', 'vertical', 'reversed', 'rollInPlace', 'regular', 'italic', 'underline'] as const) if (v[flag] === true) p[flag] = true;
   if (v.shadow === false) p.shadow = false;
   if (kind === 'art' && v.carry === false) p.carry = false;
   if (finite(v.opacity) && v.opacity < 1) p.opacity = Math.max(ZONE_OPACITY_MIN, v.opacity);

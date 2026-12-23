@@ -1427,25 +1427,37 @@ const TOSS_OVERSAMPLE = 4.5;
 /** Words on the table: in its color, flat on the cloth (no shadow). */
 function TextLabel({ piece, color, selected, k }: { piece: TablePiece; color: string; selected: boolean; k: number }) {
   const align = labelAlignOf(piece);
-  // Each line as worked out (see textLines), so it's drawn just as its room on the table was measured. (Each free
-  // to run past the box's side away from its alignment, whose width is only worked out, rather than be cut short.)
+  const look = [styles.text, textLettering(piece), { color, textAlign: align, fontSize: TEXT_SIZE * k, lineHeight: TEXT_LINE * k }];
+  // Without a box, each line as typed (see textLines), so it's drawn just as its room on the table was measured
+  // (each free to run past the side away from its alignment, whose width is only worked out, rather than be cut short).
   const spill = -60 * k;
   const past = align === 'left' ? { marginRight: spill } : align === 'right' ? { marginLeft: spill } : { marginHorizontal: spill };
   return (
     <View style={[styles.textBox, { borderRadius: 8 * k, paddingHorizontal: 6 * k }]}>
       {selected ? <SelectionRing radius={8 * k} dashed /> : null}
-      {textLines(piece.label ?? '', piece.w).map((line, i) => (
-        <Text
-          key={i}
-          allowFontScaling={false}
-          numberOfLines={1}
-          style={[styles.text, past, { color, textAlign: align, fontSize: TEXT_SIZE * k, lineHeight: TEXT_LINE * k }]}>
-          {line || ' '}
+      {piece.w ? (
+        // In a box: its words wrapped by the phone, inside it, just as they were as they were typed.
+        <Text allowFontScaling={false} style={look}>
+          {piece.label || ' '}
         </Text>
-      ))}
+      ) : (
+        textLines(piece.label ?? '').map((line, i) => (
+          <Text key={i} allowFontScaling={false} numberOfLines={1} style={[look, past]}>
+            {line || ' '}
+          </Text>
+        ))
+      )}
     </View>
   );
 }
+
+/** Text's lettering: bold unless it's set regular, slanted, underlined. */
+export const textLettering = (p: Pick<TablePiece, 'regular' | 'italic' | 'underline'>) =>
+  ({
+    fontWeight: p.regular ? '400' : '700',
+    fontStyle: p.italic ? 'italic' : 'normal',
+    textDecorationLine: p.underline ? 'underline' : 'none',
+  }) as const;
 
 /** A first-player (or any) marker: a raised gold disc with a star, and its word on it. */
 function Marker({ piece, color, size, selected }: { piece: TablePiece; color: string; size: number; selected: boolean }) {

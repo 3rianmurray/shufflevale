@@ -246,7 +246,7 @@ import { TrashModal } from './TrashModal';
 import { DealPanel } from './DealPanel';
 import { RIFFLE_MS, Riffle } from './Riffle';
 import { StackSearchPanel } from './StackSearchPanel';
-import { CameraTurnContext, Dice3DContext, ROLL_MS, StandeeLookContext, TablePieceView, faceShape } from './TablePieceView';
+import { CameraTurnContext, Dice3DContext, ROLL_MS, StandeeLookContext, TablePieceView, faceShape, textLettering } from './TablePieceView';
 import { ScreenPointContext, SelectionRing } from './selectionRing';
 import { NumberSlider } from './NumberSlider';
 import { ScaleControl } from './ScaleControl';
@@ -4636,14 +4636,17 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       return;
     }
     const was = now.pieces.find((p) => p.id === t.id)!;
-    if (words !== was.label || t.w !== was.w) commit(setPiece(now, t.id, { label: words, w: t.w }));
+    // In a box, as tall as the phone laid its words out as they were typed (its own wrapping, kept as it's drawn).
+    const h = t.w && typedH > 0 ? typedH : undefined;
+    if (words !== was.label || t.w !== was.w || h !== was.h) commit(setPiece(now, t.id, { label: words, w: t.w, h }));
   };
   const typingPiece = typing ? table?.pieces?.find((p) => p.id === typing.id) : undefined;
   // Its room as it's typed: as it will be on the table (with a little more for the next letters, without a box, so
   // the keyboard's own layout doesn't wrap them first).
   const typingRoom = typing ? textSize(typing.draft || ' ', typing.w) : null;
   const typingW = typing && typingRoom ? (typing.w ? typingRoom.w : typingRoom.w + TYPING_SLACK) : 0;
-  const typingH = typingRoom ? Math.max(typingRoom.h, typedH) : 0;
+  // (In a box, as the phone lays its words out, once it has; it may wrap them differently from the estimate.)
+  const typingH = typingRoom ? (typing?.w && typedH > 0 ? typedH : Math.max(typingRoom.h, typedH)) : 0;
   useEffect(() => {
     if (!typingPiece) return;
     typingAt.set({ x: typingPiece.x, y: typingPiece.y, angle: typingPiece.angle ?? 0, k: typingPiece.scale ?? 1, w: typingW, h: typingH });
@@ -5389,11 +5392,30 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             [tile('Words', 'character.cursor.ibeam', 'edit', () => setTimeout(() => startTyping(id), 350)), colorTile, scaleTile],
             [
               {
-                kind: 'pair',
+                kind: 'icons',
                 label: 'Align',
                 options: (['left', 'center', 'right'] as const).map((a) => ({
-                  label: `${a === 'left' ? 'Left' : a === 'center' ? 'Center' : 'Right'}${align === a ? ' ✓' : ''}`,
+                  label: `Align ${a}`,
+                  icon: { ios: `text.align${a}`, android: `format_align_${a}`, web: `format_align_${a}` },
+                  on: align === a,
                   onPress: () => commit(setPiece(table, id, { labelAlign: a === 'center' ? undefined : a })),
+                })),
+              },
+              // Its lettering. (Each changes how a box's words wrap: they're worked out again till they're next typed.)
+              {
+                kind: 'icons',
+                label: 'Style',
+                options: (
+                  [
+                    ['Bold', 'bold', 'format_bold', !piece.regular, { regular: piece.regular ? undefined : true }],
+                    ['Italic', 'italic', 'format_italic', !!piece.italic, { italic: piece.italic ? undefined : true }],
+                    ['Underline', 'underline', 'format_underlined', !!piece.underline, { underline: piece.underline ? undefined : true }],
+                  ] as const
+                ).map(([label, ios, android, on, change]) => ({
+                  label,
+                  icon: { ios, android, web: android },
+                  on,
+                  onPress: () => commit(setPiece(table, id, { ...change, h: undefined })),
                 })),
               },
               // A box: its words wrap inside it (its width set by its grip, as they're typed). Without one, nothing wraps.
@@ -5401,7 +5423,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                 kind: 'toggle',
                 label: 'Box',
                 value: !!piece.w,
-                onChange: (on) => commit(setPiece(table, id, { w: on ? Math.max(TEXT_BOX_MIN, pieceSizeOf({ ...piece, scale: 1 }).w) : undefined })),
+                onChange: (on) => commit(setPiece(table, id, { w: on ? Math.max(TEXT_BOX_MIN, pieceSizeOf({ ...piece, scale: 1 }).w) : undefined, h: undefined })),
               },
               lockRow,
               takeOffRow,
@@ -7508,6 +7530,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               accessibilityLabel="Text"
               style={[
                 styles.typingInput,
+                textLettering(typingPiece),
                 { color: typingPiece.color ?? defaultPieceColor(typingPiece), textAlign: labelAlignOf(typingPiece), width: typingW },
               ]}
             />

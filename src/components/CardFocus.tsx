@@ -1,6 +1,6 @@
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useMemo, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { Animated, Easing, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -29,6 +29,8 @@ const TAP_SLOP = 8;
 export type FocusRow =
   | { kind: 'action'; label: string; onPress: () => void; destructive?: boolean; more?: boolean; keepsOpen?: boolean }
   | { kind: 'pair'; label: string; options: { label: string; onPress: () => void }[] }
+  /** A few icon buttons side by side, each lit while it's on (e.g. Align: left | center | right); the view stays open. */
+  | { kind: 'icons'; label: string; options: { label: string; icon: { ios: string; android: string; web: string }; on: boolean; onPress: () => void }[] }
   | { kind: 'toggle'; label: string; value: boolean; onChange: (on: boolean) => void };
 
 interface Props {
@@ -247,6 +249,31 @@ export function CardFocus(props: Props) {
                         accessibilityLabel={`${r.label} ${o.label}`}
                         style={({ pressed }) => [styles.pairButton, pressed && { opacity: 0.6 }]}>
                         <Text style={styles.pairText}>{o.label}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </>
+              ) : r.kind === 'icons' ? (
+                <>
+                  <Text style={styles.rowText}>{r.label}</Text>
+                  <View style={styles.pair}>
+                    {r.options.map((o) => (
+                      <Pressable
+                        key={o.label}
+                        onPress={() => {
+                          haptics.tick();
+                          o.onPress();
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={o.label}
+                        accessibilityState={{ selected: o.on }}
+                        style={({ pressed }) => [styles.iconButton, o.on && styles.iconButtonOn, pressed && { opacity: 0.6 }]}>
+                        <SymbolView
+                          name={o.icon as ComponentProps<typeof SymbolView>['name']}
+                          size={17}
+                          weight="semibold"
+                          tintColor={o.on ? colors.accentText : colors.text}
+                        />
                       </Pressable>
                     ))}
                   </View>
@@ -470,6 +497,8 @@ const styles = StyleSheet.create({
   pair: { flexDirection: 'row', gap: 8 },
   pairButton: { paddingHorizontal: 11, paddingVertical: 6, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.1)' },
   pairText: { color: colors.text, fontSize: 14, fontWeight: '600' },
+  iconButton: { width: 40, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.1)' },
+  iconButtonOn: { backgroundColor: colors.accent },
   tileIcon: {
     width: ICON,
     height: ICON,
