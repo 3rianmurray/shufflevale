@@ -1422,13 +1422,13 @@ function TossedCoin({
 /** How much bigger than it lies a tossed coin's canvas is drawn (see OVERSAMPLE). */
 const TOSS_OVERSAMPLE = 4.5;
 
-/** Words on the table: in its color, with a soft shadow so they read on any cloth. */
+/** Words on the table: in its color, flat on the cloth (no shadow). */
 function TextLabel({ piece, color, selected, k }: { piece: TablePiece; color: string; selected: boolean; k: number }) {
   return (
     <View style={[styles.textBox, { borderRadius: 8 * k }]}>
       {selected ? <SelectionRing radius={8 * k} dashed /> : null}
       {/* (Free to run past the box, whose width is only worked out, rather than be cut short.) */}
-      <Text allowFontScaling={false} numberOfLines={1} style={[styles.text, { color, marginHorizontal: -60 * k, fontSize: TEXT_SIZE * k, textShadowRadius: 4 * k, textShadowOffset: { width: k, height: 2 * k } }]}>
+      <Text allowFontScaling={false} numberOfLines={1} style={[styles.text, { color, marginHorizontal: -60 * k, fontSize: TEXT_SIZE * k }]}>
         {piece.label || ' '}
       </Text>
     </View>
@@ -2375,5 +2375,5 @@ const styles = StyleSheet.create({
   zoneGrip: { position: 'absolute', right: 4, bottom: 4, width: 18, height: 18, borderRightWidth: 3, borderBottomWidth: 3, borderBottomRightRadius: 6 },
   markerText: { position: 'absolute', left: 0, top: 0, textAlign: 'center', fontWeight: '800', paddingHorizontal: 8 },
   textBox: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
-  text: { alignSelf: 'stretch', textAlign: 'center', fontSize: TEXT_SIZE, fontWeight: '700', textShadowColor: 'rgba(0,0,0,0.7)', textShadowRadius: 4, textShadowOffset: { width: 1, height: 2 } },
+  text: { alignSelf: 'stretch', textAlign: 'center', fontSize: TEXT_SIZE, fontWeight: '700' },
 });
