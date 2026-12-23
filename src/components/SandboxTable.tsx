@@ -6260,6 +6260,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   }, [id, online?.code, online?.status, online?.seats, online?.here, history.length, future.length, carrying, replay, onControls, table, latestUndo, latestRedo, searching, setMenu, sideways, toolsOpen, latestToggleTools, insets.left, bare]);
   // The buttons hidden: undo and redo come up faintly beside the eye while things are moved or changed, and fade
   // away a moment after they stop.
+  // The eye's room from the right edge: snug in the corner, half the safe area's (a sideways iPhone's is mostly for
+  // the notch, at the middle of that side, not up in its top corner).
+  const eyeRight = Math.max(12, insets.right / 2);
   const undoKey = `${history.length}/${future.length}`;
   const [undoSeen] = useState(() => ({ key: undoKey }));
   const [undoPeek, setUndoPeek] = useState(false);
@@ -7300,13 +7303,13 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           hitSlop={10}
           accessibilityRole="button"
           accessibilityLabel="Show buttons"
-          style={({ pressed }) => [styles.showButtons, { top: insets.top + 8, right: insets.right + 12 }, pressed && { opacity: 0.5 }]}>
+          style={({ pressed }) => [styles.showButtons, { top: insets.top + 8, right: eyeRight }, pressed && { opacity: 0.5 }]}>
           <SymbolView name={{ ios: 'eye', android: 'visibility', web: 'visibility' }} size={18} tintColor="rgba(255,255,255,0.75)" />
         </Pressable>
       ) : null}
       {/* Beside it, undo and redo, for a moment after things move or change (as the top bar's, but faint). */}
       {bare && undoPeek && !searchMounted ? (
-        <Animated.View style={[styles.undoPeek, { top: insets.top + 8, right: insets.right + 12 + SHOW_BUTTONS + 10 }, undoFadeStyle]} pointerEvents="box-none">
+        <Animated.View style={[styles.undoPeek, { top: insets.top + 8, right: eyeRight + SHOW_BUTTONS + 10 }, undoFadeStyle]} pointerEvents="box-none">
           {(
             [
               // (Not while anything's carried, as the top bar's.)
