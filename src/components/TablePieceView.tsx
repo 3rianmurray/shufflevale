@@ -1,4 +1,4 @@
-import { BlurMask, Canvas, Circle, FilterMode, Group, Image as SkImage, matchFont, MipmapMode, Oval, Path, PathOp, Shadow, Skia, Text as SkText, useImage, vec } from '@shopify/react-native-skia';
+import { BlendColor, BlurMask, Canvas, Circle, ColorMatrix, FilterMode, Group, Image as SkImage, matchFont, MipmapMode, Morphology, Oval, Path, PathOp, Shadow, Skia, Text as SkText, useImage, vec } from '@shopify/react-native-skia';
 import type { SamplingOptions, SkFont, SkImage as SkiaImage, SkPath } from '@shopify/react-native-skia';
 import Reanimated, { Easing as ReEasing, interpolate, makeMutable, useAnimatedStyle, useDerivedValue, useFrameCallback, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { scheduleOnUI } from 'react-native-worklets';
@@ -1690,7 +1690,14 @@ function Token({ baseOnly, ...props }: { piece: TablePiece; color: string; size:
   const base = standing ? { ...props, piece: { ...piece, image: undefined, thickness: 0 } } : props;
   const shape = tokenShapeOf(piece);
   const look = useContext(StandeeLookContext);
-  const drawn = shape === 'circle' || shape === 'square' ? <RoundToken {...base} square={shape === 'square'} /> : <ShapedToken {...base} shape={shape} />;
+  const drawn =
+    shape === 'cutout' && piece.image ? (
+      <CutoutToken {...base} image={piece.image} />
+    ) : shape === 'circle' || shape === 'square' || shape === 'cutout' ? (
+      <RoundToken {...base} square={shape !== 'circle'} />
+    ) : (
+      <ShapedToken {...base} shape={shape} />
+    );
   if (!standing) return drawn;
   return (
     <>
@@ -2000,6 +2007,54 @@ function ShapedToken({ piece, shape, color, size, selected, k }: { piece: TableP
           </Group>
         ) : null}
         {selected ? <Path path={face} color={colors.accent} style="stroke" strokeWidth={rim} /> : null}
+      </Canvas>
+      <TokenCount n={piece.value} k={k} />
+    </View>
+  );
+}
+
+/** A cut-out token's side: its picture, darkened (so its edge keeps the picture's own colors, in shade). */
+const SIDE_SHADE = [0.5, 0, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0, 1, 0];
+
+/**
+ * A token cut out of its picture: its top the picture itself, whatever its outline, and its side that outline again,
+ * darkened, running down and right of it as thick as the token's set (as ShapedToken's does).
+ */
+function CutoutToken({ piece, image, size, selected, k }: { piece: TablePiece; image: string; size: number; selected: boolean; k: number }) {
+  const OS = useContext(OversampleContext);
+  const rim = useRingWidth(OS);
+  const picture = useImage(imageUri(image));
+  const art = artFrame(size, size, OS, tokenSideRoom(piece, size));
+  // Its top inside the box, room left for its side down and right of it (as ShapedToken's).
+  const fit = (p: Pt): Pt => [0.47 + (p[0] - 0.5) * 0.92, 0.46 + (p[1] - 0.5) * 0.92];
+  const [x0, y0] = art.at(fit([0, 0]));
+  const [x1, y1] = art.at(fit([1, 1]));
+  const thick = thicknessOf(piece);
+  const sideSteps = Math.ceil(TOKEN_SIDE_STEPS * Math.max(1, thick));
+  const at = (dx: number, dy: number, key: string | number, children?: ReactNode) =>
+    picture ? (
+      <SkImage key={key} image={picture} x={x0 + dx} y={y0 + dy} width={x1 - x0} height={y1 - y0} fit="contain" sampling={SMOOTH}>
+        {children}
+      </SkImage>
+    ) : null;
+  const down = (t: number) => [art.len(TOKEN_DEPTH[0] * t), art.len(TOKEN_DEPTH[1] * t)] as const;
+  const [fx, fy] = down(thick);
+  return (
+    <View style={StyleSheet.absoluteFill}>
+      <Canvas style={art.style}>
+        {/* Its shadow, from its foot; then its side, a copy at a time from its foot up. */}
+        {at(fx, fy, 'shadow', pieceShadow(OS))}
+        {thick
+          ? Array.from({ length: sideSteps + 1 }, (_, i) => {
+              const [dx, dy] = down((1 - i / sideSteps) * thick);
+              return at(dx, dy, i, <ColorMatrix matrix={SIDE_SHADE} />);
+            })
+          : null}
+        {/* Picked out: its outline in gold, its own silhouette grown a rim's width all round under its top. */}
+        {selected
+          ? at(0, 0, 'ring', [<BlendColor key="gold" color={colors.accent} mode="srcIn" />, <Morphology key="grow" operator="dilate" radius={rim} />])
+          : null}
+        {at(0, 0, 'top')}
       </Canvas>
       <TokenCount n={piece.value} k={k} />
     </View>

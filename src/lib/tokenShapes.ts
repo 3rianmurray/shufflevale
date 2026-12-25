@@ -1,6 +1,7 @@
 // The shapes a token can be cut to (a picture of the player's own cropped to it), as outlines in a 0–1 box.
 
-export type TokenShape = 'circle' | 'square' | 'hexagon' | 'triangle' | 'diamond' | 'star';
+/** (A cut-out's is its picture's own outline: its subject cut out of its background, where the phone can.) */
+export type TokenShape = 'circle' | 'square' | 'hexagon' | 'triangle' | 'diamond' | 'star' | 'cutout';
 type Pt = [number, number];
 
 export const TOKEN_SHAPES: { shape: TokenShape; name: string }[] = [
@@ -10,6 +11,7 @@ export const TOKEN_SHAPES: { shape: TokenShape; name: string }[] = [
   { shape: 'triangle', name: 'Triangle' },
   { shape: 'diamond', name: 'Diamond' },
   { shape: 'star', name: 'Star' },
+  { shape: 'cutout', name: 'Cut out' },
 ];
 
 /**
@@ -39,7 +41,9 @@ export function tokenOutline(shape: TokenShape): Pt[] {
   switch (shape) {
     case 'circle':
       return around(48, () => 0.5);
+    // (A cut-out's picture is cropped square, and its outline is its own: see CutoutToken.)
     case 'square':
+    case 'cutout':
       return [
         [0, 0],
         [1, 0],
