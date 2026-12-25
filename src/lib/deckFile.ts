@@ -636,7 +636,7 @@ const PIECE_SHAPES = new Set<PieceShape>(['meeple', 'pawn', 'cube', 'disc']);
 const ZONE_LOOKS = new Set<ZoneLook>(['outline', 'filled', 'dashed']);
 /** The faintest a zone or card spot is drawn (as ZONE_OPACITY_MIN in sandbox.ts). */
 const ZONE_OPACITY_MIN = 0.1;
-const TOKEN_SHAPES = new Set<TokenShape>(['circle', 'square', 'hexagon', 'triangle', 'diamond', 'star']);
+const TOKEN_SHAPES = new Set<TokenShape>(['circle', 'square', 'hexagon', 'triangle', 'diamond', 'star', 'cutout']);
 /** The thickest a token can be (as MAX_THICKNESS in tokenShapes.ts). */
 const MAX_THICKNESS = 3.5;
 const DIE_SIDES = [4, 6, 8, 10, 12, 20, 100];

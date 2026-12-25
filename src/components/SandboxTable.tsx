@@ -1703,6 +1703,31 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     haptics.drop();
     if (solid.length) askCutOut(solid);
   };
+  /** A picture's subject cut out of it for a token (or null, said so, if nothing stood out). */
+  const liftForToken = async (uri: string) => {
+    const lifted = await cutOut(uri);
+    if (lifted) return tokenPicture(lifted.uri);
+    haptics.warn();
+    Alert.alert('Nothing to cut out', 'No shape stood out from the background. A plain, contrasting background helps.');
+    return null;
+  };
+  /** A token already on the table cut out of its picture: its outline its picture's own. One undo puts it back. */
+  const cutOutToken = async (id: string) => {
+    // Cutting out is part of Pro (but on the Playground, to try it).
+    if (!pro && !playgroundHere) return openPro();
+    const token = latest.get().table?.pieces?.find((p) => p.id === id && p.kind === 'token');
+    if (!token?.image) return;
+    try {
+      // (From the picture as it was before, if it's been cut out already.)
+      const from = token.uncut ?? token.image;
+      const cut = await liftForToken(imageUri(from));
+      const fresh = latest.get();
+      if (!cut || !fresh.table) return;
+      fresh.commit(setPiece(fresh.table, id, { tokenShape: 'cutout', square: undefined, image: importImage(TOKEN_PICTURES, cut), uncut: from }));
+    } catch (e) {
+      Alert.alert('Couldn’t cut it out', e instanceof Error ? e.message : String(e));
+    }
+  };
   /**
    * Custom art's subject cut out of its picture (a standee or token photographed on the table, say), lying just
    * where it was in the picture, at the same scale. One undo puts it back.
@@ -5323,9 +5348,13 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       return {
         title: 'Shape',
         tiles: [],
-        actions: TOKEN_SHAPES.map(({ shape, name }) => ({
+        actions: TOKEN_SHAPES.filter(({ shape }) => shape !== 'cutout' || (canCutOut() && token.image)).map(({ shape, name }) => ({
           label: `${name}${shape === now ? '  ✓' : ''}`,
-          onPress: () => commit(setPiece(table, token.id, { tokenShape: shape, square: undefined })),
+          onPress: () =>
+            shape === 'cutout'
+              ? void cutOutToken(token.id)
+              : // (Out of a cut-out: its picture as it was before it was cut, if it's still kept.)
+                commit(setPiece(table, token.id, { tokenShape: shape, square: undefined, ...(now === 'cutout' && token.uncut ? { image: token.uncut, uncut: undefined } : {}) })),
         })),
       };
     }
@@ -7113,9 +7142,14 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         ratio={1}
         outline={tokenOutline(cropTokenShape)}
         title="Crop the token’s art"
-        shapes={TOKEN_SHAPES.map(({ shape, name }) => ({ key: shape, name, outline: tokenOutline(shape) }))}
+        // (Cut out: cropped square round what's to be cut out, then cut out of it, where this phone can.)
+        shapes={TOKEN_SHAPES.filter(({ shape }) => shape !== 'cutout' || canCutOut()).map(({ shape, name }) => ({ key: shape, name, outline: tokenOutline(shape) }))}
         shape={cropTokenShape}
-        onShape={(key) => setCropTokenShape(key as TokenShape)}
+        onShape={(key) => {
+          // Cutting out is part of Pro (but on the Playground, to try it).
+          if (key === 'cutout' && !pro && !playgroundHere) return openPro();
+          setCropTokenShape(key as TokenShape);
+        }}
         onDone={([cropped]) => {
           const crop = tokenCrop;
           const tokenShape = cropTokenShape;
@@ -7125,10 +7159,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             const picture = await tokenPicture(cropped);
             // Its color, as a die's with art on it: the commonest round the edge of the shape, so its sides match.
             const color = await faceArtColor(picture, tokenOutline(tokenShape));
-            const image = importImage(TOKEN_PICTURES, picture);
+            const cut = tokenShape === 'cutout' ? await liftForToken(picture) : undefined;
+            if (cut === null) return;
+            const image = importImage(TOKEN_PICTURES, cut ?? picture);
             const now = latest.get();
             if (!now.table) return;
-            const look = { image, tokenShape, square: undefined, color };
+            const look = { image, tokenShape, square: undefined, color, uncut: cut ? importImage(TOKEN_PICTURES, picture) : undefined };
             if (crop.id) now.commit(setPiece(now.table, crop.id, look));
             else now.addPieceToTable('token', undefined, undefined, look);
           })().catch((e: unknown) => Alert.alert('Couldn’t use that picture', e instanceof Error ? e.message : String(e)));
