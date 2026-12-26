@@ -2693,9 +2693,12 @@ export function sameView(p: Camera, q: Camera): boolean {
 /**
  * What a double tap does: zoom `in` (once), or `out` to everything fitted in view. Out whenever the camera is
  * already zoomed in (close enough to read, or well past what fits everything), or still on the spot the last
- * double tap zoomed to, or already on what was tapped. So a second double tap never goes in further.
+ * double tap zoomed to, or already on what was tapped. So a second double tap never goes in further. A thing
+ * tapped (`item`), though, is gone to wherever the camera is, unless it's already there: from one piece of art
+ * zoomed onto, a double tap on the next moves on to it.
  */
-export function doubleTapZoom(cam: Camera, fit: Camera, onto: Camera, last: Camera | null): 'in' | 'out' {
+export function doubleTapZoom(cam: Camera, fit: Camera, onto: Camera, last: Camera | null, item = false): 'in' | 'out' {
+  if (item) return sameView(cam, onto) ? 'out' : 'in';
   const zoomedIn = cameraZoom(cam) >= Math.max(ZOOMED_IN, cameraZoom(fit) * ZOOMED_IN_BY);
   return zoomedIn || sameView(cam, onto) || (last !== null && sameView(cam, last)) ? 'out' : 'in';
 }
