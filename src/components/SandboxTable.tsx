@@ -98,6 +98,7 @@ import {
   doubleTapZoom,
   zoomInOn,
   zoomOnto,
+  sameView,
   MAX_ZOOM,
   normalizeAngle,
   artLevel,
@@ -819,6 +820,19 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     ],
   }));
 
+  /**
+   * What the camera was last fitted to (a thing double-tapped, a zone chosen): the camera then, and how to fit it
+   * again in other room. Turned to the other way up with the camera still just there, it's fitted again (see
+   * layOut), so it fills the new screen as it did the old.
+   */
+  const [framed] = useState(() => {
+    const box = { camera: null as Camera | null, again: null as null | ((cam: Camera, space: { x: number; y: number; w: number; h: number }) => Camera), pending: false };
+    return {
+      set: (camera: Camera | null, again: typeof box.again = null) => Object.assign(box, { camera, again, pending: false }),
+      mark: () => Object.assign(box, { pending: true }),
+      get: () => box,
+    };
+  });
   // The camera starts where it was left, or looking at the middle of the table, once its space is known.
   const [placed] = useState(() => {
     const box = { done: false };
@@ -830,6 +844,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     // camera's zoom and turn kept. (The middle as it was: across, and between the top bar and the hand; it's put as
     // far down the new screen, in proportion.)
     if (placed.done() && view && view.h > 0 && (view.w !== space.w || view.h !== space.h)) {
+      // Still on what was last fitted: it's fitted again once the new screen's laid out.
+      const f = framed.get();
+      if (f.camera && f.again && sameView(readCamera(), f.camera)) framed.mark();
       const was = { x: view.w / 2, y: (barBottom + handTop - HAND_TAB_H) / 2 };
       const now = { x: space.w / 2, y: (was.y * space.h) / view.h };
       const cam = readCamera();
@@ -4066,7 +4083,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const turn = ((zone.angle ?? 0) * Math.PI) / 180;
     const bw = Math.abs(w * Math.cos(turn)) + Math.abs(h * Math.sin(turn));
     const bh = Math.abs(w * Math.sin(turn)) + Math.abs(h * Math.cos(turn));
-    glideCamera(fitCamera({ x: zone.x - bw / 2, y: zone.y - bh / 2, w: bw, h: bh }, fitSpace(view.w), MAX_ZOOM));
+    const box = { x: zone.x - bw / 2, y: zone.y - bh / 2, w: bw, h: bh };
+    const again = (_: Camera, space: { x: number; y: number; w: number; h: number }) => fitCamera(box, space, MAX_ZOOM);
+    const cam = again(readCamera(), fitSpace(view.w));
+    framed.set(cam, again);
+    glideCamera(cam);
     haptics.tick();
     setTimeout(() => latest.get().saveCamera(), SPOT_MS + 50);
   };
@@ -4454,10 +4475,25 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const onto = 'item' in target ? zoomOnto(cam, target.item, space) : zoomInOn(cam, target.at, space);
     const out = doubleTapZoom(cam, fit, onto, zoomedTo.get(), 'item' in target) === 'out';
     zoomedTo.set(out ? null : onto);
+    // A thing zoomed onto is fitted again if the phone turns (see framed); a spot, or zoomed out, nothing is.
+    const item = 'item' in target ? target.item : null;
+    framed.set(out || !item ? null : onto, out || !item ? null : (c, room) => zoomOnto(c, item, room));
     glideCamera(out ? fit : onto);
     haptics.tick();
     setTimeout(() => latest.get().saveCamera(), SPOT_MS + 50);
   };
+  // The phone turned while the camera was still on what it was fitted to: fitted again to the new screen, now it's laid
+  // out (its top bar, hand and safe edges as they are this way up).
+  const roomNow = view ? fitSpace(view.w) : null;
+  useEffect(() => {
+    const f = framed.get();
+    if (!f.pending || !f.again || !roomNow) return;
+    const cam = f.again(readCamera(), roomNow);
+    if (zoomedTo.get()) zoomedTo.set(cam);
+    framed.set(cam, f.again);
+    writeCamera(cam);
+    setTimeout(() => latest.get().saveCamera(), 50);
+  }, [roomNow?.x, roomNow?.y, roomNow?.w, roomNow?.h]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // (On iPad the camera's left be: the options float beside it instead.)
     if (IS_PAD) return;
