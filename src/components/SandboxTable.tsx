@@ -6642,19 +6642,16 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   }, [id, online?.code, online?.status, online?.seats, online?.here, history.length, future.length, carrying, replay, onControls, table, latestUndo, latestRedo, searching, setMenu, sideways, toolsOpen, latestToggleTools, insets.left, insets.right, bare, typing]);
   // The buttons hidden: undo and redo come up faintly beside the eye while things are moved or changed, and fade
   // away a moment after they stop.
-  // The eye's room from the right edge and the top: snug in the corner. On a sideways iPhone, whatever its safe area
-  // (that's for the notch, which doesn't reach up to the top corner), but in and down a little, clear of the
-  // screen's rounded corner.
-  const eyeRight = insets.right > 0 ? 26 : 12;
-  const eyeTop = insets.top + (insets.right > 0 ? 14 : 8);
+  // The eye's room from the right edge and the top: the back button's from the left, and level with it (the top bar's
+  // buttons are 38 across, from 6 below the safe area; the eye's middle is theirs), either way up.
+  const eyeRight = 12 + insets.right + (38 - SHOW_BUTTONS) / 2;
+  const eyeTop = insets.top + 6 + (38 - SHOW_BUTTONS) / 2;
   // (The steps themselves, not how many: once there are as many as are kept, a change leaves the count as it was.)
   const undoKey = { history, future };
   const [undoSeen] = useState(() => ({ key: undoKey }));
   const [undoPeek, setUndoPeek] = useState(false);
   const undoFade = useSharedValue(0);
   const undoFadeStyle = useAnimatedStyle(() => ({ opacity: undoFade.value }));
-  // The eye: half as strong as it's drawn while just the table shows, and all of it while undo and redo are up.
-  const eyeFadeStyle = useAnimatedStyle(() => ({ opacity: 0.5 + 0.5 * undoFade.value }));
   useEffect(() => {
     const changed = history !== undoSeen.key.history || future !== undoSeen.key.future;
     undoSeen.key = undoKey;
@@ -7731,11 +7728,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         />
       ) : null}
       {/*
-        The eye, always in the top right corner, level with the top bar's buttons: with them showing, one of them,
-        hiding them; with them hidden, faint, bringing them back. (Not while a search or typing covers the bar.)
+        The eye, always in the top right corner, level with the top bar's buttons, and always as faint: with them
+        showing, hiding them; with them hidden, bringing them back. (Not while a search or typing covers the bar.)
       */}
       {!searchMounted && (bare || !typing) ? (
-        <Animated.View style={[styles.eyeSpot, { top: eyeTop, right: eyeRight }, bare ? eyeFadeStyle : null]} pointerEvents="box-none">
+        <View style={[styles.eyeSpot, styles.eyeFaint, { top: eyeTop, right: eyeRight }]} pointerEvents="box-none">
           <Pressable
             onPress={() => {
               if (!bare && toolsOpen) showTools(false);
@@ -7745,14 +7742,14 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
             hitSlop={10}
             accessibilityRole="button"
             accessibilityLabel={bare ? 'Show buttons' : 'Hide buttons'}
-            style={({ pressed }) => [styles.showButtons, styles.undoPeekButton, !bare && styles.eyeShown, pressed && { opacity: 0.5 }]}>
+            style={({ pressed }) => [styles.showButtons, styles.undoPeekButton, pressed && { opacity: 0.5 }]}>
             <SymbolView
               name={bare ? { ios: 'eye', android: 'visibility', web: 'visibility' } : { ios: 'eye.slash', android: 'visibility_off', web: 'visibility_off' }}
               size={18}
-              tintColor={bare ? 'rgba(255,255,255,0.75)' : colors.text}
+              tintColor="rgba(255,255,255,0.75)"
             />
           </Pressable>
-        </Animated.View>
+        </View>
       ) : null}
       {/*
         Text being typed, right where it lies on the table (carried along as the camera brings it clear of the
@@ -8849,8 +8846,8 @@ const styles = StyleSheet.create({
   typingGripBar: { width: 3, height: 14, borderRadius: 1.5, backgroundColor: colors.accentText },
   /** Where the eye is (it fades in and out within it). */
   eyeSpot: { position: 'absolute', width: SHOW_BUTTONS, height: SHOW_BUTTONS },
-  /** The eye with the buttons showing: glass, like the top bar's buttons beside it. */
-  eyeShown: { backgroundColor: 'rgba(8,18,26,0.55)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.22)' },
+  /** The eye: as faint whether the buttons are showing or hidden. */
+  eyeFaint: { opacity: 0.5 },
   /** The selection's buttons while the tools lie over them: dimmed, and doing nothing till they're put away. */
   waiting: { opacity: 0.5 },
   moreButtonLook: { backgroundColor: 'rgba(8,18,26,0.85)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.3)' },
