@@ -33,10 +33,10 @@ test('a double-tapped thing fills most of the room, in the middle', () => {
   const zone = { x: 500, y: 500, w: 400, h: 300, angle: 0 };
   const c = zoomOnto(upright, zone, space);
   assert.ok(near(toScreen(c, 500, 500), mid));
-  // 0.8 of the room: 600 × 0.8 / 300 tall (the tighter way).
-  assert.equal(Math.round(cameraZoom(c) * 100) / 100, 1.6);
+  // 0.95 of the room: 600 × 0.95 / 300 tall (the tighter way).
+  assert.equal(Math.round(cameraZoom(c) * 100) / 100, 1.9);
   // A small card can't take the camera past its limit.
-  assert.equal(cameraZoom(zoomOnto(upright, { x: 0, y: 0, w: 20, h: 28, angle: 0 }, space)), 3);
+  assert.equal(cameraZoom(zoomOnto(upright, { x: 0, y: 0, w: 20, h: 28, angle: 0 }, space)), 4);
 });
 
 test('two cameras showing much the same are the same view', () => {

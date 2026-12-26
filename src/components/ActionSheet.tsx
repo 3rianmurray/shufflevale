@@ -25,6 +25,8 @@ export interface SheetAction {
   opensModal?: boolean;
   /** The sheet stays open, e.g. for an action that shows something over it (see `overlay`). */
   keepsOpen?: boolean;
+  /** In a long-press menu (see CardFocus), which otherwise stays open: it closes, e.g. for what opens in its place. */
+  closes?: boolean;
   /** Starts a new group of actions: a little space above it. */
   groupStart?: boolean;
   /** Not an action but a group's header (e.g. a deck group's), open or closed, with how many are in it: tapped, `onPress` runs and the sheet stays. */
