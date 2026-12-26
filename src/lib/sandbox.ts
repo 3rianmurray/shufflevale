@@ -2628,8 +2628,8 @@ export const FIT_MAX_ZOOM = 1.5;
  * The camera upright, showing all of `bounds` (a part of the table) as big as it fits inside `space` (a part of
  * the screen), in its middle.
  */
-export function fitCamera(bounds: Area, space: Area): Camera {
-  const k = Math.max(MIN_ZOOM, Math.min(space.w / Math.max(1, bounds.w), space.h / Math.max(1, bounds.h), FIT_MAX_ZOOM));
+export function fitCamera(bounds: Area, space: Area, most = FIT_MAX_ZOOM): Camera {
+  const k = Math.max(MIN_ZOOM, Math.min(space.w / Math.max(1, bounds.w), space.h / Math.max(1, bounds.h), most));
   return {
     a: k,
     b: 0,
@@ -2648,8 +2648,8 @@ const ZOOMED_IN_BY = 1.5;
 const TAP_ZOOM = 1.25;
 const TAP_ZOOM_MAX = 2.4;
 /** How much of the room a double-tapped thing fills, and how far in that can take the camera. */
-const FOCUS_FILL = 0.8;
-const FOCUS_MAX_ZOOM = 3;
+const FOCUS_FILL = 0.95;
+const FOCUS_MAX_ZOOM = MAX_ZOOM;
 
 /** The camera looking at a table point from the middle of `space` (an area of the screen), at zoom `k`, turned as it is. */
 export function cameraLookingAt(c: Camera, at: { x: number; y: number }, k: number, space: Area): Camera {

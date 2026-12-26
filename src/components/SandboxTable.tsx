@@ -98,6 +98,7 @@ import {
   doubleTapZoom,
   zoomInOn,
   zoomOnto,
+  MAX_ZOOM,
   normalizeAngle,
   artLevel,
   keepArtLevels,
@@ -432,6 +433,8 @@ type Menu =
   | { kind: 'align' }
   | { kind: 'piece'; id: string }
   | { kind: 'components' }
+  /** The table's zones, by name: one chosen, the view fits it (see the tools' Zones). */
+  | { kind: 'zones' }
   | { kind: 'addDie' }
   /** A token's shape. */
   | { kind: 'tokenShape'; id: string }
@@ -4054,6 +4057,18 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     setTimeout(() => latest.get().saveCamera(), 50);
     if (!quiet) haptics.tick();
   };
+  /** A zone filling the view (between the top bar and the hand), upright, as close in as that takes. */
+  const viewZone = (zone: TablePiece) => {
+    if (!view) return;
+    const { w, h } = pieceSizeOf(zone);
+    // Turned, the box round it.
+    const turn = ((zone.angle ?? 0) * Math.PI) / 180;
+    const bw = Math.abs(w * Math.cos(turn)) + Math.abs(h * Math.sin(turn));
+    const bh = Math.abs(w * Math.sin(turn)) + Math.abs(h * Math.cos(turn));
+    glideCamera(fitCamera({ x: zone.x - bw / 2, y: zone.y - bh / 2, w: bw, h: bh }, fitSpace(view.w), MAX_ZOOM));
+    haptics.tick();
+    setTimeout(() => latest.get().saveCamera(), SPOT_MS + 50);
+  };
   useEffect(() => {
     if (!fitFirst || !view || !table) return;
     setFitFirst(false);
@@ -5907,8 +5922,31 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         actions,
       };
     }
+    if (menu.kind === 'zones') {
+      // By name (Player 2 before Player 10); one chosen, the view fits it.
+      const zones = (table.pieces ?? [])
+        .filter((p) => p.kind === 'zone')
+        .map((p) => ({ p, name: p.label?.trim() || 'Zone' }))
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+      return {
+        title: zones.length ? 'Zones' : 'No zones on this table',
+        tiles: [],
+        actions: zones.map(({ p, name }) => ({ label: name, onPress: () => viewZone(p) })),
+      };
+    }
     return null;
   })();
+  // A long-press menu stays open as its options are used: once what it's for has gone (the last card drawn, say),
+  // it's put away.
+  const menuGone = !sheet && (menu?.kind === 'stack' || menu?.kind === 'hand' || menu?.kind === 'piece');
+  useEffect(() => {
+    if (!menuGone) return;
+    const t = setTimeout(() => {
+      setMenu(null);
+      setDealingFrom(null);
+    }, 0);
+    return () => clearTimeout(t);
+  }, [menuGone, setMenu]);
 
   // ---- The top bar ----
   // Its undo always runs this render's undo.
@@ -6534,6 +6572,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                       fitView(centered);
                     },
                   ],
+                  // Once there's a zone: the table's zones, by name, to jump to (views kept, as it were).
+                  ...(table.pieces?.some((p) => p.kind === 'zone')
+                    ? ([['square.dashed', 'crop_free', 'Zones', () => setMenu({ kind: 'zones' })]] as const)
+                    : []),
                   // Cards and components alike: one menu.
                   [
                     'plus.circle',
@@ -6935,7 +6977,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         place={IS_PAD && menu?.kind === 'selection' ? { at: menuSpot?.at, from: menuSpot?.from, avoid: menuSpot?.from ? windowAvoids : undefined } : undefined}
         onPlace={(rect) => lastWindow.set({ rect })}
         title={sheet?.title}
-        tiles={sheet?.tiles ?? []}
+        tiles={(sheet?.tiles ?? []).map((t) => (OPENS_ELSEWHERE.has(t.label) ? { ...t, closes: true } : t))}
         rows={sheet && 'rows' in sheet ? sheet.rows : undefined}
         panel={
           menu?.kind === 'stack' && menuStack && dealingFrom === menuStack.id ? (
@@ -7186,7 +7228,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       />
       {/* The table's menu, and choosing a deck to add. */}
       <ActionSheet
-        visible={!!sheet && !docked && (menu?.kind === 'table' || menu?.kind === 'addDeck' || menu?.kind === 'color' || menu?.kind === 'dieKind' || menu?.kind === 'pieceColor' || menu?.kind === 'components' || menu?.kind === 'addDie' || menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'pieceShape' || menu?.kind === 'align' || menu?.kind === 'addShape' || menu?.kind === 'tokenShape' || menu?.kind === 'tokenThickness' || menu?.kind === 'zoneOpacity' || menu?.kind === 'textBack' || menu?.kind === 'standeeTilt' || menu?.kind === 'scorePlayers' || menu?.kind === 'scoreList' || menu?.kind === 'scoreEntry' || menu?.kind === 'number')}
+        visible={!!sheet && !docked && (menu?.kind === 'table' || menu?.kind === 'addDeck' || menu?.kind === 'color' || menu?.kind === 'dieKind' || menu?.kind === 'pieceColor' || menu?.kind === 'components' || menu?.kind === 'zones' || menu?.kind === 'addDie' || menu?.kind === 'scale' || menu?.kind === 'rotate' || menu?.kind === 'dieValue' || menu?.kind === 'faces' || menu?.kind === 'pieceShape' || menu?.kind === 'align' || menu?.kind === 'addShape' || menu?.kind === 'tokenShape' || menu?.kind === 'tokenThickness' || menu?.kind === 'zoneOpacity' || menu?.kind === 'textBack' || menu?.kind === 'standeeTilt' || menu?.kind === 'scorePlayers' || menu?.kind === 'scoreList' || menu?.kind === 'scoreEntry' || menu?.kind === 'number')}
         title={sheet?.title}
         banner={sheet && 'banner' in sheet ? sheet.banner : undefined}
         wideTile={sheet && 'wideTile' in sheet ? sheet.wideTile : undefined}
@@ -7208,14 +7250,18 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           menu?.kind === 'zoneOpacity' ||
           menu?.kind === 'textBack'
             ? 'Done'
-            : undefined
+            : menu?.kind === 'zones'
+              ? 'Cancel'
+              : undefined
         }
         // The table's settings (and its theme, chosen from them) dropped from the top, by its name, on iPad and iPhone.
         // Every other menu: on iPad a window where the finger was, on iPhone a sheet from the bottom.
         place={
           menu?.kind === 'table' || menu?.kind === 'color'
             ? { kind: 'drop' }
-            : IS_PAD
+            : menu?.kind === 'zones'
+              ? { kind: 'center' }
+              : IS_PAD
               ? { kind: 'window', at: menuSpot?.at, from: menuSpot?.from, avoid: menuSpot?.from ? windowAvoids : undefined }
               : undefined
         }
@@ -7514,6 +7560,15 @@ function lassoRetrace(line: { x: number; y: number }[], to: { x: number; y: numb
   }
   return found;
 }
+
+/**
+ * A long-press menu's buttons that open something in its place (another menu, a slider, typing, a picture, Search),
+ * so it goes; every other button leaves it open to change more (see CardFocus).
+ */
+const OPENS_ELSEWHERE = new Set([
+  'Art', 'Color', 'Copy', 'Edit', 'Faces', 'Figure', 'Kind', 'Marker', 'Name', 'Number', 'Picture', 'Players',
+  'Rotate', 'Scale', 'Search', 'Shape', 'Spaces', 'Straighten', 'Thickness', 'Tilt', 'Time', 'Words',
+]);
 
 /**
  * How many paper edges show under a pile's top card: none for one card, nor under a die-cut card, where they'd show

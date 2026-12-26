@@ -27,7 +27,8 @@ const TAP_SLOP = 8;
  * red if it's destructive), a few actions side by side (e.g. Turn: Left | Right), or a switch.
  */
 export type FocusRow =
-  | { kind: 'action'; label: string; onPress: () => void; destructive?: boolean; more?: boolean; keepsOpen?: boolean }
+  /** Stays open after, unless it shows `more` (another menu), is `destructive` (it goes), or `closes`. */
+  | { kind: 'action'; label: string; onPress: () => void; destructive?: boolean; more?: boolean; keepsOpen?: boolean; closes?: boolean }
   | { kind: 'pair'; label: string; options: { label: string; onPress: () => void }[] }
   /** A few icon buttons side by side, each lit while it's on (e.g. Align: left | center | right); the view stays open. */
   | { kind: 'icons'; label: string; options: { label: string; icon: { ios: string; android: string; web: string }; on: boolean; onPress: () => void }[] }
@@ -38,9 +39,9 @@ interface Props {
   /** The card, drawn at the size it's given. */
   card: ReactNode;
   title?: string;
-  /** Its options, as round buttons under it. Choosing one closes this (unless it `keepsOpen`). */
+  /** Its options, as round buttons under it. Choosing one leaves this open, unless it `closes`. */
   tiles: SheetTile[];
-  /** Its other options, as a quiet list under the buttons. Each closes this, but for switches and keepsOpen. */
+  /** Its other options, as a quiet list under the buttons, with Done at the foot. */
   rows?: FocusRow[];
   /** Shown under the card instead of its options, e.g. for dealing. */
   panel?: ReactNode;
@@ -188,8 +189,10 @@ export function CardFocus(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, settledX, settledY, panelH]);
 
+  // It stays open to change more (Done puts it away), but for what opens something else in its place (another
+  // menu, typing, a picture), or takes the thing away.
   const choose = (t: SheetTile) => {
-    if (!t.keepsOpen) onClose();
+    if (t.closes && !t.keepsOpen) onClose();
     t.onPress();
   };
 
@@ -226,7 +229,7 @@ export function CardFocus(props: Props) {
               {r.kind === 'action' ? (
                 <Pressable
                   onPress={() => {
-                    if (!r.keepsOpen) onClose();
+                    if ((r.more || r.destructive || r.closes) && !r.keepsOpen) onClose();
                     r.onPress();
                   }}
                   accessibilityRole="button"
@@ -242,7 +245,7 @@ export function CardFocus(props: Props) {
                       <Pressable
                         key={o.label}
                         onPress={() => {
-                          onClose();
+                          haptics.tick();
                           o.onPress();
                         }}
                         accessibilityRole="button"
@@ -293,6 +296,12 @@ export function CardFocus(props: Props) {
           ))}
         </View>
       ) : null}
+      <Pressable
+        onPress={onClose}
+        accessibilityRole="button"
+        style={({ pressed }) => [styles.done, pressed && { opacity: 0.6 }]}>
+        <Text style={styles.doneText}>Done</Text>
+      </Pressable>
       </>
   );
 
@@ -497,6 +506,9 @@ const styles = StyleSheet.create({
   pair: { flexDirection: 'row', gap: 8 },
   pairButton: { paddingHorizontal: 11, paddingVertical: 6, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.1)' },
   pairText: { color: colors.text, fontSize: 14, fontWeight: '600' },
+  // Puts it away (it stays open as its options are changed).
+  done: { width: '92%', maxWidth: 360, minHeight: ROW_H, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.12)' },
+  doneText: { color: colors.text, fontSize: 16, fontWeight: '600' },
   iconButton: { width: 40, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.1)' },
   iconButtonOn: { backgroundColor: colors.accent },
   tileIcon: {
