@@ -6042,10 +6042,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   // screen's rounded corner.
   const eyeRight = insets.right > 0 ? 26 : 12;
   const eyeTop = insets.top + (insets.right > 0 ? 14 : 8);
-  const undoKey = `${history.length}/${future.length}`;
+  // (The steps themselves, not how many: once there are as many as are kept, a change leaves the count as it was.)
   const [undoSeen] = useState(() => {
-    const box = { key: undoKey };
-    return { set: (key: string) => Object.assign(box, { key }), get: () => box.key };
+    const box = { history, future };
+    return { set: (next: typeof box) => Object.assign(box, next), get: () => box };
   });
   const [undoPeek, setUndoPeek] = useState(false);
   const undoFade = useSharedValue(0);
@@ -6053,8 +6053,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   // The eye: half as strong as it's drawn while just the table shows, and all of it while undo and redo are up.
   const eyeFadeStyle = useAnimatedStyle(() => ({ opacity: 0.5 + 0.5 * undoFade.value }));
   useEffect(() => {
-    const changed = undoKey !== undoSeen.get();
-    undoSeen.set(undoKey);
+    const seen = undoSeen.get();
+    const changed = history !== seen.history || future !== seen.future;
+    undoSeen.set({ history, future });
     if (!bare) {
       undoFade.set(0);
       return;
@@ -6072,7 +6073,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       clearTimeout(fade);
       clearTimeout(gone);
     };
-  }, [bare, carrying, undoKey, undoSeen, undoFade]);
+  }, [bare, carrying, history, future, undoSeen, undoFade]);
 
   if (!table) {
     return (
