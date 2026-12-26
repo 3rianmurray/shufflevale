@@ -5988,7 +5988,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       // Its button over the middle of where the panel comes to rest.
       tools: sideways ? { open: toolsOpen, toggle: () => latestToggleTools.get()(), centerX: insets.left + TOOLS_W_SIDEWAYS / 2 } : undefined,
       // (Clear of the eye in the corner.)
-      rightRoom: (insets.right > 0 ? 26 : 12) + SHOW_BUTTONS + 8,
+      rightRoom: 12 + insets.right + (38 - SHOW_BUTTONS) / 2 + SHOW_BUTTONS + 8,
     });
   }, [history.length, future.length, carrying, onControls, table, latestUndo, latestRedo, searching, setMenu, sideways, toolsOpen, latestToggleTools, insets.left, insets.right, bare, typing]);
   // The buttons hidden: undo and redo come up faintly beside the eye while things are moved or changed, and fade
