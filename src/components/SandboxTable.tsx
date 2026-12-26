@@ -4581,14 +4581,21 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
 
   // ---- A stack's or piece's options: the camera glides in on it where it lies, and the rest goes dark. ----
   /** Where its options start on screen, once laid out: it's centered in the room above them (sideways, left of them). */
-  const [optionsAt, setOptionsAt] = useState<{ x: number; y: number } | null>(null);
+  // (`above`: a sheet from the bottom, its room above it even on a phone on its side.)
+  const [optionsAt, setOptionsAt] = useState<{ x: number; y: number; above?: boolean } | null>(null);
   /** The camera before it glided in (to glide back to as the options close), and where it glided to. */
   const [glide] = useState(() => {
     const box: { before: Camera | null; to: Camera | null } = { before: null, to: null };
     return { get: () => box, set: (next: Partial<typeof box>) => Object.assign(box, next) };
   });
-  // (A die's number: the same spot as its options, so the view stays and the die stays lit.)
-  const spotPiece = menu?.kind === 'piece' || menu?.kind === 'dieValue' ? table?.pieces?.find((p) => p.id === menu.id) : undefined;
+  // (A die's number, or a slider for one thing (a token's thickness, a zone's see-through, text's background): the
+  // same spot as its options, so the view stays on it, framed above the slider.)
+  const spotPiece =
+    menu?.kind === 'piece' || menu?.kind === 'dieValue' || menu?.kind === 'zoneOpacity' || menu?.kind === 'textBack' || (menu?.kind === 'tokenThickness' && menu.id)
+      ? table?.pieces?.find((p) => p.id === menu.id)
+      : undefined;
+  /** A slider for one thing, in a sheet from the bottom: framed in the room above it. */
+  const sliderSpot = !IS_PAD && (menu?.kind === 'zoneOpacity' || menu?.kind === 'textBack' || (menu?.kind === 'tokenThickness' && !!menu.id));
   /** What's lit up: where it lies, how big, and its turn on the table. */
   const spot: {
     key: string;
@@ -4855,13 +4862,14 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     const mid = { x: spot.x + drop * Math.sin(turn), y: spot.y + drop * Math.cos(turn) };
     const roomTop = insets.top + 16;
     const roomLeft = insets.left + 32;
-    const room = sideways
+    const beside = sideways && !optionsAt.above;
+    const room = beside
       ? { w: Math.max(80, optionsAt.x - roomLeft - 16), h: screenH - roomTop - insets.bottom - 16 }
       : { w: screenW - 64, h: Math.max(80, optionsAt.y - roomTop - 16) };
     const fits = Math.min(SPOT_MAX_ZOOM, Math.max(MIN_ZOOM, SPOT_FILL * Math.min(room.w / Math.max(1, bw), room.h / Math.max(1, bh))));
     // (Panned only: kept as zoomed, unless they wouldn't fit.)
     const z = spot.panOnly ? Math.min(fits, Math.hypot(cam.a, cam.b)) : fits;
-    const at = sideways ? { x: roomLeft + room.w / 2, y: roomTop + room.h / 2 } : { x: screenW / 2, y: roomTop + room.h / 2 };
+    const at = beside ? { x: roomLeft + room.w / 2, y: roomTop + room.h / 2 } : { x: screenW / 2, y: roomTop + room.h / 2 };
     const a = z * Math.cos(turn);
     const b = z * Math.sin(turn);
     const to = { a, b, tx: at.x - (a * mid.x - b * mid.y), ty: at.y - (b * mid.x + a * mid.y) };
@@ -8070,7 +8078,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         outline={tokenOutline(cropTokenShape)}
         title="Crop the token’s art"
         // (Cut out: cropped square round what's to be cut out, then cut out of it, where this phone can.)
-        shapes={TOKEN_SHAPES.filter(({ shape }) => shape !== 'cutout' || canCutOut()).map(({ shape, name }) => ({ key: shape, name, outline: tokenOutline(shape) }))}
+        shapes={TOKEN_SHAPES.filter(({ shape }) => shape !== 'cutout' || canCutOut()).map(({ shape, name }) => ({ key: shape, name, outline: tokenOutline(shape), symbol: shape === 'cutout' ? ('scissors' as const) : undefined }))}
         shape={cropTokenShape}
         onShape={(key) => {
           // Cutting out is part of Pro (but on the Playground, to try it).
@@ -8150,6 +8158,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               : undefined
         }
         onPlace={(rect) => lastWindow.set({ rect })}
+        onSheetTop={sliderSpot ? (y) => setOptionsAt({ x: 0, y, above: true }) : undefined}
         onClose={() => {
           finishScale();
           setMenu(null);

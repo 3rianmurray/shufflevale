@@ -82,6 +82,8 @@ interface Props {
   place?: { kind: 'window'; at?: Point; from?: Rect; avoid?: Rect } | { kind: 'drop'; corner?: 'right' } | { kind: 'center' };
   /** A window says where it is (its corner and size) as it opens and wherever it's let go, for a follow-up to open there. */
   onPlace?: (rect: Rect) => void;
+  /** A sheet from the bottom says where its top is on screen, once laid out (for what it's about to be framed above it). */
+  onSheetTop?: (y: number) => void;
   /** Nothing behind it darkened (over a table: what it changes stays in plain sight); a tap there still closes it. */
   clear?: boolean;
   /** Goes at once when closed, with no slide (e.g. for another screen to come up straight after: see `afterClose`). */
@@ -476,7 +478,10 @@ export function ActionSheet(props: Props) {
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
       </Animated.View>
       <Animated.View
-        onLayout={(e) => measure(e.nativeEvent.layout.height)}
+        onLayout={(e) => {
+          measure(e.nativeEvent.layout.height);
+          props.onSheetTop?.(e.nativeEvent.layout.y);
+        }}
         style={[
           pad ? styles.padSheet : styles.sheet,
           { paddingBottom: insets.bottom + 8 },
