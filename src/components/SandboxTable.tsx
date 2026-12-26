@@ -3920,9 +3920,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const rename = askName;
 
   /** The room things are fitted into: between the top bar's buttons and the top of the hand's tabs (as it is now: open, or folded away). */
-  // (With the buttons hidden there's no top bar, nor hand: the whole screen inside its safe edges, the eye ignored.)
   const fitSpace = (w: number) => {
-    const top = insets.top + (bare ? 0 : TOP_BAR_H);
+    const top = insets.top + TOP_BAR_H;
     const bottom = handTop - HAND_TAB_H;
     return { x: FIT_MARGIN, y: top + FIT_MARGIN, w: w - FIT_MARGIN * 2, h: bottom - top - FIT_MARGIN * 2 };
   };
