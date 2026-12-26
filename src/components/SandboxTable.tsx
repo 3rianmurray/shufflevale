@@ -4810,17 +4810,22 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     haptics.tick();
     setTimeout(() => latest.get().saveCamera(), SPOT_MS + 50);
   };
-  // The phone turned while the camera was still on what it was fitted to: fitted again to the new screen, now it's laid
-  // out (its top bar, hand and safe edges as they are this way up).
+  // The room for it changed while the camera was still on what it was fitted to: fitted again. The phone turned (the
+  // new screen laid out: its top bar, hand and safe edges as they are this way up), or the buttons hidden or shown.
   const roomNow = view ? fitSpace(view.w) : null;
   useEffect(() => {
     const f = framed.get();
-    if (!f.pending || !f.again || !roomNow) return;
+    if (!f.again || !f.camera || !roomNow) return;
+    // (Turned, the camera's been moved to keep the middle in the middle: layOut marked it, before that.)
+    if (!f.pending && !sameView(readCamera(), f.camera)) return;
     const cam = f.again(readCamera(), roomNow);
     if (zoomedTo.get()) zoomedTo.set(cam);
+    const turned = f.pending;
     framed.set(cam, f.again);
-    writeCamera(cam);
-    setTimeout(() => latest.get().saveCamera(), 50);
+    // (Turned, straight there, as the screen turns; the buttons hidden or shown, glided there.)
+    if (turned) writeCamera(cam);
+    else glideCamera(cam);
+    setTimeout(() => latest.get().saveCamera(), (turned ? 0 : SPOT_MS) + 50);
   }, [roomNow?.x, roomNow?.y, roomNow?.w, roomNow?.h]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // (On iPad the camera's left be: the options float beside it instead.)
