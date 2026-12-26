@@ -30,6 +30,8 @@ export interface TableControls {
    * the middle of where their panel comes to rest (`centerX`, on screen).
    */
   tools?: { open: boolean; toggle: () => void; centerX: number };
+  /** Room kept clear at the right, from the screen's edge (the table's eye is in the corner there). */
+  rightRoom?: number;
   /** An online table's: the code to join it by, who's playing (and their colors), whether it's connected, and the slider through the moves, playing others' last (if it can). */
   online?: { code: string; players: { name: string; color: string; away: boolean; turn: boolean }[]; live: boolean; replay?: () => void };
 }
@@ -69,7 +71,7 @@ export function TableTopBar({ controls }: { controls: TableControls | null }) {
   ) : null;
   return (
     // Clear of the notch at either side too, on an iPhone turned on its side.
-    <View style={[styles.bar, { paddingTop: insets.top + 6, paddingLeft: 12 + insets.left, paddingRight: 12 + insets.right }]}>
+    <View style={[styles.bar, { paddingTop: insets.top + 6, paddingLeft: 12 + insets.left, paddingRight: controls?.rightRoom ?? 12 + insets.right }]}>
       <View style={styles.pair}>
         <TourSpot id="table.back">
           <RoundButton

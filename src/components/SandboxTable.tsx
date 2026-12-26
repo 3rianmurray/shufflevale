@@ -6634,10 +6634,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       // Its button over the middle of where the panel comes to rest.
       online: online && { code: online.code, players: playersInOrder(online, table).map((s) => ({ name: playerName(table, s), color: seatColor(s), away: !!online.here && s !== online.seat && !online.here.includes(s), turn: whoseTurn(online, table) === s })), live: online.status === 'online', replay: online.status === 'connecting' ? undefined : () => void replayOnline(id) },
       tools: sideways ? { open: toolsOpen, toggle: () => latestToggleTools.get()(), centerX: insets.left + TOOLS_W_SIDEWAYS / 2 } : undefined,
+      // (Clear of the eye in the corner.)
+      rightRoom: eyeRight + SHOW_BUTTONS + 8,
     });
     // (Not whenever anything about it online changes.)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, online?.code, online?.status, online?.seats, online?.here, history.length, future.length, carrying, replay, onControls, table, latestUndo, latestRedo, searching, setMenu, sideways, toolsOpen, latestToggleTools, insets.left, bare, typing]);
+  }, [id, online?.code, online?.status, online?.seats, online?.here, history.length, future.length, carrying, replay, onControls, table, latestUndo, latestRedo, searching, setMenu, sideways, toolsOpen, latestToggleTools, insets.left, insets.right, bare, typing]);
   // The buttons hidden: undo and redo come up faintly beside the eye while things are moved or changed, and fade
   // away a moment after they stop.
   // The eye's room from the right edge and the top: snug in the corner. On a sideways iPhone, whatever its safe area
@@ -7728,19 +7730,27 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           name={(seat) => playerName(table, seat)}
         />
       ) : null}
-      {/* The buttons hidden: a faint eye in the top right, level with where the top bar's buttons are, to bring them back. */}
-      {bare && !searchMounted ? (
-        <Animated.View style={[styles.eyeSpot, { top: eyeTop, right: eyeRight }, eyeFadeStyle]} pointerEvents="box-none">
+      {/*
+        The eye, always in the top right corner, level with the top bar's buttons: with them showing, one of them,
+        hiding them; with them hidden, faint, bringing them back. (Not while a search or typing covers the bar.)
+      */}
+      {!searchMounted && (bare || !typing) ? (
+        <Animated.View style={[styles.eyeSpot, { top: eyeTop, right: eyeRight }, bare ? eyeFadeStyle : null]} pointerEvents="box-none">
           <Pressable
             onPress={() => {
-              setBare(false);
+              if (!bare && toolsOpen) showTools(false);
+              setBare(!bare);
               haptics.tick();
             }}
             hitSlop={10}
             accessibilityRole="button"
-            accessibilityLabel="Show buttons"
-            style={({ pressed }) => [styles.showButtons, styles.undoPeekButton, pressed && { opacity: 0.5 }]}>
-            <SymbolView name={{ ios: 'eye', android: 'visibility', web: 'visibility' }} size={18} tintColor="rgba(255,255,255,0.75)" />
+            accessibilityLabel={bare ? 'Show buttons' : 'Hide buttons'}
+            style={({ pressed }) => [styles.showButtons, styles.undoPeekButton, !bare && styles.eyeShown, pressed && { opacity: 0.5 }]}>
+            <SymbolView
+              name={bare ? { ios: 'eye', android: 'visibility', web: 'visibility' } : { ios: 'eye.slash', android: 'visibility_off', web: 'visibility_off' }}
+              size={18}
+              tintColor={bare ? 'rgba(255,255,255,0.75)' : colors.text}
+            />
           </Pressable>
         </Animated.View>
       ) : null}
@@ -8839,6 +8849,8 @@ const styles = StyleSheet.create({
   typingGripBar: { width: 3, height: 14, borderRadius: 1.5, backgroundColor: colors.accentText },
   /** Where the eye is (it fades in and out within it). */
   eyeSpot: { position: 'absolute', width: SHOW_BUTTONS, height: SHOW_BUTTONS },
+  /** The eye with the buttons showing: glass, like the top bar's buttons beside it. */
+  eyeShown: { backgroundColor: 'rgba(8,18,26,0.55)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.22)' },
   /** The selection's buttons while the tools lie over them: dimmed, and doing nothing till they're put away. */
   waiting: { opacity: 0.5 },
   moreButtonLook: { backgroundColor: 'rgba(8,18,26,0.85)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.3)' },
