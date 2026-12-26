@@ -9,6 +9,7 @@ import { whileBusy } from '../lib/busy';
 import { useDecks } from '../lib/DecksContext';
 import * as haptics from '../lib/haptics';
 import { askName } from '../lib/names';
+import { uprightThen } from '../lib/phoneOrientation';
 import { clearNotifications, startNotifications, wantNotifications } from '../lib/online/notify';
 import {
   changeRules,
@@ -138,10 +139,13 @@ export const changeUsername = (then?: () => void) =>
 /** Leaves a guest's table's screen, then does something that takes the table away. (A host's stays.) */
 function leaveScreen(id: string, then: () => void) {
   if (!isGuestTable(id)) return then();
-  if (router.canGoBack()) router.back();
-  else router.replace('/');
-  // Once it's slid away.
-  setTimeout(then, 600);
+  // (On a phone on its side, turned upright first: see uprightThen.)
+  uprightThen(() => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
+    // Once it's slid away.
+    setTimeout(then, 600);
+  });
 }
 
 /** Asks, then a guest leaves a table. */
