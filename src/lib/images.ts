@@ -3,7 +3,7 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { decode as decodeJpeg } from 'jpeg-js';
 
 import { edgeColor } from './faceColor';
-import { pngHasTransparency } from './pngAlpha';
+import { pngHasTransparency, pngIsCardShaped } from './pngAlpha';
 
 /** Saved cards are scaled down to this height, which is plenty for any phone screen. */
 const MAX_OUTPUT_HEIGHT = 1400;
@@ -41,6 +41,26 @@ export async function hasTransparency(uri: string): Promise<boolean> {
     const file = new File(small.uri);
     try {
       return pngHasTransparency(await file.bytes());
+    } finally {
+      if (file.exists) file.delete();
+    }
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a picture is an ordinary card's, even if it has see-through parts: a PNG clear only at its rounded
+ * corners is; a die-cut shape isn't (see pngIsCardShaped).
+ */
+export async function isCardShaped(uri: string): Promise<boolean> {
+  if (!isPng(uri)) return true;
+  try {
+    const ref = await ImageManipulator.manipulate(uri).resize({ width: ALPHA_CHECK_WIDTH }).renderAsync();
+    const small = await ref.saveAsync({ format: SaveFormat.PNG });
+    const file = new File(small.uri);
+    try {
+      return pngIsCardShaped(await file.bytes());
     } finally {
       if (file.exists) file.delete();
     }

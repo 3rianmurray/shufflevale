@@ -239,6 +239,7 @@ import { SCROLL_HINT_H, ScrollHint } from './ScrollHint';
 import { WoodRail } from './Tabletop';
 import { TABLE_THEMES, THEME_KEYS, themeOf } from '../lib/tableThemes';
 import { imageUri, importImage, isSeeThrough, loadSettings, saveSettings } from '../lib/storage';
+import { knownDieCut, useDieCut } from '../lib/dieCut';
 import { canCutOut, cutOut } from '../lib/subjectLift';
 import { isExampleTable, resetExampleLabel, useExamples } from '../lib/examples';
 import { unionOf } from '../lib/windowSpot';
@@ -7515,11 +7516,11 @@ function lassoRetrace(line: { x: number; y: number }[], to: { x: number; y: numb
 }
 
 /**
- * How many paper edges show under a pile's top card: none for one card, nor under a see-through card (a die-cut shape),
- * where they'd show round it.
+ * How many paper edges show under a pile's top card: none for one card, nor under a die-cut card, where they'd show
+ * round it (a card whose picture only has clear rounded corners gets them, as any card does).
  */
 function pileEdges(count: number, deck: Deck, card: Deck['cards'][number] | undefined, faceUp: boolean): number {
-  return isSeeThrough(faceUp ? card?.image : (card?.back ?? deck.backImage)) ? 0 : Math.max(0, Math.min(2, count - 1));
+  return knownDieCut(faceUp ? card?.image : (card?.back ?? deck.backImage)) ? 0 : Math.max(0, Math.min(2, count - 1));
 }
 
 /** A stack on the table: its top card (and edges below it, for more than one), turned as it lies. */
@@ -7547,16 +7548,17 @@ const StackView = memo(function StackView({
 }) {
   const gone = new Set(hidden ? hidden.split(',') : []);
   const shown = gone.size ? stack.cards.filter((c) => !gone.has(c.iid)) : stack.cards;
-  if (!shown.length || !deck) return null;
-  const top = shown[shown.length - 1];
-  const topDeck = decks.get(top.deckId) ?? deck;
-  const card = topDeck.cards.find((c) => c.id === top.cardId);
-  const showing = top.faceUp ? card?.image : (card?.back ?? topDeck.backImage);
+  const top = shown.length ? shown[shown.length - 1] : undefined;
+  const topDeck = top && deck ? (decks.get(top.deckId) ?? deck) : undefined;
+  const card = top ? topDeck?.cards.find((c) => c.id === top.cardId) : undefined;
+  const showing = top?.faceUp ? card?.image : (card?.back ?? topDeck?.backImage);
+  const dieCut = useDieCut(showing);
+  if (!top || !topDeck || !deck) return null;
   // The deck's corners (as rounded as in the deck editor), for its outline.
   const radius = cardRadius(topDeck, size.w);
   // A pile of die-cut cards has no paper edges to show (see pileEdges): the two cards under the top one peek out
   // from beneath it instead, each a little further down and right.
-  const under = isSeeThrough(showing) ? shown.slice(-3, -1) : [];
+  const under = dieCut ? shown.slice(-3, -1) : [];
   const peek = Math.max(3, size.w * 0.03);
   return (
     <View
