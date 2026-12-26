@@ -7172,136 +7172,181 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               }}
               showsVerticalScrollIndicator={false}>
               <Text style={styles.toolsTitle}>Tools</Text>
-              {(
-                [
-                  ['square.grid.3x3', 'grid_on', 'Snap to grid', gridOn, (on: boolean) => ({ snapToGrid: on }), 'Cards put down line up on the grid. Cards already on the table stay put.'],
-                  ['grid', 'grid_4x4', 'Show grid', !!table.showGrid, (on: boolean) => ({ showGrid: on }), 'Draws the grid’s lines on the table.'],
-                  ['number', 'tag', 'Stack counts', !table.hideCounts, (on: boolean) => ({ hideCounts: !on }), 'Shows how many cards each stack holds.'],
-                  ['hand.raised', 'back_hand', 'Hands', !table.hideHands, (on: boolean) => ({ hideHands: on ? undefined : true }), 'Shows the hands’ tray. Hidden, the hands keep their cards.'],
-                  ['lock', 'lock', 'Lock camera', !!table.lockCamera, (on: boolean) => ({ lockCamera: on }), 'The view stays put: sliding, zooming and turning the table do nothing. Cards still move, and a double tap still zooms.'],
-                  ['lock.rotation', 'screen_lock_rotation', 'Lock rotation', !!table.lockRotation, (on: boolean) => ({ lockRotation: on || undefined }), 'Two fingers still slide and zoom the table, but don’t turn it.'],
-                ] as const
-              ).filter(([, , label]) => label !== 'Hands' || !handsOff).map(([ios, android, label, value, change, hint]) => (
-                <View key={label} style={styles.toolRow}>
-                  <SymbolView name={{ ios, android, web: android }} size={18} tintColor={colors.text} />
-                  <Text style={styles.toolText}>{label}</Text>
-                  <Switch
-                    value={value}
-                    onValueChange={(on) => {
-                      updateSandbox({ ...table, ...change(on) });
-                      haptics.tick();
-                    }}
-                    trackColor={{ true: colors.accent, false: undefined }}
-                    accessibilityLabel={label}
-                    accessibilityHint={hint}
-                  />
-                </View>
-              ))}
-              {/* The app's sounds (for every table), so it's kept with the rest of the tools. */}
-              <View style={styles.toolRow}>
-                <SymbolView name={{ ios: 'speaker.wave.2', android: 'volume_up', web: 'volume_up' }} size={18} tintColor={colors.text} />
-                <Text style={styles.toolText}>Sounds</Text>
-                <Switch
-                  value={soundsOn()}
-                  onValueChange={(on) => {
-                    setSoundsOn(on);
-                    setSoundsShown((n) => n + 1);
-                    haptics.tick();
-                  }}
-                  trackColor={{ true: colors.accent, false: undefined }}
-                  accessibilityLabel="Sounds"
-                  accessibilityHint="Card, dice, timer and counter sounds. The phone's silent switch also mutes them."
-                />
-              </View>
-              {/* Just the table: every button hidden (on this phone), the eye in the top right bringing them back. */}
-              <View style={styles.toolRow}>
-                <SymbolView name={{ ios: 'eye.slash', android: 'visibility_off', web: 'visibility_off' }} size={18} tintColor={colors.text} />
-                <Text style={styles.toolText}>Hide buttons</Text>
-                <Switch
-                  value={bare}
-                  onValueChange={(on) => {
-                    if (on && toolsOpen) showTools(false);
-                    setBare(on);
-                    haptics.tick();
-                  }}
-                  trackColor={{ true: colors.accent, false: undefined }}
-                  accessibilityLabel="Hide buttons"
-                  accessibilityHint="Shows just the table. The eye in the top right brings the buttons back."
-                />
-              </View>
-              {/* The grid's size: its spacing, for snapping and its lines (shown for a moment as it's chosen). */}
-              <Text style={styles.toolLabel}>Grid size</Text>
-              <View style={styles.toolSegment}>
-                {(Object.entries(GRID_SIZES) as [keyof typeof GRID_SIZES, number][]).map(([name, step]) => (
+              {/*
+                What's used all through a game, first: round buttons in one row. Each keeps its place, grayed out while
+                there's nothing for it (Zones till there's a zone, Paste till something's copied).
+              */}
+              <View style={styles.toolQuickRow}>
+                {(
+                  [
+                    [
+                      'arrow.up.left.and.arrow.down.right',
+                      'fit_screen',
+                      'Fit All',
+                      true,
+                      () => {
+                        fitView(table);
+                        // After a few times: the quick pinch does this too.
+                        offerTipAfterUses('tables-quick-pinch', undefined, 900);
+                      },
+                    ],
+                    // The table's zones, by name, to jump to (views kept, as it were).
+                    ['square.dashed', 'crop_free', 'Zones', !!table.pieces?.some((p) => p.kind === 'zone'), () => setMenu({ kind: 'zones' })],
+                    // Cards and components alike: one menu, adding in the middle of the view (holding the table adds right where it's held).
+                    [
+                      'plus.circle',
+                      'add_circle',
+                      'Add',
+                      true,
+                      () => {
+                        setAddAt(null);
+                        setMenu({ kind: 'components' });
+                      },
+                    ],
+                    ['doc.on.clipboard', 'content_paste', 'Paste', !!clip, () => pasteClip(true)],
+                  ] as const
+                ).map(([ios, android, label, on, run]) => (
                   <Pressable
-                    key={name}
+                    key={label}
+                    disabled={!on}
                     onPress={() => {
-                      updateSandbox({ ...table, gridStep: step });
-                      haptics.tick();
-                      // The lines for a moment, to see the spacing chosen.
-                      const peek = Date.now();
-                      latestPeek.set(peek);
-                      setGridPeek(peek);
-                      gridFade.set(1);
-                      // Then they fade away (unless another size has been chosen meanwhile), and go.
-                      setTimeout(() => {
-                        if (latestPeek.get() === peek) gridFade.set(withTiming(0, { duration: GRID_FADE_MS }));
-                      }, GRID_PEEK_MS);
-                      setTimeout(() => {
-                        if (latestPeek.get() === peek) setGridPeek(0);
-                      }, GRID_PEEK_MS + GRID_FADE_MS);
+                      showTools(false);
+                      run();
                     }}
                     accessibilityRole="button"
-                    accessibilityLabel={`${name} grid`}
-                    accessibilityState={{ selected: gridStep === step }}
-                    style={[styles.toolSegmentItem, gridStep === step && styles.toolSegmentOn]}>
-                    <Text style={[styles.toolSegmentText, gridStep === step && { color: colors.accentText }]}>
-                      {name === 'small' ? 'Small' : name === 'medium' ? 'Medium' : 'Large'}
+                    accessibilityLabel={label === 'Add' ? 'Add to Table' : label}
+                    accessibilityState={{ disabled: !on }}
+                    style={({ pressed }) => [styles.toolQuick, !on && { opacity: 0.35 }, pressed && { opacity: 0.6 }]}>
+                    <View style={styles.toolQuickIcon}>
+                      <SymbolView name={{ ios, android, web: android }} size={20} tintColor={colors.accent} />
+                    </View>
+                    <Text style={styles.toolQuickText} numberOfLines={1}>
+                      {label}
                     </Text>
                   </Pressable>
                 ))}
               </View>
               <View style={styles.toolDivider} />
+              {/*
+                The switches: the two flipped during a game first, then the grid's (snapping, its lines, its size), then
+                what's set once and left.
+              */}
               {(
                 [
-                  [
-                    'arrow.up.left.and.arrow.down.right',
-                    'fit_screen',
-                    'Fit All',
-                    () => {
-                      fitView(table);
-                      // After a few times: the quick pinch does this too.
-                      offerTipAfterUses('tables-quick-pinch', undefined, 900);
-                    },
-                  ],
+                  ['lock', 'lock', 'Lock camera', !!table.lockCamera, (on: boolean) => ({ lockCamera: on }), 'The view stays put: sliding, zooming and turning the table do nothing. Cards still move, and a double tap still zooms.'],
+                  'hide',
+                  ['square.grid.3x3', 'grid_on', 'Snap to grid', gridOn, (on: boolean) => ({ snapToGrid: on }), 'Cards put down line up on the grid. Cards already on the table stay put.'],
+                  ['grid', 'grid_4x4', 'Show grid', !!table.showGrid, (on: boolean) => ({ showGrid: on }), 'Draws the grid’s lines on the table.'],
+                  'gridSize',
+                  ['number', 'tag', 'Stack counts', !table.hideCounts, (on: boolean) => ({ hideCounts: !on }), 'Shows how many cards each stack holds.'],
+                  ['hand.raised', 'back_hand', 'Hands', !table.hideHands, (on: boolean) => ({ hideHands: on ? undefined : true }), 'Shows the hands’ tray. Hidden, the hands keep their cards.'],
+                  ['lock.rotation', 'screen_lock_rotation', 'Lock rotation', !!table.lockRotation, (on: boolean) => ({ lockRotation: on || undefined }), 'Two fingers still slide and zoom the table, but don’t turn it.'],
+                  'sounds',
+                ] as const
+              )
+                .filter((row) => typeof row === 'string' || row[2] !== 'Hands' || !handsOff)
+                .map((row) =>
+                  row === 'hide' ? (
+                    // Just the table: every button hidden (on this phone), the eye in the top right bringing them back.
+                    <View key={row} style={styles.toolRow}>
+                      <SymbolView name={{ ios: 'eye.slash', android: 'visibility_off', web: 'visibility_off' }} size={18} tintColor={colors.text} />
+                      <Text style={styles.toolText}>Hide buttons</Text>
+                      <Switch
+                        value={bare}
+                        onValueChange={(on) => {
+                          if (on && toolsOpen) showTools(false);
+                          setBare(on);
+                          haptics.tick();
+                        }}
+                        trackColor={{ true: colors.accent, false: undefined }}
+                        accessibilityLabel="Hide buttons"
+                        accessibilityHint="Shows just the table. The eye in the top right brings the buttons back."
+                      />
+                    </View>
+                  ) : row === 'sounds' ? (
+                    // The app's sounds (for every table), so it's kept with the rest of the tools.
+                    <View key={row} style={styles.toolRow}>
+                      <SymbolView name={{ ios: 'speaker.wave.2', android: 'volume_up', web: 'volume_up' }} size={18} tintColor={colors.text} />
+                      <Text style={styles.toolText}>Sounds</Text>
+                      <Switch
+                        value={soundsOn()}
+                        onValueChange={(on) => {
+                          setSoundsOn(on);
+                          setSoundsShown((n) => n + 1);
+                          haptics.tick();
+                        }}
+                        trackColor={{ true: colors.accent, false: undefined }}
+                        accessibilityLabel="Sounds"
+                        accessibilityHint="Card, dice, timer and counter sounds. The phone's silent switch also mutes them."
+                      />
+                    </View>
+                  ) : row === 'gridSize' ? (
+                    // The grid's size: its spacing, for snapping and its lines (shown for a moment as it's chosen).
+                    <View key={row} style={styles.toolGridSize}>
+                      <Text style={styles.toolLabel}>Grid size</Text>
+                      <View style={styles.toolSegment}>
+                        {(Object.entries(GRID_SIZES) as [keyof typeof GRID_SIZES, number][]).map(([name, step]) => (
+                          <Pressable
+                            key={name}
+                            onPress={() => {
+                              updateSandbox({ ...table, gridStep: step });
+                              haptics.tick();
+                              // The lines for a moment, to see the spacing chosen.
+                              const peek = Date.now();
+                              latestPeek.set(peek);
+                              setGridPeek(peek);
+                              gridFade.set(1);
+                              // Then they fade away (unless another size has been chosen meanwhile), and go.
+                              setTimeout(() => {
+                                if (latestPeek.get() === peek) gridFade.set(withTiming(0, { duration: GRID_FADE_MS }));
+                              }, GRID_PEEK_MS);
+                              setTimeout(() => {
+                                if (latestPeek.get() === peek) setGridPeek(0);
+                              }, GRID_PEEK_MS + GRID_FADE_MS);
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${name} grid`}
+                            accessibilityState={{ selected: gridStep === step }}
+                            style={[styles.toolSegmentItem, gridStep === step && styles.toolSegmentOn]}>
+                            <Text style={[styles.toolSegmentText, gridStep === step && { color: colors.accentText }]}>
+                              {name === 'small' ? 'Small' : name === 'medium' ? 'Medium' : 'Large'}
+                            </Text>
+                          </Pressable>
+                        ))}
+                      </View>
+                    </View>
+                  ) : (
+                    <View key={row[2]} style={styles.toolRow}>
+                      <SymbolView name={{ ios: row[0], android: row[1], web: row[1] }} size={18} tintColor={colors.text} />
+                      <Text style={styles.toolText}>{row[2]}</Text>
+                      <Switch
+                        value={row[3]}
+                        onValueChange={(on) => {
+                          updateSandbox({ ...table, ...row[4](on) });
+                          haptics.tick();
+                        }}
+                        trackColor={{ true: colors.accent, false: undefined }}
+                        accessibilityLabel={row[2]}
+                        accessibilityHint={row[5]}
+                      />
+                    </View>
+                  ),
+                )}
+              <View style={styles.toolDivider} />
+              {/* What's done to the table now and then. */}
+              {(
+                [
                   // Everything moved together into the middle of the table, as it's laid out; then all of it in view.
                   [
                     'scope',
                     'center_focus_strong',
-                    'Center on Table',
+                    'Center to Table',
                     () => {
                       const centered = centerOnTable(table, size);
                       if (centered !== table) commit(centered);
                       fitView(centered);
                     },
                   ],
-                  // Once there's a zone: the table's zones, by name, to jump to (views kept, as it were).
-                  ...(table.pieces?.some((p) => p.kind === 'zone')
-                    ? ([['square.dashed', 'crop_free', 'Zones', () => setMenu({ kind: 'zones' })]] as const)
-                    : []),
-                  // Cards and components alike: one menu.
-                  [
-                    'plus.circle',
-                    'add_circle',
-                    'Add to Table',
-                    () => {
-                      // In the middle of the view (holding the table adds right where it's held).
-                      setAddAt(null);
-                      setMenu({ kind: 'components' });
-                    },
-                  ],
-                  // Once something's been copied.
-                  ...(clip ? ([['doc.on.clipboard', 'content_paste', 'Paste', () => pasteClip(true)]] as const) : []),
                   ['wand.and.stars', 'auto_fix_high', 'Clean Up', cleanUp],
                   ...(canClear ? ([['rectangle.stack', 'layers', 'Gather by Deck', gatherUp]] as const) : []),
                   ['trash', 'delete', `Trash${(table.trash?.length ?? 0) + (table.trashPieces?.length ?? 0) ? ` (${(table.trash?.length ?? 0) + (table.trashPieces?.length ?? 0)})` : ''}`, () => setTrashOpen(true)],
@@ -8637,6 +8682,22 @@ const styles = StyleSheet.create({
   toolSegmentOn: { backgroundColor: colors.accent },
   toolSegmentText: { color: colors.text, fontSize: 13, fontWeight: '600' },
   toolDivider: { height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.18)', marginVertical: 2 },
+  // The row of round buttons at the top (as a long-press menu's are).
+  toolQuickRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  toolQuick: { width: 48, alignItems: 'center', gap: 5 },
+  toolQuickIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.25)',
+  },
+  toolQuickText: { color: colors.text, fontSize: 11, fontWeight: '600' },
+  // Grid size: its label over its choices, kept together as one of the list.
+  toolGridSize: { gap: 8 },
   toolButton: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
   toolButtonText: { color: colors.text, fontSize: 15, fontWeight: '600' },
   toolsTab: {
