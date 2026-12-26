@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { zlibSync } from 'fflate';
 
-import { pngHasTransparency } from './pngAlpha.ts';
+import { pngDrawnBox, pngHasTransparency, pngIsCardShaped } from './pngAlpha.ts';
 
 /** A PNG chunk: length, type, data and a (dummy) checksum, which the reader doesn't check. */
 function chunk(type: string, data: Uint8Array): Uint8Array {
@@ -57,6 +57,27 @@ test('gray with alpha, and no alpha channel at all', () => {
   // A color key makes an RGB image see-through.
   assert.equal(pngHasTransparency(png(4, 4, 2, () => [1, 2, 3], 0, [chunk('tRNS', new Uint8Array([0, 1, 0, 2, 0, 3]))])), true);
 });
+test('a card with clear rounded corners is card-shaped; a die-cut shape is not', () => {
+  // 40 by 60, clear only in a 3 by 3 square at each corner.
+  const corner = (x: number, y: number) => (x < 3 || x > 36) && (y < 3 || y > 56);
+  assert.equal(pngIsCardShaped(png(40, 60, 6, (x, y) => [9, 9, 9, corner(x, y) ? 0 : 255])), true);
+  // A circle in the middle, clear round it.
+  const circle = (x: number, y: number) => (x - 20) ** 2 + (y - 30) ** 2 < 18 ** 2;
+  assert.equal(pngIsCardShaped(png(40, 60, 6, (x, y) => [9, 9, 9, circle(x, y) ? 255 : 0])), false);
+  // A shape solid midway along every side but with a big hole: too much is clear.
+  assert.equal(pngIsCardShaped(png(40, 60, 6, (x, y) => [9, 9, 9, x > 8 && x < 32 && y > 10 && y < 50 && x !== 20 ? 0 : 255])), false);
+  // No alpha at all: an ordinary card.
+  assert.equal(pngIsCardShaped(png(4, 4, 2, () => [1, 2, 3])), true);
+});
 test('not a PNG at all', () => {
   assert.equal(pngHasTransparency(new Uint8Array([255, 216, 255, 224, 0, 16])), false);
+  assert.equal(pngDrawnBox(new Uint8Array([255, 216, 255, 224, 0, 16])), null);
+});
+test('where a cut-out is drawn: the box round what isn’t clear', () => {
+  // Drawn from (2, 1) to (5, 3) on a 10 by 5 picture.
+  for (const filter of [0, 1, 2]) {
+    const box = pngDrawnBox(png(10, 5, 6, (x, y) => [9, 9, 9, x >= 2 && x <= 5 && y >= 1 && y <= 3 ? 255 : 0], filter));
+    assert.deepEqual(box, { x0: 0.2, y0: 0.2, x1: 0.6, y1: 0.8 });
+  }
+  assert.equal(pngDrawnBox(png(4, 4, 6, () => [1, 2, 3, 0])), null);
 });
