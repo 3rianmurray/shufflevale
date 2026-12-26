@@ -62,7 +62,17 @@ test('a thing double-tapped is zoomed onto once, and the next double tap zooms o
   const onto = zoomOnto(fit, zone, space);
   assert.ok(cameraZoom(onto) < 1);
   assert.equal(doubleTapZoom(fit, fit, onto, null), 'in');
-  assert.equal(doubleTapZoom(onto, fit, zoomOnto(onto, zone, space), onto), 'out');
+  assert.equal(doubleTapZoom(onto, fit, zoomOnto(onto, zone, space), onto, true), 'out');
+});
+
+test('from one thing zoomed onto, a double tap on the one next to it moves on to it', () => {
+  const art = { x: 500, y: 500, w: 200, h: 150, angle: 0 };
+  const next = { x: 720, y: 500, w: 200, h: 150, angle: 0 };
+  const onto = zoomOnto(upright, art, space);
+  const there = zoomOnto(onto, next, space);
+  assert.equal(doubleTapZoom(onto, upright, there, onto, true), 'in');
+  // And on that one, another double tap goes out.
+  assert.equal(doubleTapZoom(there, upright, zoomOnto(there, next, space), there, true), 'out');
 });
 
 test('a small table that fits only zoomed in still goes in once, then out', () => {
