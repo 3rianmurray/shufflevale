@@ -112,12 +112,15 @@ export function CropModal({ uris, ratio, roundness, onRoundness, onDone, onCance
   const visible = uris.length > 0;
   const source = loaded && loaded.index === index ? loaded : null;
 
+  // (Loaded again only for another picture: not whenever it's drawn again, a shape chosen say, which would put the
+  // picture back as it started.)
+  const uri = visible && index < uris.length ? uris[index] : null;
   useEffect(() => {
-    if (!visible || index >= uris.length) return;
+    if (!uri) return;
     let canceled = false;
     (async () => {
       try {
-        const img = await loadUpright(uris[index]);
+        const img = await loadUpright(uri);
         if (canceled) return;
         setT(INITIAL);
         setLoaded({ index, uri: img.uri, w: img.width, h: img.height });
@@ -128,7 +131,7 @@ export function CropModal({ uris, ratio, roundness, onRoundness, onDone, onCance
     return () => {
       canceled = true;
     };
-  }, [visible, uris, index]);
+  }, [uri, index]);
 
   const responder = useMemo(() => {
     if (!source || !area) return null;
