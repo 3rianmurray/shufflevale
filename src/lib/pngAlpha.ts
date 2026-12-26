@@ -99,6 +99,38 @@ export function pngHasTransparency(bytes: Uint8Array): boolean {
   return found;
 }
 
+/** At most this share of a card-shaped picture is see-through: clear rounded corners, nothing more. */
+const CORNERS_ONLY = 0.05;
+/** How far in from the edge a card-shaped picture is looked at (a soft rim's pixels can be part clear). */
+const EDGE_INSET = 2;
+
+/**
+ * Whether a PNG with see-through parts is still an ordinary card, only with clear rounded corners: solid midway
+ * along every side, and next to nothing clear. A die-cut shape isn't. Can't be told (no alpha this reads): not.
+ */
+export function pngIsCardShaped(bytes: Uint8Array): boolean {
+  const png = readPng(bytes);
+  if (!png) return false;
+  if (!hasAlphaChannel(png)) return !png.hasTrns;
+  if (!readable(png)) return false;
+  const { width, height } = png;
+  const left = Math.min(EDGE_INSET, width - 1);
+  const right = Math.max(0, width - 1 - EDGE_INSET);
+  const top = Math.min(EDGE_INSET, height - 1);
+  const bottom = Math.max(0, height - 1 - EDGE_INSET);
+  const midX = width >> 1;
+  const midY = height >> 1;
+  let clear = 0;
+  let solidSides = true;
+  eachAlphaRow(png, (y, alphaAt) => {
+    for (let x = 0; x < width; x++) if (alphaAt(x) < SOLID) clear++;
+    if ((y === top || y === bottom) && alphaAt(midX) < SOLID) solidSides = false;
+    if (y === midY && (alphaAt(left) < SOLID || alphaAt(right) < SOLID)) solidSides = false;
+    return !solidSides;
+  });
+  return solidSides && clear / (width * height) <= CORNERS_ONLY;
+}
+
 /**
  * Where a PNG's drawn part is (the box round every pixel that isn't all but clear), as shares of its width and
  * height; or nothing, if it can't be told (no alpha this reads) or nothing's drawn.
