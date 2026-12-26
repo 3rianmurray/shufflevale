@@ -28,6 +28,8 @@ export interface TableControls {
    * the middle of where their panel comes to rest (`centerX`, on screen).
    */
   tools?: { open: boolean; toggle: () => void; centerX: number };
+  /** Room kept clear at the right, from the screen's edge (the table's eye is in the corner there). */
+  rightRoom?: number;
 }
 
 /** Back to the screen before, or home if there isn't one (e.g. the app was reloaded straight onto the table). */
@@ -55,7 +57,7 @@ export function TableTopBar({ controls }: { controls: TableControls | null }) {
   if (controls?.hidden) return null;
   return (
     // Clear of the notch at either side too, on an iPhone turned on its side.
-    <View style={[styles.bar, { paddingTop: insets.top + 6, paddingLeft: 12 + insets.left, paddingRight: 12 + insets.right }]}>
+    <View style={[styles.bar, { paddingTop: insets.top + 6, paddingLeft: 12 + insets.left, paddingRight: controls?.rightRoom ?? 12 + insets.right }]}>
       <TourSpot id="table.back">
         <RoundButton
           icon={{ ios: 'chevron.backward', android: 'arrow_back', web: 'arrow_back' }}
