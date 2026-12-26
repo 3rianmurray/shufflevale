@@ -1,5 +1,7 @@
 import { Canvas, FillType, Path, Skia } from '@shopify/react-native-skia';
 import { Image } from 'expo-image';
+import { SymbolView } from 'expo-symbols';
+import type { SFSymbol } from 'expo-symbols';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, PanResponder, Pressable, StyleSheet, View } from 'react-native';
 import type { NativeTouchEvent } from 'react-native';
@@ -89,7 +91,7 @@ interface Props {
    * Shapes to choose from for it (a token's), each a button under the picture drawn as its outline; the one
    * chosen (`shape`) is the one given as `outline`.
    */
-  shapes?: { key: string; name: string; outline: [number, number][] }[];
+  shapes?: { key: string; name: string; outline: [number, number][]; symbol?: SFSymbol }[];
   shape?: string;
   onShape?: (key: string) => void;
 }
@@ -273,7 +275,11 @@ export function CropModal({ uris, ratio, roundness, onRoundness, onDone, onCance
                 accessibilityLabel={s.name}
                 accessibilityState={{ selected: s.key === shape }}
                 style={({ pressed }) => [styles.shapeButton, s.key === shape && styles.shapeOn, pressed && { opacity: 0.6 }]}>
-                <ShapeIcon outline={s.outline} on={s.key === shape} />
+                {s.symbol ? (
+                  <SymbolView name={s.symbol} size={SHAPE_ICON - 2} tintColor={s.key === shape ? colors.accent : colors.text} style={{ width: SHAPE_ICON, height: SHAPE_ICON }} />
+                ) : (
+                  <ShapeIcon outline={s.outline} on={s.key === shape} />
+                )}
               </Pressable>
             ))}
           </View>
