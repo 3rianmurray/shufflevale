@@ -6645,7 +6645,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   // screen's rounded corner.
   const eyeRight = insets.right > 0 ? 26 : 12;
   const eyeTop = insets.top + (insets.right > 0 ? 14 : 8);
-  const undoKey = `${history.length}/${future.length}`;
+  // (The steps themselves, not how many: once there are as many as are kept, a change leaves the count as it was.)
+  const undoKey = { history, future };
   const [undoSeen] = useState(() => ({ key: undoKey }));
   const [undoPeek, setUndoPeek] = useState(false);
   const undoFade = useSharedValue(0);
@@ -6653,7 +6654,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   // The eye: half as strong as it's drawn while just the table shows, and all of it while undo and redo are up.
   const eyeFadeStyle = useAnimatedStyle(() => ({ opacity: 0.5 + 0.5 * undoFade.value }));
   useEffect(() => {
-    const changed = undoKey !== undoSeen.key;
+    const changed = history !== undoSeen.key.history || future !== undoSeen.key.future;
     undoSeen.key = undoKey;
     if (!bare || replay) {
       setUndoPeek(false);
@@ -6671,7 +6672,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       clearTimeout(fade);
       clearTimeout(gone);
     };
-  }, [bare, replay, carrying, undoKey, undoSeen, undoFade]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bare, replay, carrying, history, future, undoSeen, undoFade]);
 
   if (!table) {
     return (
