@@ -5669,23 +5669,25 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               [...clothRows, lockRow, takeOffRow],
             );
           }
+          // Snug round the cards and pieces lying in it (not text, nor other zones): offered only once there's something in it.
+          const fitted = fitZone(table, id, size);
           return focus(
             piece.label || 'Zone',
             [tile('Name', 'character.cursor.ibeam', 'edit', named('Name the zone', piece.label ?? '')), colorTile, scaleTile],
             [
               ...clothRows,
-              {
-                kind: 'action',
-                // Snug round the cards and pieces lying in it (not text, nor other zones).
-                label: 'Auto fit',
-                onPress: () => {
-                  const fitted = fitZone(table, id, size);
-                  // Nothing in it to fit round.
-                  if (fitted === table) return haptics.warn();
-                  commit(fitted);
-                  haptics.drop();
-                },
-              },
+              ...(fitted !== table
+                ? [
+                    {
+                      kind: 'action' as const,
+                      label: 'Fit to contents',
+                      onPress: () => {
+                        commit(fitted);
+                        haptics.drop();
+                      },
+                    },
+                  ]
+                : []),
               // Cards put in it settle in rows, each in the free place nearest where it's let go.
               { kind: 'toggle', label: 'Line up cards', value: !!piece.grid, onChange: (on) => commit(setPiece(table, id, { grid: on || undefined })) },
               lockRow,
