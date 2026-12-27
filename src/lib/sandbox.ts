@@ -1923,29 +1923,69 @@ export function movePieces(t: SandboxTable, ids: string[], by: { x: number; y: n
 }
 
 /**
- * Dice lined up in a tight grid (rows of as many as make it near square), in the order they lay (top to bottom,
- * left to right), round where they were on the whole, each set straight (however it landed). Other dice in the
- * way move aside.
+ * Things read in rows as they lie: down the table, a new row wherever one's half of `tall` or more below the row's
+ * first; each row left to right.
  */
-export function gridDice(t: SandboxTable, ids: string[]): SandboxTable {
+export function rowsAsLaid<T extends { x: number; y: number }>(items: T[], tall: number): T[][] {
+  const rows: T[][] = [];
+  for (const i of [...items].sort((a, b) => a.y - b.y)) {
+    const row = rows[rows.length - 1];
+    if (row && i.y - row[0].y < tall / 2) row.push(i);
+    else rows.push([i]);
+  }
+  return rows.map((r) => r.sort((a, b) => a.x - b.x));
+}
+
+/** How many go in each row of a grid of `n` as near square as it gets. */
+export function squareRows(n: number): number[] {
+  const cols = Math.max(1, Math.ceil(Math.sqrt(n)));
+  return Array.from({ length: Math.ceil(n / cols) }, (_, r) => Math.min(cols, n - r * cols));
+}
+
+/**
+ * The rows things lie in, if they make a shape worth keeping (see gridItems): one row, one column, or rows of two or
+ * more each, each in a row half of `wide` or more from the next. A scatter (rows of one among longer ones) isn't,
+ * and nor is a pile (all on top of each other).
+ */
+export function keptRows(rows: { x: number }[][], wide: number): number[] | null {
+  const apart = rows.every((r) => r.every((i, n) => n === 0 || i.x - r[n - 1].x >= wide / 2));
+  return apart && (rows.every((r) => r.length === 1) || rows.every((r) => r.length >= 2)) ? rows.map((r) => r.length) : null;
+}
+
+/** Whether moving things by these amounts only shifts them all together (within a point), so their shape stays. */
+function onlyShifted(moves: { dx: number; dy: number }[]): boolean {
+  return moves.every((m) => Math.abs(m.dx - moves[0].dx) <= 1 && Math.abs(m.dy - moves[0].dy) <= 1);
+}
+
+/**
+ * Dice lined up in a tight grid, in the order they lay (top to bottom, left to right), round where they were on the
+ * whole, each set straight (however it landed). With `keepShape` (the grid button), rows they already lie in are kept
+ * (see keptRows), unless that would change nothing; otherwise rows of as many as make it near square. Other dice in
+ * the way move aside.
+ */
+export function gridDice(t: SandboxTable, ids: string[], keepShape = false): SandboxTable {
   const dice = (t.pieces ?? []).filter((p) => p.kind === 'die' && ids.includes(p.id));
   if (dice.length < 2) return t;
   const cell = Math.max(...dice.map((d) => pieceSizeOf(d).w)) + DICE_SPACE;
-  const cols = Math.ceil(Math.sqrt(dice.length));
-  const rows = Math.ceil(dice.length / cols);
   const mid = { x: dice.reduce((s, d) => s + d.x, 0) / dice.length, y: dice.reduce((s, d) => s + d.y, 0) / dice.length };
   // Read in rows: those within half a die of each other's height count as one row.
-  const order = [...dice].sort((a, b) => (Math.abs(a.y - b.y) < cell / 2 ? a.x - b.x : a.y - b.y));
-  const placed = new Map(
-    order.map((d, i) => [
-      d.id,
-      {
-        x: Math.round(mid.x + ((i % cols) - (cols - 1) / 2) * cell),
-        y: Math.round(mid.y + (Math.floor(i / cols) - (rows - 1) / 2) * cell),
-        angle: 0,
-      },
-    ]),
-  );
+  const rows = rowsAsLaid(dice, cell);
+  const order = rows.flat();
+  const spotsFor = (counts: number[]) => {
+    const cols = Math.max(...counts);
+    const at: { x: number; y: number }[] = [];
+    counts.forEach((n, r) => {
+      for (let c = 0; c < n; c++) at.push({ x: Math.round(mid.x + (c - (cols - 1) / 2) * cell), y: Math.round(mid.y + (r - (counts.length - 1) / 2) * cell) });
+    });
+    return at;
+  };
+  const kept = keepShape ? keptRows(rows, cell) : null;
+  let spots = kept ? spotsFor(kept) : spotsFor(squareRows(order.length));
+  // Already lined up like that (only shifted, none turned): the near-square grid instead.
+  if (kept && order.every((d) => !d.angle) && onlyShifted(order.map((d, i) => ({ dx: spots[i].x - d.x, dy: spots[i].y - d.y })))) {
+    spots = spotsFor(squareRows(order.length));
+  }
+  const placed = new Map(order.map((d, i) => [d.id, { ...spots[i], angle: 0 }]));
   const pieces = (t.pieces ?? []).map((p) => (placed.has(p.id) ? { ...p, ...placed.get(p.id)! } : p));
   const others = pieces.filter((p) => p.kind === 'die' && !placed.has(p.id)).map((p) => p.id);
   return separateDice({ ...t, pieces }, others);
@@ -2004,22 +2044,25 @@ export function setDownHandful(t: SandboxTable, ids: string[], mid: { x: number;
 export const GRID_ITEMS_GAP = 16;
 
 /**
- * Where boxes of these sizes go in an even grid, about a middle: rows of as many as make it near square, each
- * column as wide as its widest, each row as tall as its tallest, with GRID_ITEMS_GAP between.
+ * Where boxes of these sizes go in an even grid, about a middle: `counts` in each row (by default rows of as many as
+ * make it near square), each filled from the left, each column as wide as its widest, each row as tall as its
+ * tallest, with GRID_ITEMS_GAP between.
  */
-export function gridSpots(sizes: { w: number; h: number }[], mid: { x: number; y: number }): { x: number; y: number }[] {
-  const cols = Math.ceil(Math.sqrt(sizes.length));
-  const rows = Math.ceil(sizes.length / cols);
-  const colW = Array.from({ length: cols }, (_, c) => Math.max(0, ...sizes.filter((_, i) => i % cols === c).map((s) => s.w)));
-  const rowH = Array.from({ length: rows }, (_, r) => Math.max(0, ...sizes.filter((_, i) => Math.floor(i / cols) === r).map((s) => s.h)));
+export function gridSpots(sizes: { w: number; h: number }[], mid: { x: number; y: number }, counts = squareRows(sizes.length)): { x: number; y: number }[] {
+  // Each box's row and column.
+  const cells = counts.flatMap((n, r) => Array.from({ length: n }, (_, c) => ({ r, c })));
+  const cols = Math.max(0, ...counts);
+  const rows = counts.length;
+  const colW = Array.from({ length: cols }, (_, c) => Math.max(0, ...sizes.filter((_, i) => cells[i].c === c).map((s) => s.w)));
+  const rowH = Array.from({ length: rows }, (_, r) => Math.max(0, ...sizes.filter((_, i) => cells[i].r === r).map((s) => s.h)));
   const across = colW.reduce((a, b) => a + b, 0) + GRID_ITEMS_GAP * (cols - 1);
   const down = rowH.reduce((a, b) => a + b, 0) + GRID_ITEMS_GAP * (rows - 1);
   // Each column's and row's middle, from the grid's left and top.
   const colMid = colW.map((w, c) => colW.slice(0, c).reduce((a, b) => a + b + GRID_ITEMS_GAP, 0) + w / 2);
   const rowMid = rowH.map((h, r) => rowH.slice(0, r).reduce((a, b) => a + b + GRID_ITEMS_GAP, 0) + h / 2);
   return sizes.map((_, i) => ({
-    x: Math.round(Math.min(TABLE_W, Math.max(0, mid.x - across / 2 + colMid[i % cols]))),
-    y: Math.round(Math.min(TABLE_H, Math.max(0, mid.y - down / 2 + rowMid[Math.floor(i / cols)]))),
+    x: Math.round(Math.min(TABLE_W, Math.max(0, mid.x - across / 2 + colMid[cells[i].c]))),
+    y: Math.round(Math.min(TABLE_H, Math.max(0, mid.y - down / 2 + rowMid[cells[i].r]))),
   }));
 }
 
@@ -2103,21 +2146,35 @@ export function alignItems(t: SandboxTable, stackIds: string[], pieceIds: string
  * Whatever's picked out (stacks and pieces) laid out in an even grid, sized to fit each (see gridSpots) so none
  * overlaps another, in the order they lay (top to bottom, left to right), round where they were on the whole; each
  * set straight. A group's laid out as one thing, as it is (see groupItems). Dice alone line up tight, as dice (see
- * gridDice). Locked ones (and zones) stay where they are.
+ * gridDice). With `keepShape` (the grid button), rows they already lie in (a row, a column, or rows of two or more)
+ * are kept, each tidied, unless that would change nothing: then, as without it, rows of as many as make it near
+ * square. Locked ones (and zones) stay where they are.
  */
-export function gridItems(t: SandboxTable, stackIds: string[], pieceIds: string[], size: CardSize): SandboxTable {
+export function gridItems(t: SandboxTable, stackIds: string[], pieceIds: string[], size: CardSize, keepShape = false): SandboxTable {
   const stacks = t.stacks.filter((s) => stackIds.includes(s.id) && !staysPut(t, s));
   const pieces = (t.pieces ?? []).filter((p) => pieceIds.includes(p.id) && !staysPut(t, p) && !onCloth(p));
   const live = liveGroups(t);
   const groupOf = (g: string | undefined) => (g && live.has(g) ? g : undefined);
-  if (!stacks.length && pieces.every((p) => p.kind === 'die' && !groupOf(p.group))) return gridDice(t, pieces.map((p) => p.id));
+  if (!stacks.length && pieces.every((p) => p.kind === 'die' && !groupOf(p.group))) return gridDice(t, pieces.map((p) => p.id), keepShape);
   const items = layoutUnits(t, stacks, pieces, size, true);
   if (items.length < 2) return t;
   const mid = { x: items.reduce((s, i) => s + i.x, 0) / items.length, y: items.reduce((s, i) => s + i.y, 0) / items.length };
   // Read in rows: those within half a typical height of each other count as one row.
   const tall = [...items].map((i) => i.h).sort((a, b) => a - b)[Math.floor(items.length / 2)];
-  const order = [...items].sort((a, b) => (Math.abs(a.y - b.y) < tall / 2 ? a.x - b.x : a.y - b.y));
-  const spots = gridSpots(order, mid);
+  const rows = rowsAsLaid(items, tall);
+  const order = rows.flat();
+  const wide = [...items].map((i) => i.w).sort((a, b) => a - b)[Math.floor(items.length / 2)];
+  const kept = keepShape ? keptRows(rows, wide) : null;
+  let spots = gridSpots(order, mid, kept ?? undefined);
+  if (kept) {
+    // Already laid out like that (only shifted, none to set straight): the near-square grid instead.
+    const turned = order.some(
+      (u) =>
+        u.straighten &&
+        (stacks.some((s) => u.stackIds.includes(s.id) && s.angle) || pieces.some((p) => u.pieceIds.includes(p.id) && turnsFreely(p) && p.angle)),
+    );
+    if (!turned && onlyShifted(order.map((u, i) => ({ dx: spots[i].x - u.x, dy: spots[i].y - u.y })))) spots = gridSpots(order, mid);
+  }
   // Each thing moved as far as its unit's middle (a thing alone: onto it, set straight).
   const moves = new Map<string, { dx: number; dy: number; straighten: boolean }>();
   order.forEach((u, i) => {
