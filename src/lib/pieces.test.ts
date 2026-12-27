@@ -189,6 +189,50 @@ test('picked-out dice line up in a near-square grid round where they were', () =
   // Each set straight, however it lay.
   assert.ok(g.pieces!.every((p) => p.angle === 0));
 });
+test('the grid button keeps the rows things lie in, then makes a near-square grid when tapped again', () => {
+  const cardSize = () => ({ w: 100, h: 140 });
+  const card = (id: string, x: number, y: number) => ({ id, x, y, angle: 0, cards: [{ iid: id, deckId: 'd', cardId: id, faceUp: true }] });
+  // Six cards in a rough row: tidied into one even row.
+  const row = { ...table(), stacks: [card('a', 300, 500), card('b', 420, 520), card('c', 560, 490), card('d', 700, 510), card('e', 830, 505), card('f', 980, 495)] };
+  const ids = row.stacks.map((s) => s.id);
+  const once = gridItems(row, ids, [], cardSize, true);
+  assert.equal(new Set(once.stacks.map((s) => s.y)).size, 1);
+  const xs = once.stacks.map((s) => s.x);
+  assert.deepEqual(xs, [...xs].sort((a, b) => a - b));
+  assert.ok(xs.slice(1).every((x, i) => x - xs[i] === 116));
+  // Tapped again, nothing to tidy: a near-square grid (3 by 2).
+  const twice = gridItems(once, ids, [], cardSize, true);
+  assert.equal(new Set(twice.stacks.map((s) => s.x)).size, 3);
+  assert.equal(new Set(twice.stacks.map((s) => s.y)).size, 2);
+  // Rows of four and three stay four and three.
+  const two = { ...table(), stacks: [card('a', 300, 500), card('b', 420, 520), card('c', 560, 490), card('d', 700, 510), card('e', 310, 700), card('f', 450, 690), card('g', 590, 720)] };
+  const tidied = gridItems(two, two.stacks.map((s) => s.id), [], cardSize, true);
+  const ys = [...new Set(tidied.stacks.map((s) => s.y))];
+  assert.deepEqual(ys.map((y) => tidied.stacks.filter((s) => s.y === y).length), [4, 3]);
+  // A scatter (rows of one among longer ones): the near-square grid at once, as without keeping the shape.
+  const scatter = { ...table(), stacks: [card('a', 300, 300), card('b', 420, 310), card('c', 800, 600), card('d', 500, 900), card('e', 620, 905)] };
+  const sIds = scatter.stacks.map((s) => s.id);
+  assert.deepEqual(gridItems(scatter, sIds, [], cardSize, true), gridItems(scatter, sIds, [], cardSize));
+  // A pile (all in one spot) isn't a row: the near-square grid.
+  const pile = { ...table(), stacks: ['a', 'b', 'c', 'd'].map((id, i) => card(id, 500 + i * 5, 500)) };
+  const pIds = pile.stacks.map((s) => s.id);
+  assert.deepEqual(gridItems(pile, pIds, [], cardSize, true), gridItems(pile, pIds, [], cardSize));
+  // Without keepShape (things just added), always the near-square grid.
+  assert.equal(new Set(gridItems(row, ids, [], cardSize).stacks.map((s) => s.y)).size, 2);
+});
+
+test('dice from the grid button keep a column, then go near square', () => {
+  let t = table();
+  for (const [i, y] of [300, 420, 560, 690].entries()) t = addPiece(t, newPiece('die', `d${i}`, { x: 500 + (i % 2) * 10, y }));
+  const ids = t.pieces!.map((p) => p.id);
+  const once = gridDice(t, ids, true);
+  assert.equal(new Set(once.pieces!.map((p) => p.x)).size, 1);
+  assert.equal(new Set(once.pieces!.map((p) => p.y)).size, 4);
+  const twice = gridDice(once, ids, true);
+  assert.equal(new Set(twice.pieces!.map((p) => p.x)).size, 2);
+  assert.equal(new Set(twice.pieces!.map((p) => p.y)).size, 2);
+});
+
 /** Whether any two of these boxes (middles and sizes) overlap. */
 const anyOverlap = (boxes: { x: number; y: number; w: number; h: number }[]) =>
   boxes.some((a, i) => boxes.slice(i + 1).some((b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2));
