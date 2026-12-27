@@ -4012,7 +4012,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
 
   /** The room things are fitted into: between the top bar's buttons and the top of the hand's tabs (as it is now: open, or folded away). */
   const fitSpace = (w: number) => {
-    const top = insets.top + TOP_BAR_H;
+    // (With the buttons hidden there's no top bar, nor hand: the whole screen inside its safe edges, the eye ignored.)
+    const top = insets.top + (bare ? 0 : TOP_BAR_H);
     const bottom = handTop - HAND_TAB_H;
     return { x: FIT_MARGIN, y: top + FIT_MARGIN, w: w - FIT_MARGIN * 2, h: bottom - top - FIT_MARGIN * 2 };
   };
@@ -4214,11 +4215,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   // (A die's number, or a slider for one thing (a token's thickness, a zone's see-through): the same spot as its
   // options, so the view stays on it, framed above the slider.)
   const spotPiece =
-    menu?.kind === 'piece' || menu?.kind === 'dieValue' || menu?.kind === 'zoneOpacity' || (menu?.kind === 'tokenThickness' && menu.id)
+    menu?.kind === 'piece' || menu?.kind === 'dieValue' || menu?.kind === 'zoneOpacity' || menu?.kind === 'textBack' || (menu?.kind === 'tokenThickness' && menu.id)
       ? table?.pieces?.find((p) => p.id === menu.id)
       : undefined;
   /** A slider for one thing, in a sheet from the bottom: framed in the room above it. */
-  const sliderSpot = !IS_PAD && (menu?.kind === 'zoneOpacity' || (menu?.kind === 'tokenThickness' && !!menu.id));
+  const sliderSpot = !IS_PAD && (menu?.kind === 'zoneOpacity' || menu?.kind === 'textBack' || (menu?.kind === 'tokenThickness' && !!menu.id));
   /** What's lit up: where it lies, how big, and its turn on the table. */
   const spot: {
     key: string;
@@ -7244,7 +7245,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         outline={tokenOutline(cropTokenShape)}
         title="Crop the token’s art"
         // (Cut out: cropped square round what's to be cut out, then cut out of it, where this phone can.)
-        shapes={TOKEN_SHAPES.filter(({ shape }) => shape !== 'cutout' || canCutOut()).map(({ shape, name }) => ({ key: shape, name, outline: tokenOutline(shape) }))}
+        shapes={TOKEN_SHAPES.filter(({ shape }) => shape !== 'cutout' || canCutOut()).map(({ shape, name }) => ({ key: shape, name, outline: tokenOutline(shape), symbol: shape === 'cutout' ? ('scissors' as const) : undefined }))}
         shape={cropTokenShape}
         onShape={(key) => {
           // Cutting out is part of Pro (but on the Playground, to try it).
