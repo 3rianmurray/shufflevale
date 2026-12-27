@@ -1967,7 +1967,11 @@ export function gridDice(t: SandboxTable, ids: string[], keepShape = false): San
   const dice = (t.pieces ?? []).filter((p) => p.kind === 'die' && ids.includes(p.id));
   if (dice.length < 2) return t;
   const cell = Math.max(...dice.map((d) => pieceSizeOf(d).w)) + DICE_SPACE;
-  const mid = { x: dice.reduce((s, d) => s + d.x, 0) / dice.length, y: dice.reduce((s, d) => s + d.y, 0) / dice.length };
+  // The middle of the box round them (not their average, which a short last row pulls aside, so tapping again
+  // would creep).
+  const xs = dice.map((d) => d.x);
+  const ys = dice.map((d) => d.y);
+  const mid = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
   // Read in rows: those within half a die of each other's height count as one row.
   const rows = rowsAsLaid(dice, cell);
   const order = rows.flat();
@@ -2158,7 +2162,10 @@ export function gridItems(t: SandboxTable, stackIds: string[], pieceIds: string[
   if (!stacks.length && pieces.every((p) => p.kind === 'die' && !groupOf(p.group))) return gridDice(t, pieces.map((p) => p.id), keepShape);
   const items = layoutUnits(t, stacks, pieces, size, true);
   if (items.length < 2) return t;
-  const mid = { x: items.reduce((s, i) => s + i.x, 0) / items.length, y: items.reduce((s, i) => s + i.y, 0) / items.length };
+  // The middle of the box round them all (not their average, which a short last row pulls aside, so tapping again
+  // would creep). Laid out, the grid's box is the same box, so another tap leaves it where it is.
+  const around = unionOfBoxes(items.map((i) => i.box));
+  const mid = { x: around.x + around.w / 2, y: around.y + around.h / 2 };
   // Read in rows: those within half a typical height of each other count as one row.
   const tall = [...items].map((i) => i.h).sort((a, b) => a - b)[Math.floor(items.length / 2)];
   const rows = rowsAsLaid(items, tall);
