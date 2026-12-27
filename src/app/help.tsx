@@ -40,7 +40,8 @@ const TIPS: { title: string; tips: [string, string][] }[] = [
     tips: [
       ['Drag the top card', 'Onto the discard pile to turn it over, or onto the trash can to take it out of the game.'],
       ['Swipe sideways', 'In a session, move between its decks.'],
-      ['Hold a card', 'See it full size: the top of the discard pile, or the deck’s back.'],
+      ['Hold a card', 'See it full size: the top of the discard pile, or the deck’s back. Spreading two fingers on a face-up card does it too.'],
+      ['A card full size', 'Swipe sideways to step to the cards beside it. Pinch in, or swipe it away, to close it.'],
     ],
   },
   {
@@ -56,13 +57,14 @@ const TIPS: { title: string; tips: [string, string][] }[] = [
   {
     title: 'Tables: cards',
     tips: [
-      ['Drag a stack', 'Takes its top card. Hold it a moment first to move the whole stack.'],
+      ['Drag a stack', 'Takes its top card. To move the whole stack, hold it until you feel a tap, then drag.'],
       ['Tap a card', 'Picks it out. Tap it again for its options.'],
       ['Double-tap a card', 'Flips it (a locked one, the camera zooms onto instead). Flipped onto a stack facing the same way, it joins it.'],
       ['Second finger, while carrying', 'Tap other cards to pick them up too, tap empty table or the flip button to turn them over, or twist to turn them.'],
       ['Drag into a hand', 'Cards gather into a pile and slip into the hand when you let go.'],
       ['Searching a stack', 'Hold a card, then tap Close with another finger to take it out onto the table.'],
-      ['Fold the hand away', 'Its cards turn face down while it’s folded, so the phone can be passed round.'],
+      ['Hand cards', 'Tap one for its options, or drag it up onto the table.'],
+      ['Fold the hand away', 'Tap the hand’s tab: its cards turn face down while it’s folded, so the phone can be passed round.'],
       ['Hold a hand’s tab', 'Rename that hand.'],
       ['Put a deck back in order', 'Tap Gather by Deck in the tools to bring every card home, then open its stack’s options and tap Put in order: the deck’s first card ends up on top.'],
     ],
@@ -76,6 +78,7 @@ const TIPS: { title: string; tips: [string, string][] }[] = [
       ['Twist with a second finger', 'While holding custom art or a die, turns it.'],
       ['Drag custom art', 'Cards and pieces lying on it come too, unless they’re locked. Turn off Carry what’s on it in its options to move it alone.'],
       ['Counters', 'Tap its − or + to count down or up; tap its number for its options.'],
+      ['Timers, tracks and text', 'Tap a timer to start or pause it, a track’s space to move its marker there, or text to change it.'],
       ['Bags', 'Drag from a bag to take out its top thing; hold it a moment first to move the bag. Drop things on it to put them in.'],
       ['Score pad', 'Tap the + under a player’s total to add points (a minus takes them off), their name to change it, or points already written down to change or delete them. Slide up or down on the points to see earlier ones, and drag its bottom-right corner to make it taller or shorter.'],
     ],
@@ -87,7 +90,9 @@ const TIPS: { title: string; tips: [string, string][] }[] = [
       ['Gone too far with the lasso', 'Trace back over the line: it rubs out, and lets go of what it caught.'],
       ['Bottom-left button', 'With one deck picked out, it draws its top card into your hand; with single cards or several decks picked out, or while dragging, it flips them.'],
       ['Start the selection over', 'Tap an empty spot on the table to let go of everything picked out.'],
-      ['Drag a picked-out card', 'Moves everything picked out together.'],
+      ['Drag a picked-out card', 'Moves everything picked out together. Twist with a second finger to turn it all.'],
+      ['Aligning', 'Hold anything picked out, then tap Align: line it all up by its left, right, top or bottom edges or its middles, or space it evenly across or down. Locked things stay put.'],
+      ['Taking things off the table', 'Cards and custom pieces (art, tokens, dice with your own faces) go to the table’s Trash, in its menu. A message says so, with View to look. Tick some there to put them back, or to delete just those for good.'],
       ['Groups', 'Picked out together, they can be made a group (Group, in their options): tap any part to pick out all of it, drag one to move it all, and scale it as one. Locked, the group stays put, though each part still works.'],
       ['Locked things', 'Dragging a locked piece or card moves the table instead (a locked deck still gives its top card). Locked custom art, like a board, works like the table under it; hold it for its options.'],
     ],
@@ -97,6 +102,7 @@ const TIPS: { title: string; tips: [string, string][] }[] = [
     tips: [
       ['Cards settle in', 'A card dropped in a card spot, or in a zone set to line up cards, settles into place, even with art laid over it.'],
       ['Hold a zone’s name', 'Its options, even when it’s full of cards. A card spot’s name works the same way.'],
+      ['Resize a zone', 'Drag its bottom-right corner (unless it’s locked).'],
     ],
   },
 ];
