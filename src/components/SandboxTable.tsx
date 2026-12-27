@@ -1865,7 +1865,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   /** Whatever's picked out laid out in an even grid, none on another (dice alone lined up tight: see gridItems). */
   const gridPicked = () => {
     if (!table || chosen.length + pickedPieces.length < 2) return;
-    commit(gridItems(table, chosen, pickedPieces, size));
+    // First the rows they already lie in, tidied; tapped again (nothing to tidy), a near-square grid.
+    commit(gridItems(table, chosen, pickedPieces, size, true));
     haptics.drop();
   };
   // ---- Pro: making what's drawn with the player's own pictures (custom art, custom tokens, dice and coins' faces; see
