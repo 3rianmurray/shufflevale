@@ -197,8 +197,6 @@ import {
   inDrawOrder,
 } from '../lib/sandbox';
 import type { Alignment, BagItem, Camera, CardSize, PieceKind, PiecePart, PieceShape, Riders, SandboxCard, SandboxStack, SandboxTable, Source, TablePiece } from '../lib/sandbox';
-import { addSeat, cpuTurn, FLIP7_CPUS, hasFlip7, isFlip7Deck, newRound, roundOver, seatsOf, setSeat } from '../lib/flip7';
-import type { F7Game } from '../lib/flip7';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { artPicture, faceArtColor, facePicture, hasTransparency, loadUpright, tokenPicture } from '../lib/images';
@@ -928,45 +926,6 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     [decks],
   );
   const size: CardSize = (deckId) => sizes.get(deckId) ?? STANDARD_SIZE;
-  // ---- Flip 7 computer players (Online only, for now: see flip7.ts) ----
-  /** How a game of Flip 7 reads this table: the decks named for it, each card by its name. */
-  const flip7Game: F7Game = {
-    decks: new Set(decks.filter((d) => isFlip7Deck(d.name)).map((d) => d.id)),
-    nameOf: (c) => cardOf(c)?.name,
-    size,
-  };
-  /** What a computer just did, said for a moment under the top bar. */
-  const [flip7Note, setFlip7Note] = useState<{ key: number; text: string } | null>(null);
-  const sayFlip7 = (text: string) => setFlip7Note((n) => ({ key: (n?.key ?? 0) + 1, text }));
-  useEffect(() => {
-    if (!flip7Note) return;
-    const timer = setTimeout(() => setFlip7Note(null), 3000);
-    return () => clearTimeout(timer);
-  }, [flip7Note]);
-  // Whether a computer's turn is being shown (another waits till it's done).
-  const [flip7Busy] = useState(() => {
-    let on = false;
-    return { get: () => on, set: (v: boolean) => (on = v) };
-  });
-  /** A computer's turn, played out a step at a time. */
-  const playFlip7 = (seatId: string) => {
-    if (!table || flip7Busy.get()) return;
-    const frames = cpuTurn(table, seatId, flip7Game);
-    if (!frames.length) {
-      const seat = seatsOf(table).find((s) => s.id === seatId);
-      sayFlip7(roundOver(table, flip7Game) ? 'Round over' : `${seat?.flip7.name ?? 'It'} is out this round`);
-      return;
-    }
-    flip7Busy.set(true);
-    frames.forEach((frame, i) =>
-      setTimeout(() => {
-        latest.get().commit(frame.table);
-        sayFlip7(frame.say);
-        haptics.tick();
-        if (i === frames.length - 1) flip7Busy.set(false);
-      }, i * 800),
-    );
-  };
 
   // ---- The camera: on the animation thread, so moving it never redraws the table. ----
   const camA = useSharedValue(1);
@@ -1605,11 +1564,6 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const tapPiece = (id: string, part: PiecePart, at?: { x: number; y: number }) => {
     const piece = table?.pieces?.find((p) => p.id === id);
     if (!table || !piece) return;
-    // A Flip 7 computer's seat: its turn.
-    if (piece.kind === 'zone' && piece.flip7?.cpu) {
-      playFlip7(id);
-      return;
-    }
     if (rollable(piece)) {
       // One of several picked out: those of the same kind go with it (all the dice, or all the coins), not the rest.
       const kin = pickedRollables.filter((pid) => table.pieces?.find((p) => p.id === pid)?.kind === piece.kind);
@@ -5222,43 +5176,6 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                   : []),
               ]
             : []),
-          // Flip 7 (Online only, for now): seats for computers (up to three) and people, and a new round.
-          ...(online && hasFlip7(table, flip7Game)
-            ? [
-                ...(seatsOf(table).filter((s) => s.flip7.cpu).length < FLIP7_CPUS
-                  ? [
-                      {
-                        label: 'Add Flip 7 computer',
-                        onPress: () => {
-                          const next = addSeat(table, flip7Game, true, newId(), newId());
-                          if (next) commit(next);
-                          else Alert.alert('The score pad is full');
-                        },
-                      },
-                    ]
-                  : []),
-                {
-                  label: 'Add Flip 7 player',
-                  onPress: () => {
-                    const next = addSeat(table, flip7Game, false, newId(), newId());
-                    if (next) commit(next);
-                    else Alert.alert('The score pad is full');
-                  },
-                },
-                ...(seatsOf(table).length
-                  ? [
-                      {
-                        label: 'New Flip 7 round',
-                        onPress: () => {
-                          const { table: next, winner } = newRound(table, flip7Game);
-                          commit(next);
-                          if (winner) Alert.alert(`${winner} wins!`);
-                        },
-                      },
-                    ]
-                  : []),
-              ]
-            : []),
           { label: 'Table theme…', onPress: () => setTimeout(() => setMenu({ kind: 'color' }), 250) },
           {
             label: 'Reset the view',
@@ -5768,33 +5685,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           }
           // Snug round the cards and pieces lying in it (not text, nor other zones): offered only once there's something in it.
           const fitted = fitZone(table, id, size);
-          // A Flip 7 seat: a computer's turn; a person's, stayed or not.
-          const seatRows: FocusRow[] = piece.flip7
-            ? piece.flip7.cpu
-              ? [
-                  {
-                    kind: 'action',
-                    label: 'Play its turn',
-                    onPress: () => {
-                      setMenu(null);
-                      playFlip7(id);
-                    },
-                  },
-                ]
-              : [
-                  {
-                    kind: 'toggle',
-                    label: 'Stayed',
-                    value: piece.flip7.out === 'stayed',
-                    onChange: (on) => commit(setSeat(table, id, { out: on ? 'stayed' : undefined })),
-                  },
-                ]
-            : [];
           return focus(
             piece.label || 'Zone',
             [tile('Name', 'character.cursor.ibeam', 'edit', named('Name the zone', piece.label ?? '')), colorTile, scaleTile],
             [
-              ...seatRows,
               ...clothRows,
               ...(fitted !== table
                 ? [
@@ -8082,18 +7976,6 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               accessibilityLabel="View the trash">
               <Text style={styles.trashNoteView}>View</Text>
             </Pressable>
-          </View>
-        </Animated.View>
-      ) : null}
-      {flip7Note && !trashNote ? (
-        <Animated.View
-          key={`f7${flip7Note.key}`}
-          entering={FadeInDown.duration(200)}
-          exiting={FadeOutDown.duration(160)}
-          pointerEvents="none"
-          style={[styles.trashNoteWrap, { top: barBottom + 8 }]}>
-          <View style={styles.trashNote}>
-            <Text style={styles.trashNoteText}>{flip7Note.text}</Text>
           </View>
         </Animated.View>
       ) : null}
