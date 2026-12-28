@@ -5249,11 +5249,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                   ? [
                       {
                         label: 'New Flip 7 round',
-                        onPress: () => {
-                          const { table: next, winner } = newRound(table, flip7Game);
-                          commit(next);
-                          if (winner) Alert.alert(`${winner} wins!`);
-                        },
+                        onPress: () => commit(newRound(table, flip7Game)),
                       },
                     ]
                   : []),

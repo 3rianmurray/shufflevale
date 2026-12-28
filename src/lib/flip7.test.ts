@@ -110,7 +110,7 @@ test('a computer turn: it draws into its zone, and stays when it would rather', 
     say = last.say;
   }
   assert.match(say, /stays with \d+/);
-  assert.equal(seatsOf(t)[0].label, 'Computer 1 · Stayed');
+  assert.match(seatsOf(t)[0].label!, /^Computer 1 · Stayed \d+$/);
   assert.deepEqual(cpuTurn(t, 'c1', game), []);
 });
 
@@ -155,15 +155,19 @@ test('a Flip Three a person gives a computer is played on its next tap', () => {
   assert.deepEqual(playersOf(frames.at(-1)!.table, game)[0].hand.nums, [3, 2, 1]);
 });
 
-test('a new round writes each seat’s points on the score pad, clears the seats, and says who has won', () => {
+test('a computer’s seat shows its points; a new round clears the seats and leaves the score pad to the players', () => {
   let t = seat(seat(withPile('12', '10'), true, 'c1'), false, 'p1');
   t = cpuTurn(t, 'c1', game).at(-1)!.table;
+  assert.equal(seatsOf(t)[0].label, 'Computer 1 · 10');
   t = setSeat(t, 'p1', { out: 'stayed' });
   const pad = t.pieces!.find((p) => p.kind === 'score')!;
   t = { ...t, pieces: t.pieces!.map((p) => (p.id === pad.id ? { ...p, scores: [{ player: 0, points: 190 }] } : p)) };
-  const { table, winner } = newRound(t, game);
-  assert.deepEqual(scoreColumns(table.pieces!.find((p) => p.kind === 'score')!).map((c) => c.total), [200, 0]);
-  assert.equal(winner, 'Computer 1');
+  // The computer reads its 190 on the pad: 10 more this round wins, so it stays.
+  const stay = cpuTurn(t, 'c1', game).at(-1)!;
+  assert.match(stay.say, /stays with 10/);
+  assert.equal(seatsOf(stay.table)[0].label, 'Computer 1 · Stayed 10');
+  const table = newRound(stay.table, game);
+  assert.deepEqual(scoreColumns(table.pieces!.find((p) => p.kind === 'score')!).map((c) => c.total), [190, 0]);
   assert.deepEqual(playersOf(table, game).map((p) => [p.hand.nums.length, p.active]), [[0, true], [0, true]]);
-  assert.equal(seatsOf(table)[1].label, 'Player 1');
+  assert.deepEqual(seatsOf(table).map((s) => s.label), ['Computer 1', 'Player 1']);
 });

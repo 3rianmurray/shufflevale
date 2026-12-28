@@ -284,6 +284,22 @@ const OUT_WORDS: Record<NonNullable<Flip7Seat['out']>, string> = { stayed: 'Stay
 /** A seat's label: its player's name, and how they stand once out. */
 const seatLabel = (s: Flip7Seat) => (s.out ? `${s.name} · ${OUT_WORDS[s.out]}` : s.name);
 
+/**
+ * Every computer's seat labeled with its points this round (and how it stands, once out), for the players to write
+ * on the score pad.
+ */
+export function labelSeats(t: SandboxTable, g: F7Game): SandboxTable {
+  let next = t;
+  for (const seat of seatsOf(t)) {
+    if (!seat.flip7.cpu) continue;
+    const hand = handOf(seatCards(t, seat, g));
+    const out = seatOut(seat.flip7, hand);
+    const label = out === 'busted' ? `${seat.flip7.name} · Bust` : `${seat.flip7.name} · ${out ? `${OUT_WORDS[out]} ` : ''}${roundScore(hand)}`;
+    if (label !== seat.label) next = setPiece(next, seat.id, { label });
+  }
+  return next;
+}
+
 /** A seat's standing changed (its label with it). */
 export function setSeat(t: SandboxTable, id: string, changes: Partial<Flip7Seat>): SandboxTable {
   const seat = seatsOf(t).find((s) => s.id === id);
@@ -387,7 +403,10 @@ export function cpuTurn(start: SandboxTable, seatId: string, g: F7Game): F7Frame
   let t = start;
   const seatOf = (id: string) => seatsOf(t).find((s) => s.id === id);
   const nameOf = (id: string) => seatOf(id)?.flip7.name ?? 'Someone';
-  const show = (say: string) => frames.push({ table: t, say });
+  const show = (say: string) => {
+    t = labelSeats(t, g);
+    frames.push({ table: t, say });
+  };
   const view = (id: string) => {
     const all = playersOf(t, g);
     return { me: all.find((p) => p.id === id)!, others: all.filter((p) => p.id !== id), left: cardsLeft(t, g) };
@@ -537,41 +556,14 @@ export function addSeat(t: SandboxTable, g: F7Game, cpu: boolean, id: string, pa
 }
 
 /**
- * A new round: each seat's points this round written on the score pad (bust, none), every seat's cards to the
- * discard pile, and every seat back in. Gives the table, and who's won (the most, at 200 or more), if anyone.
+ * A new round: every seat's cards to the discard pile, and every seat back in. (The players write the points on the
+ * score pad themselves: a computer's are on its seat.)
  */
-export function newRound(t: SandboxTable, g: F7Game): { table: SandboxTable; winner: string | null } {
-  const players = playersOf(t, g);
-  let next = t;
-  let pad = padOf(next);
-  if (pad) {
-    let names = scoreNames(pad);
-    for (const p of players) if (!names.includes(p.name) && names.length < SCORE_MAX_PLAYERS) names = [...names, p.name];
-    const scores = [...(pad.scores ?? [])];
-    for (const p of players) {
-      const i = names.indexOf(p.name);
-      if (i >= 0) scores.push({ player: i, points: p.score });
-    }
-    next = setPiece(next, pad.id, { names, scores });
-    pad = padOf(next);
-  }
-  // Every seat's cards, gone to the discard pile.
-  const cards = seatsOf(next).flatMap((s) => inSeat(next, s).flatMap((x) => x.cards));
+export function newRound(t: SandboxTable, g: F7Game): SandboxTable {
+  const cards = seatsOf(t).flatMap((s) => inSeat(t, s).flatMap((x) => x.cards));
   const held = new Set(cards.map((c) => c.iid));
-  next = { ...next, stacks: next.stacks.filter((s) => !s.cards.some((c) => held.has(c.iid))) };
+  let next: SandboxTable = { ...t, stacks: t.stacks.filter((s) => !s.cards.some((c) => held.has(c.iid))) };
   next = discard(next, cards, g);
   for (const s of seatsOf(next)) next = setPiece(next, s.id, { flip7: { name: s.flip7.name, ...(s.flip7.cpu ? { cpu: true } : {}) }, label: s.flip7.name });
-  let winner: string | null = null;
-  if (pad) {
-    const cols = scoreColumns(pad);
-    const names = scoreNames(pad);
-    let best = -Infinity;
-    cols.forEach((c, i) => {
-      if (c.total >= FLIP7_WIN && c.total > best) {
-        best = c.total;
-        winner = names[i];
-      }
-    });
-  }
-  return { table: next, winner };
+  return next;
 }
