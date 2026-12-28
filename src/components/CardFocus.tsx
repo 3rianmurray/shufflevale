@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import * as haptics from '../lib/haptics';
 import { colors } from '../theme';
+import { MENU_SHARE } from './ActionSheet';
 import type { SheetTile } from './ActionSheet';
 import { Text } from './Text';
 import { ALL_ORIENTATIONS } from '../lib/orientations';
@@ -296,14 +297,16 @@ export function CardFocus(props: Props) {
           ))}
         </View>
       ) : null}
-      <Pressable
-        onPress={onClose}
-        accessibilityRole="button"
-        style={({ pressed }) => [styles.done, pressed && { opacity: 0.6 }]}>
-        <Text style={styles.doneText}>Done</Text>
-      </Pressable>
       </>
   );
+  // Done, under what scrolls (so it's always in reach), but for a panel given (which has its own).
+  const done = panel ? null : (
+    <Pressable onPress={onClose} accessibilityRole="button" style={({ pressed }) => [styles.done, pressed && { opacity: 0.6 }]}>
+      <Text style={styles.doneText}>Done</Text>
+    </Pressable>
+  );
+  /** The most of the screen's height a menu takes, so what it's changing stays in sight above it (the rest scrolls). */
+  const most = Math.round(height * MENU_SHARE);
 
   const compact = compactAt(panelH ?? 0);
   // At the bottom, like every other menu: when something's lit up, or when there's no card to show (several picked out).
@@ -320,7 +323,7 @@ export function CardFocus(props: Props) {
           onLayout={(e) => setPanelH(e.nativeEvent.layout.height)}
           style={[
             styles.compact,
-            { left: x, top: y, width: COMPACT_W },
+            { left: x, top: y, width: COMPACT_W, maxHeight: most },
             {
               opacity: panelH === null ? 0 : anim.shown,
               transform: [...anim.pan.getTranslateTransform(), { scale: anim.shown.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) }],
@@ -331,7 +334,10 @@ export function CardFocus(props: Props) {
               {title}
             </Text>
           </View>
-          {options}
+          <ScrollView bounces={false} alwaysBounceVertical={false} style={styles.compactScroll} contentContainerStyle={styles.compactContent}>
+            {options}
+          </ScrollView>
+          {done}
           {/* The grip: it can be moved (as a window's corner, or a zone's). */}
           <View {...panelTouches.panHandlers} style={styles.compactGripSpot} hitSlop={10}>
             <View style={styles.compactGrip} />
@@ -381,7 +387,8 @@ export function CardFocus(props: Props) {
           style={[
             styles.options,
             sideways && { alignSelf: 'center', width: Math.min(COMPACT_W, screenW * 0.5) },
-            { maxHeight: height - insets.top - insets.bottom - 28 },
+            // On its side, it's beside the thing (the whole height); otherwise under it, at most MENU_SHARE of the screen.
+            { maxHeight: sideways ? height - insets.top - insets.bottom - 28 : most },
           ]}
           onLayout={(e) => visible && onOptionsAt?.({ x: e.nativeEvent.layout.x, y: e.nativeEvent.layout.y })}>
         {bottomed && title ? <Text style={styles.title}>{title}</Text> : null}
@@ -394,6 +401,7 @@ export function CardFocus(props: Props) {
             scrollIndicatorInsets={{ top: 18, bottom: 18 }}>
             {options}
           </ScrollView>
+          {done ? <View style={styles.doneSpot}>{done}</View> : null}
         </View>
         </View>
       </Animated.View>
@@ -469,6 +477,10 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 8 },
   },
   panelSideways: { width: '100%' },
+  // What scrolls in the compact panel (Done under it), and Done under what scrolls in the other.
+  compactScroll: { flexShrink: 1, alignSelf: 'stretch' },
+  compactContent: { alignItems: 'center', gap: 14 },
+  doneSpot: { alignItems: 'center', paddingBottom: 16 },
   optionsContent: { alignItems: 'center', gap: 14, paddingTop: 16, paddingBottom: 16 },
   compactHead: { alignSelf: 'stretch', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 16 },
   compactTitle: { color: colors.text, fontSize: 15, fontWeight: '600' },
