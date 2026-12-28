@@ -5223,7 +5223,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               ]
             : []),
           // Flip 7 (Online only, for now): seats for computers (up to three) and people, and a new round.
-          ...(online && hasFlip7(table, flip7Game)
+          // (In the Online app, at any table: online games or not.)
+          ...(ONLINE && hasFlip7(table, flip7Game)
             ? [
                 ...(seatsOf(table).filter((s) => s.flip7.cpu).length < FLIP7_CPUS
                   ? [
