@@ -399,7 +399,8 @@ export function ActionSheet(props: Props) {
       {overlay}
     </Modal>
   );
-  const room = screenHeight - insets.top - insets.bottom - 16;
+  // At most MENU_SHARE of the screen (the rest scrolls), so what it's changing stays in sight.
+  const room = Math.min(screenHeight - insets.top - insets.bottom - 16, Math.round(screenHeight * MENU_SHARE));
 
   if (place?.kind === 'window' && winSpot) {
     const { x, y } = winSpot;
@@ -501,6 +502,9 @@ export function ActionSheet(props: Props) {
   );
 }
 
+/** The most of the screen's height any menu takes (the rest of it scrolls): what it's changing stays in sight. */
+export const MENU_SHARE = 0.4;
+
 const styles = StyleSheet.create({
   // The sheet sits at the bottom, over a backdrop that covers the whole screen.
   screen: { flex: 1, justifyContent: 'flex-end' },
@@ -538,14 +542,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderTopLeftRadius: SHEET_RADIUS,
     borderTopRightRadius: SHEET_RADIUS,
-    maxHeight: '85%',
+    maxHeight: `${MENU_SHARE * 100}%` as `${number}%`,
   },
   // On iPad: lifted off the bottom edge, with the dropped panel's corners, shadow and backdrop.
   padScreen: { paddingBottom: PAD_LIFT },
   padSheet: {
     backgroundColor: colors.surface,
     borderRadius: SHEET_RADIUS,
-    maxHeight: '85%',
+    maxHeight: `${MENU_SHARE * 100}%` as `${number}%`,
     shadowColor: '#000',
     shadowOpacity: 0.4,
     shadowRadius: 18,
