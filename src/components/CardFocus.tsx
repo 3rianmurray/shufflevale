@@ -6,7 +6,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import * as haptics from '../lib/haptics';
 import { colors } from '../theme';
-import { MENU_SHARE } from './ActionSheet';
 import type { SheetTile } from './ActionSheet';
 import { Text } from './Text';
 import { ALL_ORIENTATIONS } from '../lib/orientations';
@@ -411,6 +410,11 @@ export function CardFocus(props: Props) {
 }
 
 const ICON = 52;
+/**
+ * The most of the screen's height this menu takes (the rest of it scrolls), so the thing it's changing stays in sight
+ * above it. Only this one (a table's long-press and ••• menu): other menus keep their own heights.
+ */
+const MENU_SHARE = 0.4;
 /** The solid color of the options' panel (the same in the table's other windows: see ActionSheet). */
 const PANEL = '#08121a';
 /** The compact panel (on iPad): its width (four buttons to a row, with room round them), and its gap from the thing it's beside. */
