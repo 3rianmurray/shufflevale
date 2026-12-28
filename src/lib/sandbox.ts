@@ -201,6 +201,20 @@ export interface TablePiece {
   faces?: (string | null)[];
   /** Each face's art's own color (its average), which the rest of a die takes while that face is up; null for none. */
   faceColors?: (string | null)[];
+  /** A zone that's a seat in a game of Flip 7 (Online only, for now: see flip7.ts). */
+  flip7?: Flip7Seat;
+}
+
+/** A Flip 7 seat: whose it is (a computer's, or a person's), and how it stands this round. */
+export interface Flip7Seat {
+  /** Its player's name, as on the score pad (the zone's label adds how it stands). */
+  name: string;
+  /** Played by the app. */
+  cpu?: boolean;
+  /** Out this round: stayed (by choice), or (for a computer) frozen, bust, or with seven numbers. */
+  out?: 'stayed' | 'frozen' | 'busted' | 'flip7';
+  /** The Flip Three cards in it already played (a computer's), by card. */
+  played?: string[];
 }
 
 /** How many faces a piece's own art can be given for: a six-sided die's six, a coin's two; none for anything else. */
@@ -968,7 +982,7 @@ export function spotAt(t: SandboxTable, x: number, y: number): TablePiece | null
 
 /** A card spot's room round the card it holds, and the room between cards a zone lines up (and round them). */
 const SPOT_ROOM = 8;
-const ZONE_GAP = 12;
+export const ZONE_GAP = 12;
 
 /** Where a card spot (or a zone lining up cards) puts a stack: its middle, upright; and the stack it joins there, if any. */
 export interface Settled {
