@@ -221,6 +221,12 @@ export interface Settings {
   playgroundVersion?: number;
   /** The Solitaire example table (found by its name, if it was made before this was noted). */
   solitaireTableId?: string;
+  /** The Online app's example game (see kickstack.ts) has been made, once; which its table and decks are; and its quick reference's picture. */
+  kickstackMade?: boolean;
+  kickstackTableId?: string;
+  kickstackCratesId?: string;
+  kickstackCardsId?: string;
+  kickstackReference?: string;
   /** Tips (see lib/tips) are turned off. */
   tipsOff?: boolean;
   /** The table's sound effects (see lib/sounds) are turned off. */

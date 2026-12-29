@@ -39,7 +39,7 @@ interface DecksApi {
   /** Deletes a deck if it's empty (no cards, no back: see `isEmptyDeck`), as its editor's left. The same function always. */
   dropIfEmpty: (id: string) => void;
   /** Makes a deck from ready card-shaped pictures (each its own original) and a back, at the top of the list. */
-  createReadyDeck: (name: string, cards: { uri: string; name: string }[], back: string) => Deck;
+  createReadyDeck: (name: string, cards: ReadyCard[], back: string, cardShape?: CardShape) => Deck;
   /** Copies a deck, art and all, placing the copy right after it. Returns the copy. */
   duplicateDeck: (id: string) => Deck | undefined;
   /**
@@ -57,7 +57,7 @@ interface DecksApi {
    * settings, no saved tables, this name. It keeps its place, its group, and the ids of cards with the same names,
    * so tables holding them still do. Returns it as it now is.
    */
-  refillDeck: (id: string, name: string, cards: { uri: string; name: string }[], back: string) => Deck | undefined;
+  refillDeck: (id: string, name: string, cards: ReadyCard[], back: string, cardShape?: CardShape) => Deck | undefined;
   /**
    * Adds a card for each image, named by `names` where given (otherwise numbered). `originals` are the uncropped
    * pictures they were cut from, kept to cut them again if the card size changes. `backs` gives cards their own
@@ -144,6 +144,24 @@ interface DecksApi {
 /** Every picture a deck uses. */
 const filesOf = (d: Deck | undefined): Set<string> =>
   new Set(d ? [d.backImage, d.backOriginal, ...d.cards.flatMap((c) => [c.image, c.original, c.back, c.backOriginal])].filter((f): f is string => !!f) : []);
+
+/** A card of a ready-made deck: its picture (a file) and name, how many there are, and its own back, if it has one. */
+export interface ReadyCard {
+  uri: string;
+  name: string;
+  copies?: number;
+  back?: string;
+}
+
+/** A ready-made deck's card, saved: each picture copied in twice, as the card and as its original, as `addCards` does. */
+const readyCard = (deckId: string, id: string, c: ReadyCard): Card => ({
+  id,
+  name: c.name,
+  image: importImage(deckId, c.uri),
+  original: importImage(deckId, c.uri),
+  ...((c.copies ?? 1) > 1 ? { copies: c.copies } : {}),
+  ...(c.back ? { back: importImage(deckId, c.back), backOriginal: importImage(deckId, c.back) } : {}),
+});
 
 const DecksContext = createContext<DecksApi | null>(null);
 
@@ -293,7 +311,7 @@ export function DecksProvider({ children }: { children: ReactNode }) {
         setDecks((all) => [deck, ...all]);
         return deck;
       },
-      createReadyDeck(name, cards, back) {
+      createReadyDeck(name, cards, back, cardShape) {
         const now = Date.now();
         const id = newId();
         // Each picture is copied in twice, as the card and as its original, as `addCards` does.
@@ -302,7 +320,8 @@ export function DecksProvider({ children }: { children: ReactNode }) {
           name,
           backImage: importImage(id, back),
           backOriginal: importImage(id, back),
-          cards: cards.map((c) => ({ id: newId(), name: c.name, image: importImage(id, c.uri), original: importImage(id, c.uri) })),
+          ...(cardShape ? { cardShape } : {}),
+          cards: cards.map((c) => readyCard(id, newId(), c)),
           createdAt: now,
           updatedAt: now,
         };
@@ -422,7 +441,7 @@ export function DecksProvider({ children }: { children: ReactNode }) {
         deleteDeckFiles(id);
         updateDeck(id, (d) => ({ id: d.id, name, backImage: null, cards: [], groupId: d.groupId, createdAt: d.createdAt, updatedAt: Date.now() }));
       },
-      refillDeck(id, name, cards, back) {
+      refillDeck(id, name, cards, back, cardShape) {
         const old = getDeck(id);
         if (!old) return undefined;
         dropPrevious(id, old);
@@ -433,7 +452,8 @@ export function DecksProvider({ children }: { children: ReactNode }) {
           name,
           backImage: importImage(id, back),
           backOriginal: importImage(id, back),
-          cards: cards.map((c) => ({ id: ids.get(c.name) ?? newId(), name: c.name, image: importImage(id, c.uri), original: importImage(id, c.uri) })),
+          ...(cardShape ? { cardShape } : {}),
+          cards: cards.map((c) => readyCard(id, ids.get(c.name) ?? newId(), c)),
           ...(old.groupId ? { groupId: old.groupId } : {}),
           createdAt: old.createdAt,
           updatedAt: Date.now(),
