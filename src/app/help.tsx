@@ -5,7 +5,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '../components/Button';
 import { Text } from '../components/Text';
 import { useExamples } from '../lib/examples';
-import { ONLINE } from '../lib/online/config';
 import { startTour } from '../lib/tour';
 import { colors } from '../theme';
 
@@ -136,7 +135,7 @@ export default function HelpScreen() {
       <View style={styles.actions}>
         <Button label="Replay the Tutorial" variant="primary" onPress={replayTutorial} />
         <Button label="Restore Examples" onPress={confirmRestore} />
-        <Text style={styles.note}>Puts the Playing Cards deck, its Solitaire table and the Playground{ONLINE ? ', and Kickstack,' : ''} back as new: brought back if deleted, reset if changed.</Text>
+        <Text style={styles.note}>Puts the Playing Cards deck, its Solitaire table and the Playground back as new: brought back if deleted, reset if changed.</Text>
       </View>
 
       <Text style={styles.heading}>Gestures and tips</Text>

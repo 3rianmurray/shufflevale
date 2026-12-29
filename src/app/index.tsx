@@ -36,7 +36,7 @@ import { exampleAllowances, isPlayground, usePro } from '../lib/pro';
 import * as haptics from '../lib/haptics';
 import { buildRows, dropDeck, dropGroup } from '../lib/groups';
 import type { DeckGroup, Row } from '../lib/groups';
-import { isExampleDeck, isExampleTable, isKickstack, resetExampleLabel, useExamples } from '../lib/examples';
+import { isExampleDeck, isExampleTable, resetExampleLabel, useExamples } from '../lib/examples';
 import {
   arrangeTables,
   createTableGroup,
@@ -113,12 +113,7 @@ export default function HomeScreen() {
     const settings = loadSettings();
     // Made after the others came out: for those who had them already, just it.
     if (settings.solitaireMade) {
-      // (The Online app's own game too, one after the other: each notes what it made in the settings.)
-      examples
-        .addPlayground()
-        .catch(() => {})
-        .then(examples.addKickstack)
-        .catch(() => {});
+      examples.addPlayground().catch(() => {});
       return;
     }
     saveSettings({ ...settings, solitaireMade: true, playgroundMade: true });
@@ -274,7 +269,7 @@ export default function HomeScreen() {
     groups: groups.filter((g) => g.id === groupId),
   });
   /**
-   * Everything but the app's examples (Playing Cards, Solitaire, the Playground, Kickstack: Help brings them back as new). The
+   * Everything but the app's examples (Playing Cards, Solitaire, the Playground: Help brings them back as new). The
    * Playing Cards deck still goes if a table of the player's uses it.
    */
   const backupContents = (): FileContents => {
@@ -583,10 +578,6 @@ export default function HomeScreen() {
                 {isPlayground(t.id) ? (
                   <Text style={styles.meta} numberOfLines={1}>
                     Every component, ready to try.
-                  </Text>
-                ) : isKickstack(t.id) ? (
-                  <Text style={styles.meta} numberOfLines={1}>
-                    A crate-stacking brawl for 2 to 4.
                   </Text>
                 ) : null}
               </View>
@@ -1045,7 +1036,7 @@ export default function HomeScreen() {
                         },
                       },
                     ]),
-                // Solitaire, the Playground and Kickstack: back as they first were.
+                // Solitaire and the Playground: back as they first were.
                 ...(isExampleTable(menuTable.id)
                   ? [{ label: resetExampleLabel(menuTable.id), opensModal: true, onPress: () => examples.confirmResetTable(menuTable) }]
                   : []),
