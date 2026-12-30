@@ -1,5 +1,5 @@
 import { SymbolView } from 'expo-symbols';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import { Animated, Easing, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,8 +19,10 @@ const OUT_MS = 150;
 /** A swipe on the card this long, or this fast, sends it (and this view) away; anything less springs back. */
 const SWIPE_AWAY = 70;
 const SWIPE_SPEED = 0.6;
-/** How long a card swiped sideways takes to slide off, before the next one slides in. */
-const STEP_MS = 110;
+/** How long the row takes to slide over to the next card, once one's swiped (or tapped) to. */
+const STEP_MS = 170;
+/** The room between the card and those beside it (the next and the one before, peeking in from the sides). */
+const SIDE_GAP = 18;
 /** A finger moving less than this on the card is a tap. */
 const TAP_SLOP = 8;
 
@@ -71,10 +73,15 @@ interface Props {
    */
   place?: { at?: Point; from?: Rect; avoid?: Rect };
   /**
-   * The card swiped sideways steps to the next one (1, swiped left) or the one before (-1) instead of going away, e.g.
-   * through a hand. Gives what shows it, or null if there's none that way (the card springs back).
+   * The card swiped sideways steps to the next one (1, swiped left) or the one before (-1), e.g. through a hand; it
+   * then only moves sideways, and is never thrown away. Gives what shows it, or null if there's none that way (the
+   * card springs back).
    */
   onStep?: (dir: 1 | -1) => (() => void) | null;
+  /** With onStep: the cards either side of it, peeking in from the screen's edges (tapping one steps to it). */
+  sides?: { before?: ReactNode; after?: ReactNode };
+  /** With onStep: which card it is, so the row is put back in the middle once the one stepped to is shown. */
+  cardKey?: string;
 }
 
 /**
@@ -91,7 +98,7 @@ export function CardFocus(props: Props) {
     return { keep: (p: Props) => Object.assign(box, { last: p }), get: () => box.last };
   }, []);
   if (visible) kept.keep(props);
-  const { card, title, tiles, rows, panel, overlay, spotlight, near, place } = visible ? props : (kept.get() ?? props);
+  const { card, title, tiles, rows, panel, overlay, spotlight, near, place, sides } = visible ? props : (kept.get() ?? props);
   const { onOptionsAt } = props;
   const { width: screenW } = useWindowDimensions();
   // An iPhone on its side: too short for the card over its options, so they're side by side (the options scroll
@@ -115,34 +122,50 @@ export function CardFocus(props: Props) {
     }
   }, [visible, anim]);
 
-  // The card: a tap closes it, a swipe throws it away (closing it), a short drag springs back. With onStep, a swipe
-  // sideways steps to the next card instead.
+  // The card: a tap closes it, a swipe throws it away (closing it), a short drag springs back. With onStep, it only
+  // moves sideways, and a swipe steps to the next card instead.
   const [latest] = useState(() => {
-    const box = { onClose, height, width: screenW, onStep: props.onStep };
+    const box = { onClose, height, onStep: props.onStep };
     return { set: (next: typeof box) => Object.assign(box, next), get: () => box };
   });
-  latest.set({ onClose, height, width: screenW, onStep: props.onStep });
+  latest.set({ onClose, height, onStep: props.onStep });
+  // Stepping: the card and those beside it are one row, slid over till the next is in the middle; once it's shown
+  // there (its key comes in), the row's put straight back. Their widths, as laid out.
+  const [row] = useState(() => {
+    const box = { mid: 0, before: 0, after: 0, pending: false };
+    const set = (next: Partial<typeof box>) => Object.assign(box, next);
+    const back = () => Animated.spring(anim.pan, { toValue: { x: 0, y: 0 }, useNativeDriver: true }).start();
+    const step = (dir: 1 | -1) => {
+      const show = box.pending ? null : latest.get().onStep?.(dir);
+      if (!show) return back();
+      const far = box.mid / 2 + SIDE_GAP + (dir > 0 ? box.after : box.before) / 2;
+      set({ pending: true });
+      haptics.tick();
+      Animated.timing(anim.pan, { toValue: { x: -dir * far, y: 0 }, duration: STEP_MS, easing: Easing.out(Easing.quad), useNativeDriver: true }).start(show);
+    };
+    return { get: () => box, set, back, step };
+  });
+  useLayoutEffect(() => {
+    if (!row.get().pending) return;
+    row.set({ pending: false });
+    anim.pan.setValue({ x: 0, y: 0 });
+  }, [props.cardKey, row, anim]);
+  useEffect(() => {
+    if (visible) row.set({ pending: false });
+  }, [visible, row]);
   const [cardTouches] = useState(() =>
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
-      onPanResponderMove: (_, g) => anim.pan.setValue({ x: g.dx, y: g.dy }),
+      // Stepping through: only sideways.
+      onPanResponderMove: (_, g) => anim.pan.setValue({ x: g.dx, y: latest.get().onStep ? 0 : g.dy }),
       onPanResponderRelease: (_, g) => {
         const moved = Math.hypot(g.dx, g.dy);
         if (moved < TAP_SLOP) return latest.get().onClose();
-        const { onStep, width } = latest.get();
         const thrown = moved > SWIPE_AWAY || Math.hypot(g.vx, g.vy) > SWIPE_SPEED;
-        if (onStep && Math.abs(g.dx) > Math.abs(g.dy)) {
-          // Sideways: the next card (or the one before) slides in from the other side, or this one springs back.
-          const show = thrown ? onStep(g.dx < 0 ? 1 : -1) : null;
-          if (!show) return Animated.spring(anim.pan, { toValue: { x: 0, y: 0 }, useNativeDriver: true }).start();
-          const off = Math.sign(g.dx) * width;
-          haptics.tick();
-          Animated.timing(anim.pan, { toValue: { x: off, y: 0 }, duration: STEP_MS, easing: Easing.in(Easing.quad), useNativeDriver: true }).start(() => {
-            show();
-            anim.pan.setValue({ x: -off, y: 0 });
-            Animated.spring(anim.pan, { toValue: { x: 0, y: 0 }, damping: 20, stiffness: 220, useNativeDriver: true }).start();
-          });
-          return;
+        if (latest.get().onStep) {
+          // Swiped sideways far or fast enough: the next card (or the one before) slides into the middle. Else back.
+          const sideways = Math.abs(g.dx) > SWIPE_AWAY || Math.abs(g.vx) > SWIPE_SPEED;
+          return sideways && Math.abs(g.dx) > Math.abs(g.dy) / 2 ? row.step(g.dx < 0 ? 1 : -1) : row.back();
         }
         if (thrown) {
           // Carried on the way it was thrown, off the screen, as it all fades.
@@ -400,7 +423,28 @@ export function CardFocus(props: Props) {
           <View pointerEvents="box-none" style={styles.cardSide}>
             {title ? <Text style={styles.title}>{title}</Text> : null}
             <Animated.View {...cardTouches.panHandlers} style={{ transform: anim.pan.getTranslateTransform() }}>
-              {card}
+              <View onLayout={(e) => row.set({ mid: e.nativeEvent.layout.width })}>{card}</View>
+              {/* Stepping through: the cards either side, peeking in from the edges (a tap steps to one). */}
+              {props.onStep && sides?.before ? (
+                <Pressable
+                  onPress={() => row.step(-1)}
+                  onLayout={(e) => row.set({ before: e.nativeEvent.layout.width })}
+                  accessibilityRole="button"
+                  accessibilityLabel="Card before"
+                  style={[styles.side, styles.sideBefore]}>
+                  {sides.before}
+                </Pressable>
+              ) : null}
+              {props.onStep && sides?.after ? (
+                <Pressable
+                  onPress={() => row.step(1)}
+                  onLayout={(e) => row.set({ after: e.nativeEvent.layout.width })}
+                  accessibilityRole="button"
+                  accessibilityLabel="Next card"
+                  style={[styles.side, styles.sideAfter]}>
+                  {sides.after}
+                </Pressable>
+              ) : null}
             </Animated.View>
           </View>
         )}
@@ -473,6 +517,10 @@ const styles = StyleSheet.create({
   // left of them).
   sideways: { flexDirection: 'row', gap: 28 },
   cardSide: { alignItems: 'center', gap: 18 },
+  // The cards either side of it, dimmed, just past its edges (most of them off the screen).
+  side: { position: 'absolute', top: 0, bottom: 0, justifyContent: 'center', opacity: 0.5 },
+  sideBefore: { right: '100%', marginRight: SIDE_GAP },
+  sideAfter: { left: '100%', marginLeft: SIDE_GAP },
   options: { alignItems: 'center', gap: 18, alignSelf: 'stretch' },
   // The options' panel, solid, framed: the compact one floating beside the thing, and the one under it otherwise.
   compact: {

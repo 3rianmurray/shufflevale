@@ -4981,6 +4981,13 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       ) : null}
     </Animated.View>
   ) : undefined;
+  /** A hand card's menu: the cards either side of it in the hand, to step through (see CardFocus's onStep). */
+  const handNeighbors = (() => {
+    if (!table || menu?.kind !== 'hand') return null;
+    const cards = table.hands[menu.hand] ?? [];
+    const at = cards.findIndex((c) => c.iid === menu.iid);
+    return at < 0 ? null : { hand: menu.hand, before: cards[at - 1] as SandboxCard | undefined, after: cards[at + 1] as SandboxCard | undefined };
+  })();
   const sheet = (() => {
     if (!table || !menu) return null;
     if (menu.kind === 'stack' && menuStack) {
@@ -7887,17 +7894,25 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         // Several picked out (on iPad): a window above the finger, or (a follow-up) where the last one was.
         place={IS_PAD && menu?.kind === 'selection' ? { at: menuSpot?.at, from: menuSpot?.from, avoid: menuSpot?.from ? windowAvoids : undefined } : undefined}
         onPlace={(rect) => lastWindow.set({ rect })}
-        // A card in the hand: swiped sideways, the next one along (or the one before) in its place.
+        // A card in the hand: swiped sideways, the next one along (or the one before) in its place; those either
+        // side of it peek in from the screen's edges.
         onStep={
-          menu?.kind === 'hand'
+          handNeighbors
             ? (dir) => {
-                const cards = table?.hands[menu.hand] ?? [];
-                const at = cards.findIndex((c) => c.iid === menu.iid);
-                const next = at < 0 ? undefined : cards[at + dir];
-                return next ? () => setMenu({ kind: 'hand', hand: menu.hand, iid: next.iid }) : null;
+                const next = dir > 0 ? handNeighbors.after : handNeighbors.before;
+                return next ? () => setMenu({ kind: 'hand', hand: handNeighbors.hand, iid: next.iid }) : null;
               }
             : undefined
         }
+        sides={
+          handNeighbors
+            ? {
+                before: handNeighbors.before ? bigCard(handNeighbors.before, true) : undefined,
+                after: handNeighbors.after ? bigCard(handNeighbors.after, true) : undefined,
+              }
+            : undefined
+        }
+        cardKey={menu?.kind === 'hand' ? menu.iid : undefined}
         title={sheet?.title}
         tiles={(sheet?.tiles ?? []).map((t) => (OPENS_ELSEWHERE.has(t.label) ? { ...t, closes: true } : t))}
         rows={sheet && 'rows' in sheet ? sheet.rows : undefined}
