@@ -1253,8 +1253,16 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     toggle: () => showTools(!toolsOpen),
     showDragging: setToolsDragging,
   });
-  /** The flip button, in the bottom-left corner above the tray, while cards are carried. */
-  const flipButton = { x: FLIP_MARGIN + insets.left, y: handTop - HAND_TAB_H - FLIP_MARGIN - FLIP_SIZE, size: FLIP_SIZE };
+  /**
+   * The flip button, in the bottom-left corner above the tray, while cards are carried. A sideways iPhone's narrow tray
+   * leaves the corner clear beside it: there it sits down at the screen's bottom, giving the column above it room.
+   */
+  const besideTray = narrowTray && !trayGone && FLIP_MARGIN + insets.left + FLIP_SIZE + FLIP_MARGIN <= trayLeft;
+  const flipButton = {
+    x: FLIP_MARGIN + insets.left,
+    y: Math.max(handTop - HAND_TAB_H, besideTray ? area.h - insets.bottom : 0) - FLIP_MARGIN - FLIP_SIZE,
+    size: FLIP_SIZE,
+  };
   /** A double tap: the card (or the whole stack) turned over where it lies. */
   const flipFromTap = (src: Source) => {
     if (!table || src.kind === 'bag') return;
