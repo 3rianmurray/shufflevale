@@ -381,8 +381,13 @@ const FLIP_SIZE = 64;
 /** The room between the buttons in the corner's column (at their full size). */
 const COLUMN_GAP = 12;
 const FLIP_MARGIN = 16;
-/** A press on a hand card must move this far before it lifts the card out. */
+/** A press on a hand card must move this far before it lifts the card out (or scrolls the hand: see SCROLL_SLANT). */
 const DRAG_SLOP = 8;
+/**
+ * A drag in the hand scrolls it only when it starts out within 20° of straight sideways (and the hand's too long to
+ * fit): its rise over its run, at most this. Any other way, it lifts the card out.
+ */
+const SCROLL_SLANT = Math.tan((20 * Math.PI) / 180);
 /** A finger, relative to the table's touch area. */
 type Finger = { id: number; x: number; y: number };
 /** The tools drawer on the left edge: the panel's width, and the tab it's pulled out by. */
@@ -1290,30 +1295,16 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   // The row's ends, clear of the notch (a full-width tray, on an iPhone turned on its side).
   const handPadL = HAND_PAD + (narrowTray ? 0 : insets.left);
   const handPadR = HAND_PAD + (narrowTray ? 0 : insets.right);
-  /**
-   * Where things of these widths sit along the row: side by side while they fit across the tray, and past that fanned,
-   * overlapping evenly (each one's left edge showing, as in a hand of real cards), so the whole hand always fits and
-   * the row never scrolls. A card can then be dragged out in any direction, as anywhere else.
-   */
-  const fanXs = (widths: number[]) => {
-    const n = widths.length;
-    const room = trayW - handPadL - handPadR;
-    const natural = widths.reduce((sum, w) => sum + w + HAND_GAP, 0) - HAND_GAP;
-    const steps = widths.slice(0, -1).reduce((sum, w) => sum + w + HAND_GAP, 0);
-    const k = n < 2 || natural <= room || steps <= 0 ? 1 : Math.max(0, room - widths[n - 1]) / steps;
-    return widths.reduce<number[]>((xs, _, i) => [...xs, i ? xs[i - 1] + (widths[i - 1] + HAND_GAP) * k : handPadL], []);
-  };
-  // As drawn: the row with the gap among it, where carried cards would go in.
-  const rowEntries = handGap === null ? rowWidths : [...rowWidths.slice(0, handGap), gapWidth, ...rowWidths.slice(handGap)];
-  const entryXs = fanXs(rowEntries);
-  const rowXs = rowWidths.map((_, k) => entryXs[handGap !== null && k >= handGap ? k + 1 : k]);
-  /** How far each thing drawn in the row (by its key: a card's iid, or 'gap') is pulled back over the one before it. */
-  const fanPull = (at: number) => (at > 0 ? entryXs[at - 1] + rowEntries[at - 1] + HAND_GAP - entryXs[at] : 0);
-  const gapPull = handGap === null ? 0 : fanPull(handGap);
-  const cardPull = (k: number) => fanPull(handGap !== null && k >= handGap ? k + 1 : k);
+  const rowXs = rowWidths.reduce<number[]>((xs, w, k) => {
+    const before = k ? xs[k - 1] + rowWidths[k - 1] + HAND_GAP : handPadL;
+    return [...xs, before + (handGap === k ? gapWidth + HAND_GAP : 0)];
+  }, []);
   const rowX = (k: number) => rowXs[k];
-  const rowWidth = rowEntries.length ? entryXs[entryXs.length - 1] + rowEntries[rowEntries.length - 1] + handPadR : handPadL + handPadR;
+  const rowWidth =
+    handPadL + handPadR + rowWidths.reduce((sum, w) => sum + w + HAND_GAP, 0) + (handGap !== null ? gapWidth + HAND_GAP : 0) - HAND_GAP;
   const maxHandScroll = Math.max(0, rowWidth - trayW);
+  /** Whether the hand's cards (as they lie, none carried) are too many to fit across the tray: only then does it scroll. */
+  const handOverflows = handPadL + handPadR + rowWidths.reduce((sum, w) => sum + w + HAND_GAP, 0) - HAND_GAP > trayW;
   /** Where the row's cards sit, down from the tray's top. */
   const rowTop = HAND_TOP_PAD + HAND_ROW_PAD;
   /** The hand card under a point on screen (its place in the hand), or −1. */
@@ -1321,9 +1312,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
     // Folded away, its cards peek out but can't be picked up.
     if (folded || handLocked || y < trayOpenTop + rowTop || y > trayOpenTop + rowTop + handCardH || x < trayLeft || x > trayLeft + trayW) return -1;
     const at = x - trayLeft + handScroll.get();
-    // The one on top: fanned, each card lies over the one before it.
-    let k = -1;
-    for (let i = 0; i < handRow.length; i++) if (at >= rowX(i) && at <= rowX(i) + rowWidths[i]) k = i;
+    const k = handRow.findIndex((_, i) => at >= rowX(i) && at <= rowX(i) + rowWidths[i]);
     return k < 0 ? -1 : hand.indexOf(handRow[k]);
   };
   /** Folds the tray away (just the tops of its cards showing) or opens it, sliding with a little spring. */
@@ -2454,12 +2443,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const handScaleOf = (c: SandboxCard) => handWidthOf(c) / cardSizeOf(c, size).w;
   /** Where in the row (of cards not carried) cards dropped with their middle at a point on screen would go. */
   const handInsertAt = (x: number) => {
-    // Before the first card whose showing part's middle (as the row is without the gap) lies past the point.
+    // Before the first card whose middle (as the row is without the gap) lies past the point.
     const at = x - trayLeft + handScroll.get();
-    const xs = fanXs(rowWidths);
+    let edge = handPadL;
     for (let k = 0; k < rowWidths.length; k++) {
-      const right = k < rowWidths.length - 1 ? Math.min(xs[k] + rowWidths[k], xs[k + 1]) : xs[k] + rowWidths[k];
-      if ((xs[k] + right) / 2 > at) return k;
+      if (edge + rowWidths[k] / 2 > at) return k;
+      edge += rowWidths[k] + HAND_GAP;
     }
     return rowWidths.length;
   };
@@ -2985,7 +2974,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
 
   // Where the hand tabs and the open tray are on screen: touches starting there are left to them (the tabs are
   // buttons; the tray has table mode's scroll view and card handling). Read by the gesture, on the UI thread.
-  const tabBand = useSharedValue({ top: 0, bottom: 0, tray: 0, trayLeft: 0, trayRight: 0, toolsLeft: 0, toolsRight: 0, toolsTop: 0, toolsBottom: 0, panel: false, locked: false });
+  const tabBand = useSharedValue({ top: 0, bottom: 0, tray: 0, trayLeft: 0, trayRight: 0, toolsLeft: 0, toolsRight: 0, toolsTop: 0, toolsBottom: 0, panel: false, locked: false, scrolls: false });
   useEffect(() => {
     const right = toolsSpot.side === 'right';
     // From the screen's edge to the tab's inner edge.
@@ -3008,8 +2997,16 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       toolsBottom: bare ? -1 : toolsOpen ? (sideways ? barBottom + sideToolsH : toolsTop + toolsH) : sideways ? -1 : tabY + TOOLS_TAB_H,
       // The search, over everything while it's open (and not on its way out): its touches are its own.
       panel: !!searching && !searchLeaving,
+      // Whether the hand scrolls (its cards don't all fit): if not, a drag on a card any way lifts it out.
+      scrolls: handOverflows,
     });
-  }, [handTop, folded, trayGone, trayLeft, trayW, sideways, barBottom, toolsOpen, toolsTop, toolsH, sideToolsH, insets.left, tabY, toolsSpot, area.w, screenW, tabBand, searching, searchLeaving, replay, bare]);
+  }, [handTop, folded, trayGone, trayLeft, trayW, sideways, barBottom, toolsOpen, toolsTop, toolsH, sideToolsH, insets.left, tabY, toolsSpot, area.w, screenW, tabBand, searching, searchLeaving, replay, bare, handOverflows]);
+  // The hand back to its start once it no longer scrolls (cards taken out of it), so none are left off its end.
+  useEffect(() => {
+    if (handOverflows || handScroll.get() === 0) return;
+    handScroll.set(0);
+    handList.get()?.scrollTo({ x: 0, animated: true });
+  }, [handOverflows, handScroll, handList]);
   /** A touch that landed in the open tray, watched (but not yet claimed) to see if it lifts a card out. */
   const trayTouch = useSharedValue({ id: -1, x: 0, y: 0, t: 0, watching: false, panel: false });
   /** Cards taken out of the search: the next move, the finger nearest this point (on screen) carries them on the table. */
@@ -3795,7 +3792,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
       }
       if (touch.mode === 'carry') return showCarried();
       if (touch.mode === 'handPress') {
-        // Past a little slop, a drag any way lifts the card out (the row doesn't scroll: it fans to fit).
+        // Past a little slop, the drag lifts the card out (the touch only comes here once it's been seen not to be
+        // a scroll of the hand: see SCROLL_SLANT).
         const f = touch.fingers.get(touch.first);
         if (!f) return;
         if (Math.hypot(f.now.x - f.start.x, f.now.y - f.start.y) < DRAG_SLOP) return;
@@ -4208,8 +4206,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           manager.fail();
           return;
         }
-        // A first finger in the open tray is watched but not claimed till it moves: past a little slop, a drag any
-        // way from a card lifts it out (then the touch is claimed, and every finger is tracked here, as for the
+        // A first finger in the open tray is watched but not claimed till it moves: past a little slop, a drag
+        // within 20° of sideways is left to the hand's scroll view (if the hand's too long to fit), and any other
+        // drag from a card lifts it out (then the touch is claimed, and every finger is tracked here, as for the
         // table); a tap opens the card's menu.
         if (firstFinger) {
           if (t0 && acrossTray && t0.y >= band.tray) {
@@ -4250,6 +4249,11 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
           const dy = f.y - tt.y;
           if (Math.hypot(dx, dy) < DRAG_SLOP) return;
           trayTouch.set({ ...tt, watching: false });
+          // Within a little of straight sideways, in a hand too long to fit: the hand's scroll view scrolls it.
+          if (tabBand.value.scrolls && Math.abs(dy) <= Math.abs(dx) * SCROLL_SLANT) {
+            manager.fail();
+            return;
+          }
           manager.activate();
           scheduleOnRN(liftFromHand, { id: tt.id, x: tt.x, y: tt.y }, points(e.allTouches));
           return;
@@ -7158,14 +7162,16 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                 <Text style={[styles.trayEmpty, { top: rowTop + handCardH / 2 - 10, color: ink(0.45) }]}>Drag cards here to {!online ? `put them in ${table.handNames[handIndex]}` : handIndex === online.seat ? 'put them in your hand' : `give them to ${handName(table, handIndex)}`}</Text>
               ) : null}
               {/*
-                The row: cards side by side, fanned to fit once there are too many (see fanXs), so it never scrolls:
-                a drag on a card, any way, picks it up. Folded away, its cards peek out but can't be touched.
+                The row: table mode's scroll view, card for card, so it scrolls, stretches and bounces just the same,
+                but only when its cards don't all fit (see handOverflows). Folded away, its cards peek out but can't
+                be touched.
               */}
               <ScrollView
                 ref={(view) => handList.attach(view)}
                 horizontal
+                alwaysBounceHorizontal={handOverflows}
                 showsHorizontalScrollIndicator={false}
-                scrollEnabled={false}
+                scrollEnabled={!held && !folded && handOverflows}
                 scrollEventThrottle={16}
                 onScroll={(e) => handScroll.set(e.nativeEvent.contentOffset.x)}
                 style={[styles.handList, { top: HAND_TOP_PAD, height: handCardH + HAND_ROW_PAD * 2, pointerEvents: folded ? 'none' : 'auto' }]}
@@ -7178,23 +7184,22 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                 */}
                 {hand.flatMap((c) => {
                   const carried = heldIds.has(c.iid);
-                  const k = handRow.indexOf(c);
-                  const gapHere = !carried && handGap === k;
+                  const gapHere = !carried && handGap === handRow.indexOf(c);
                   const deck = decksById.get(c.deckId);
                   if (!deck) return [];
                   const view = (
                     <Animated.View
                       key={c.iid}
                       layout={HAND_SLIDE}
-                      style={carried ? styles.carried : { width: handWidthOf(c), marginLeft: -cardPull(k), pointerEvents: 'box-only' }}>
+                      style={carried ? styles.carried : { width: handWidthOf(c), pointerEvents: 'box-only' }}>
                       {/* Folded away, the hand's cards show their backs: nobody sees them as the phone goes round. */}
                       <CardView deck={deck} card={cardOf(c)} faceUp={c.faceUp && !folded && !handHidden(handIndex)} width={handWidthOf(c)} />
                     </Animated.View>
                   );
-                  return gapHere ? [<Animated.View key="gap" layout={HAND_SLIDE} style={{ width: gapWidth, height: handCardH, marginLeft: -gapPull }} />, view] : [view];
+                  return gapHere ? [<Animated.View key="gap" layout={HAND_SLIDE} style={{ width: gapWidth, height: handCardH }} />, view] : [view];
                 })}
                 {handGap !== null && handGap >= handRow.length ? (
-                  <Animated.View key="gap" layout={HAND_SLIDE} style={{ width: gapWidth, height: handCardH, marginLeft: -gapPull }} />
+                  <Animated.View key="gap" layout={HAND_SLIDE} style={{ width: gapWidth, height: handCardH }} />
                 ) : null}
               </ScrollView>
             </View>
