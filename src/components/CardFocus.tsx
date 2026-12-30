@@ -19,6 +19,8 @@ const OUT_MS = 150;
 /** A swipe on the card this long, or this fast, sends it (and this view) away; anything less springs back. */
 const SWIPE_AWAY = 70;
 const SWIPE_SPEED = 0.6;
+/** How long a card swiped sideways takes to slide off, before the next one slides in. */
+const STEP_MS = 110;
 /** A finger moving less than this on the card is a tap. */
 const TAP_SLOP = 8;
 
@@ -68,6 +70,11 @@ interface Props {
    * the last window was and off what it's for (see placeWindow).
    */
   place?: { at?: Point; from?: Rect; avoid?: Rect };
+  /**
+   * The card swiped sideways steps to the next one (1, swiped left) or the one before (-1) instead of going away, e.g.
+   * through a hand. Gives what shows it, or null if there's none that way (the card springs back).
+   */
+  onStep?: (dir: 1 | -1) => (() => void) | null;
 }
 
 /**
@@ -108,12 +115,13 @@ export function CardFocus(props: Props) {
     }
   }, [visible, anim]);
 
-  // The card: a tap closes it, a swipe throws it away (closing it), a short drag springs back.
+  // The card: a tap closes it, a swipe throws it away (closing it), a short drag springs back. With onStep, a swipe
+  // sideways steps to the next card instead.
   const [latest] = useState(() => {
-    const box = { onClose, height };
+    const box = { onClose, height, width: screenW, onStep: props.onStep };
     return { set: (next: typeof box) => Object.assign(box, next), get: () => box };
   });
-  latest.set({ onClose, height });
+  latest.set({ onClose, height, width: screenW, onStep: props.onStep });
   const [cardTouches] = useState(() =>
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
@@ -121,7 +129,22 @@ export function CardFocus(props: Props) {
       onPanResponderRelease: (_, g) => {
         const moved = Math.hypot(g.dx, g.dy);
         if (moved < TAP_SLOP) return latest.get().onClose();
-        if (moved > SWIPE_AWAY || Math.hypot(g.vx, g.vy) > SWIPE_SPEED) {
+        const { onStep, width } = latest.get();
+        const thrown = moved > SWIPE_AWAY || Math.hypot(g.vx, g.vy) > SWIPE_SPEED;
+        if (onStep && Math.abs(g.dx) > Math.abs(g.dy)) {
+          // Sideways: the next card (or the one before) slides in from the other side, or this one springs back.
+          const show = thrown ? onStep(g.dx < 0 ? 1 : -1) : null;
+          if (!show) return Animated.spring(anim.pan, { toValue: { x: 0, y: 0 }, useNativeDriver: true }).start();
+          const off = Math.sign(g.dx) * width;
+          haptics.tick();
+          Animated.timing(anim.pan, { toValue: { x: off, y: 0 }, duration: STEP_MS, easing: Easing.in(Easing.quad), useNativeDriver: true }).start(() => {
+            show();
+            anim.pan.setValue({ x: -off, y: 0 });
+            Animated.spring(anim.pan, { toValue: { x: 0, y: 0 }, damping: 20, stiffness: 220, useNativeDriver: true }).start();
+          });
+          return;
+        }
+        if (thrown) {
           // Carried on the way it was thrown, off the screen, as it all fades.
           const k = latest.get().height / Math.max(1, moved);
           Animated.timing(anim.pan, {
