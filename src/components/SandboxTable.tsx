@@ -3017,6 +3017,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const liveFinger = useSharedValue({ on: false, id: -1 });
   const [liveTouch] = useState(makeLiveTouch);
 
+  /** The hand's scroll view, as the gesture system sees it (so it can be made to wait for the table's handling). */
+  const [handScrollGesture] = useState(() => Gesture.Native());
   const [gesture] = useState(() => {
     const touch = gestureState.get();
     const { down: liveDown, move: liveMove, end: liveEnd, close: liveClose } = liveTouch;
@@ -4307,7 +4309,10 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
         } else if (!trayTouch.get().watching) scheduleOnRN(cancel);
         trayTouch.set({ id: -1, x: 0, y: 0, t: 0, watching: false, panel: false });
         manager.end();
-      });
+      })
+      // The hand's scroll view waits till this has let a touch go (a nearly sideways drag: see SCROLL_SLANT), so it
+      // never starts scrolling under a card that's being lifted out, which took the touch away and dropped the card.
+      .blocksExternalGesture(handScrollGesture);
   });
   // ---- Menus ----
   const viewMiddle = () => {
@@ -7164,8 +7169,9 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               {/*
                 The row: table mode's scroll view, card for card, so it scrolls, stretches and bounces just the same,
                 but only when its cards don't all fit (see handOverflows). Folded away, its cards peek out but can't
-                be touched.
+                be touched. It waits for the table's handling to let a touch go before it scrolls (see handScrollGesture).
               */}
+              <GestureDetector gesture={handScrollGesture}>
               <ScrollView
                 ref={(view) => handList.attach(view)}
                 horizontal
@@ -7202,6 +7208,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                   <Animated.View key="gap" layout={HAND_SLIDE} style={{ width: gapWidth, height: handCardH }} />
                 ) : null}
               </ScrollView>
+              </GestureDetector>
             </View>
           </Animated.View>
 
