@@ -350,6 +350,8 @@ const FOLDED_SHOWS = 38;
 /** The space between the hand tabs, and at either end of their row. */
 const HAND_TAB_GAP = 4;
 const HAND_TABS_PAD = 8;
+/** An iPad's narrowed tray's least width, as a share of the screen's. */
+const IPAD_TRAY_SHARE = 0.55;
 /** How long the screen's own turn takes to settle before the hand tray rises back (see turnY). */
 const TURN_SETTLE_MS = 320;
 /** The narrowed tray's top corners (an iPhone turned on its side). */
@@ -546,7 +548,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const { width: screenW, height: screenH } = useWindowDimensions();
   /** An iPhone turned on its side (the iPad keeps its own layout either way). */
   const sideways = !IS_PAD && screenW > screenH;
-  /** The hand tabs' row, as wide as its tabs need (measured): a sideways iPhone's tray is sized by it. */
+  /** The hand tabs' row, as wide as its tabs need (measured): a sideways iPhone's tray (and an iPad's) is sized by it. */
   const [tabsW, setTabsW] = useState(0);
   // (Kept, for the last few tables, while the app's open: coming back to one, its changes can still be undone. See
   // undoHistory.)
@@ -1077,9 +1079,12 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
   const rowWidths = handRow.map(handWidthOf);
   // On an iPhone turned on its side, the tray doesn't reach the screen's ends: it's the width of its tabs and about
   // one more tab at either end, in the middle (so clear of the notch). The tabs' own width is measured.
-  const narrowTray = sideways && tabsW > 0;
+  // An iPad's is the same, a little wider: at least IPAD_TRAY_SHARE of the screen.
+  const narrowTray = (sideways || IS_PAD) && tabsW > 0;
   const tabLength = (tabsW - HAND_TAB_GAP * (HAND_COUNT - 1)) / HAND_COUNT;
-  const trayW = narrowTray ? Math.min(area.w - insets.left - insets.right, tabsW + 2 * tabLength + HAND_TABS_PAD * 2) : area.w;
+  const trayW = narrowTray
+    ? Math.min(area.w - insets.left - insets.right, Math.max(IS_PAD ? area.w * IPAD_TRAY_SHARE : 0, tabsW + 2 * tabLength + HAND_TABS_PAD * 2))
+    : area.w;
   const trayLeft = (area.w - trayW) / 2;
   /** A point on screen over the hand (the tray, or the strip along the bottom where it's folded away). */
   const inTray = (x: number, y: number) => y >= handTop && x >= trayLeft && x <= trayLeft + trayW;
@@ -1257,7 +1262,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
    * The flip button, in the bottom-left corner above the tray, while cards are carried. A sideways iPhone's narrow tray
    * leaves the corner clear beside it: there it sits down at the screen's bottom, giving the column above it room.
    */
-  const besideTray = narrowTray && !trayGone && FLIP_MARGIN + insets.left + FLIP_SIZE + FLIP_MARGIN <= trayLeft;
+  const besideTray = sideways && narrowTray && !trayGone && FLIP_MARGIN + insets.left + FLIP_SIZE + FLIP_MARGIN <= trayLeft;
   const flipButton = {
     x: FLIP_MARGIN + insets.left,
     y: Math.max(handTop - HAND_TAB_H, besideTray ? area.h - insets.bottom : 0) - FLIP_MARGIN - FLIP_SIZE,
