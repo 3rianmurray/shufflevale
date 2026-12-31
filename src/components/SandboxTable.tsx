@@ -6588,13 +6588,13 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               {(
                 [
                   ['lock', 'lock', 'Lock camera', !!table.lockCamera, (on: boolean) => ({ lockCamera: on }), 'The view stays put: sliding, zooming and turning the table do nothing. Cards still move, and a double tap still zooms.'],
+                  ['lock.rotation', 'screen_lock_rotation', 'Lock rotation', !!table.lockRotation, (on: boolean) => ({ lockRotation: on || undefined }), 'Two fingers still slide and zoom the table, but don’t turn it.'],
                   'hide',
                   ['square.grid.3x3', 'grid_on', 'Snap to grid', gridOn, (on: boolean) => ({ snapToGrid: on }), 'Cards put down line up on the grid. Cards already on the table stay put.'],
                   ['grid', 'grid_4x4', 'Show grid', !!table.showGrid, (on: boolean) => ({ showGrid: on }), 'Draws the grid’s lines on the table.'],
                   'gridSize',
                   ['number', 'tag', 'Stack counts', !table.hideCounts, (on: boolean) => ({ hideCounts: !on }), 'Shows how many cards each stack holds.'],
                   ['hand.raised', 'back_hand', 'Hands', !table.hideHands, (on: boolean) => ({ hideHands: on ? undefined : true }), 'Shows the hands’ tray. Hidden, the hands keep their cards.'],
-                  ['lock.rotation', 'screen_lock_rotation', 'Lock rotation', !!table.lockRotation, (on: boolean) => ({ lockRotation: on || undefined }), 'Two fingers still slide and zoom the table, but don’t turn it.'],
                   'sounds',
                 ] as const
               ).map((row) =>
