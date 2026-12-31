@@ -21,6 +21,7 @@ import {
   addCards,
   addDeck,
   cameraAngle,
+  messedStack,
   standeeFrame,
   standeeLook,
   handfulOf,
@@ -1473,6 +1474,8 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
    * The flip button, in the bottom-left corner above the tray, while cards are carried. A sideways iPhone's narrow tray
    * leaves the corner clear beside it: there it sits down at the screen's bottom, giving the column above it room.
    */
+  /** A stack as it's drawn: on a messy table, a little off true (only its look: see messedStack). */
+  const messy = (s: SandboxStack) => (table?.messy ? messedStack(s) : s);
   const besideTray = sideways && narrowTray && !trayGone && FLIP_MARGIN + insets.left + FLIP_SIZE + FLIP_MARGIN <= trayLeft;
   const flipButton = {
     x: FLIP_MARGIN + insets.left,
@@ -6937,14 +6940,14 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                 <StackView
                   key={s.id}
                   // (Carried by custom art being dragged: where it's got to, turned with it. Slid by another player:
-                  // all of it, or just the cards that came from elsewhere, drawn below.)
-                  stack={
+                  // all of it, or just the cards that came from elsewhere, drawn below. On a messy table, a little off true.)
+                  stack={messy(
                     riding?.stacks.has(s.id)
                       ? { ...s, ...riding.at(s), angle: s.angle + riding.turn }
                       : sliding.get(`s:${s.id}`)?.cards.length === s.cards.length
                         ? { ...s, ...slidTo(`s:${s.id}`, s) }
-                        : s
-                  }
+                        : s,
+                  )}
                   deck={decksById.get(s.cards[s.cards.length - 1].deckId)}
                   decks={decksById}
                   size={cardSizeOf(s.cards[s.cards.length - 1], size)}
@@ -6978,7 +6981,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
               return (
                 <StackView
                   key={`slide:${s.id}`}
-                  stack={{ ...s, ...slidTo(`s:${s.id}`, s), cards }}
+                  stack={messy({ ...s, ...slidTo(`s:${s.id}`, s), cards })}
                   deck={decksById.get(top.deckId)}
                   decks={decksById}
                   size={cardSizeOf(top, size)}
@@ -7333,6 +7336,7 @@ export function SandboxBoard({ id, onControls }: { id: string; onControls: (c: T
                   ['square.grid.3x3', 'grid_on', 'Snap to grid', gridOn, (on: boolean) => ({ snapToGrid: on }), 'Cards put down line up on the grid. Cards already on the table stay put.'],
                   ['grid', 'grid_4x4', 'Show grid', !!table.showGrid, (on: boolean) => ({ showGrid: on }), 'Draws the grid’s lines on the table.'],
                   'gridSize',
+                  ['wind', 'air', 'Messy cards', !!table.messy, (on: boolean) => ({ messy: on || undefined }), 'Cards lie a little off true, as real ones do. Only their look: where they are stays the same.'],
                   ['number', 'tag', 'Stack counts', !table.hideCounts, (on: boolean) => ({ hideCounts: !on }), 'Shows how many cards each stack holds.'],
                   ['hand.raised', 'back_hand', 'Hands', !table.hideHands, (on: boolean) => ({ hideHands: on ? undefined : true }), 'Shows the hands’ tray. Hidden, the hands keep their cards.'],
                   'sounds',

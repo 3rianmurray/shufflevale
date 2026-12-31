@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  messOf,
+  messedStack,
+  MESS_SHIFT,
+  MESS_TURN,
   textLines,
   textSize,
   GRID_STACK_REACH,
@@ -728,4 +732,22 @@ test('pieces twisted with a group go round its point; only art and dice turn', (
   const m = turned.pieces!.find((p) => p.id === 'm')!;
   assert.deepEqual([d.x, d.y, d.angle], [110, 200, 90]);
   assert.deepEqual([m.x, m.y, m.angle], [10, 100, undefined]);
+});
+
+test('a messy table draws each stack a little off true, the same each time, without moving it', () => {
+  const card = (iid: string) => ({ iid, deckId: 'd', cardId: 'c', faceUp: true });
+  const turns = new Set<number>();
+  for (let i = 0; i < 200; i++) {
+    const m = messOf({ cards: [card(`card${i}`)] });
+    assert.ok(Math.abs(m.dx) <= MESS_SHIFT && Math.abs(m.dy) <= MESS_SHIFT && Math.abs(m.turn) <= MESS_TURN);
+    turns.add(Math.round(m.turn * 10));
+  }
+  // Spread out, not all alike.
+  assert.ok(turns.size > 15);
+  const s = { id: 's', x: 500, y: 400, angle: 0, cards: [card('a'), card('b')] };
+  const drawn = messedStack(s);
+  assert.deepEqual(messOf({ cards: [card('a')] }), messOf(s));
+  assert.equal(messedStack(s), drawn);
+  assert.deepEqual([s.x, s.y, s.angle], [500, 400, 0]);
+  assert.notDeepEqual([drawn.x, drawn.y, drawn.angle], [500, 400, 0]);
 });

@@ -277,6 +277,11 @@ export interface SandboxTable {
   hideHands?: boolean;
   /** Stacks don't show how many cards they hold. */
   hideCounts?: boolean;
+  /**
+   * Stacks drawn a little off true, each by its own few units and a degree or so, as real cards lie (see messedStack).
+   * Only how they look: where they are, and their turn, stay as they were.
+   */
+  messy?: boolean;
   /** The groups locked in place (see groupItems): none of a group is moved, though each still works as itself. */
   lockedGroups?: string[];
   /** Cards taken off the table, kept to put back (newest last). */
@@ -322,6 +327,42 @@ export function newSandbox(id: string, name: string, now: number): SandboxTable 
     createdAt: now,
     updatedAt: now,
   };
+}
+
+// ---- A messy table ----
+
+/** How far off true a messy table's stacks are drawn, at most: table units each way, and degrees. */
+export const MESS_SHIFT = 3;
+export const MESS_TURN = 1.5;
+
+/** A number from 0 to 1 for a string, the same each time (FNV-1a, then mixed). */
+function unitHash(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  h = Math.imul(h ^ (h >>> 15), 2246822507);
+  h = Math.imul(h ^ (h >>> 13), 3266489909);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/**
+ * How a stack lies on a messy table: off true by its bottom card's own small shift and turn (so the pile keeps its
+ * look as cards come and go on top, and a card keeps its own when moved on its own).
+ */
+export function messOf(s: Pick<SandboxStack, 'cards'>): { dx: number; dy: number; turn: number } {
+  const seed = s.cards[0]?.iid ?? '';
+  const spread = (k: string) => unitHash(seed + k) * 2 - 1;
+  return { dx: spread('x') * MESS_SHIFT, dy: spread('y') * MESS_SHIFT, turn: spread('a') * MESS_TURN };
+}
+
+const messed = new WeakMap<SandboxStack, SandboxStack>();
+/** A stack as drawn on a messy table (the same object each time for the same stack, so drawing it again is cheap). */
+export function messedStack(s: SandboxStack): SandboxStack {
+  const known = messed.get(s);
+  if (known) return known;
+  const m = messOf(s);
+  const drawn = { ...s, x: s.x + m.dx, y: s.y + m.dy, angle: s.angle + m.turn };
+  messed.set(s, drawn);
+  return drawn;
 }
 
 // ---- Turning ----
